@@ -182,7 +182,7 @@ pub fn plan_tiles(
 
     let mut tiles = Vec::new();
     let step = tile_edge - overlap;
-    let mut y = 0;
+    let mut y: u32 = 0;
     loop {
         let tile_y = if y.saturating_add(tile_edge) >= height {
             height.saturating_sub(tile_edge)
@@ -190,7 +190,7 @@ pub fn plan_tiles(
             y
         };
         let tile_height = tile_edge.min(height - tile_y);
-        let mut x = 0;
+        let mut x: u32 = 0;
         loop {
             let tile_x = if x.saturating_add(tile_edge) >= width {
                 width.saturating_sub(tile_edge)
