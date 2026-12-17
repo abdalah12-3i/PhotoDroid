@@ -159,7 +159,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          cargo build -p photocraft-android --lib --target aarch64-linux-android --profile android \
+          cargo build -p photocraft-android --lib --target armv7-linux-androideabi --profile android \
             --keep-going --message-format=short > "$RUNNER_TEMP/cargo-build.log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/cargo-build.log"
           if [ "$status" -ne 0 ]; then
@@ -171,7 +171,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p android/app/src/main/jniLibs/armeabi-v7a
-          cp target/aarch64-linux-android/android/libphotocraft_android.so android/app/src/main/jniLibs/arm64-v8a/
+          cp target/armv7-linux-androideabi/android/libphotocraft_android.so android/app/src/main/jniLibs/armeabi-v7a/
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
