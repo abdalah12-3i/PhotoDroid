@@ -275,4 +275,5 @@ jobs:
         run: |
           bash .github/scripts/inspect-apk.sh "$APK" \
             "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin" \
-            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2"
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" \
+            "armeabi-v7a"
