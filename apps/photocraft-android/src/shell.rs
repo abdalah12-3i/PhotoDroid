@@ -23,7 +23,7 @@ const SETTLE_TIME: Duration = Duration::from_secs(3);
 
 /// Start PhotoCraft on the activity and run until it closes.
 pub fn run(app: AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("PhotoCraft"));
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("PIXO"));
     crate::crash_guard::install_hook(record_panic);
     let Some(root) = app.internal_data_path() else {
         log::error!("PhotoCraft has no app-private storage, so it can't start");
