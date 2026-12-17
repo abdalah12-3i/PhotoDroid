@@ -75,3 +75,35 @@ Before enabling a model:
 - output quality reviewed on manga and photo test sets;
 - cancellation, low-memory and process-death behavior tested;
 - model package can be removed without affecting the base editor.
+
+
+## First candidate shortlist (experimental, not shipped)
+
+These are evaluation starting points, not a claim that they are already integrated or fast
+on every Android phone:
+
+| Task | Candidate | Why it is worth testing | Caveat |
+|---|---|---|---|
+| Background removal / coarse subject mask | U²-Net small (U2NetP), ONNX | Small published ONNX package (~4.6 MB); Apache-2.0 model lineage. | Salient-object segmentation is not perfect hair/transparent-edge matting. Add mask refinement and compare against manga scans. |
+| Object removal / inpainting | MI-GAN | Designed specifically as a mobile inpainting baseline; official implementation and weights provide MIT licensing information. | The official repository is a research implementation, not a ready-to-drop Android ONNX package. Export, operator support, package size and quality must be verified before adoption. |
+| Anime / manga upscaling | Real-ESRGAN x4plus anime 6B | Official project identifies this as its smaller anime-image model and supports tiled inference in its tooling. | Convert and validate an Android-compatible model; verify the exact weight license and attribution separately from the source-code license. Tile seams and invented screentone details are release blockers. |
+| Anime subject segmentation | ISNet-anime (evaluation candidate) | Available as a task-specific model in the rembg model catalogue. | Do not ship until the exact weights, redistribution terms, size and ONNX operator support are verified. |
+
+Reference projects:
+- U²-Net: https://github.com/xuebinqin/U-2-Net
+- U2NetP ONNX distribution and model checksum: https://huggingface.co/nfa04/u2netp-onnx
+- MI-GAN official mobile inpainting research: https://github.com/Picsart-AI-Research/MI-GAN
+- MI-GAN weights license: https://github.com/Picsart-AI-Research/MI-GAN/blob/main/LICENSE-WEIGHTS
+- Real-ESRGAN official model zoo and tiled inference notes: https://github.com/xinntao/Real-ESRGAN
+
+## Runtime baseline decision
+
+Prototype ONNX Runtime Mobile first because the current editor is a Rust NativeActivity and
+ONNX Runtime offers Android CPU, XNNPACK and NNAPI execution providers. Start quantized
+models on CPU/XNNPACK; test NNAPI only as a device-specific optimization. LiteRT remains
+a benchmark alternative, not a second runtime to bundle by default. Shipping both runtimes
+before measurements would unnecessarily increase APK size and maintenance cost.
+
+The official ONNX Runtime mobile guidance notes that accelerator performance is model-
+and-device-specific, and that graph partitioning can make NNAPI slower. This is why PIXO
+must measure on the minimum supported device rather than assume GPU/NPU always wins.
