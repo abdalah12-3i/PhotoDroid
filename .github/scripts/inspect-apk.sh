@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Usage: inspect-apk.sh <apk> <ndk-llvm-bin-dir> <aapt2>
+# Usage: inspect-apk.sh <apk> <ndk-llvm-bin-dir> <aapt2> [abi]
+# abi defaults to arm64-v8a
 #
 # Checks that the APK can work at runtime, without a device: the native library is packaged for
-# arm64-v8a and exports the entry points the activity needs, and the Java side calls the method
+# the requested ABI and exports the entry points the activity needs, and the Java side calls the method
 # the library calls. The results go out as workflow notices. Exits non-zero if a check fails.
 set -u
 
 apk=$1
 llvm=$2
 aapt2=$3
+abi=${4:-arm64-v8a}
 work=$(mktemp -d)
 failed=0
 
@@ -33,9 +35,20 @@ check() { # check <title> <command...>
 unzip -l "$apk" | grep -E "lib/|classes\.dex|resources\.arsc" | awk '{ print $4, $1 }' | notice "APK entries"
 
 so="$work/libphotocraft_android.so"
-check "library packaged for arm64-v8a" unzip -l "$apk" lib/arm64-v8a/libphotocraft_android.so
-unzip -p "$apk" lib/arm64-v8a/libphotocraft_android.so > "$so" 2>/dev/null
-check "library is an AArch64 shared object" bash -c "file '$so' | grep -q 'ARM aarch64'"
+check "library packaged for $abi" unzip -l "$apk" "lib/$abi/libphotocraft_android.so"
+unzip -p "$apk" "lib/$abi/libphotocraft_android.so" > "$so" 2>/dev/null
+case "$abi" in
+  arm64-v8a)
+    check "library is an AArch64 shared object" bash -c "file '$so' | grep -q 'ARM aarch64'"
+    ;;
+  armeabi-v7a)
+    check "library is a 32-bit ARM shared object" bash -c "file '$so' | grep -Eq 'ELF 32-bit.*ARM|ARM, EABI'"
+    ;;
+  *)
+    echo "::error title=APK check failed::unsupported ABI: $abi"
+    failed=1
+    ;;
+esac
 
 exports=$("$llvm/llvm-nm" -D --defined-only "$so" 2>/dev/null)
 for symbol in android_main ANativeActivity_onCreate; do
