@@ -838,7 +838,10 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
         }
         match act {
             Some(("record", _)) => {
-                let _ = crate::menus::invoke(app, ctx, "image.analysis.recordMeasurements", json!({}));
+                if let Err(error) = crate::menus::invoke(app, ctx, "image.analysis.recordMeasurements", json!({})) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                }
             }
             Some(("export", rows)) => {
                 let ids: Vec<u64> = rows.as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
@@ -846,12 +849,16 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     && e != "cancelled"
                 {
                     app.ui.status = e;
+                    app.ui.status_error = true;
                 }
             }
             Some((id, p)) => {
                 let result = app.run(id, p);
                 if result.is_ok() {
                     app.ui.analysis.log_selected.clear();
+                } else if let Err(error) = result {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
                 }
             }
             None => {}
@@ -1080,7 +1087,8 @@ fn dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
         Some(true) => {
             app.ui.analysis.dialog = None;
             if let Some((id, p)) = dialog_command(&kind, &f) {
-                let _ = app.run(id, p);
+                let result = app.run(id, p);
+                status_on_err(app, result);
             }
         }
         Some(false) => app.ui.analysis.dialog = None,
