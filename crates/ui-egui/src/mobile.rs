@@ -1477,7 +1477,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                         .show(ui, |ui| {
                             let hidden = &app.session.prefs().toolbar.hidden;
                             for (section_index, section) in panels::visible_sections(hidden).iter().enumerate() {
-                                let tools: Vec<crate::Tool> = section.iter().flat_map(|(_, slot)| slot.iter().copied())
+                                let tools: Vec<crate::state::Tool> = section.iter().flat_map(|(_, slot)| slot.iter().copied())
                                     .filter(|tool| query.trim().is_empty() || tool.label().to_lowercase().contains(&query.trim().to_lowercase()))
                                     .collect();
                                 if tools.is_empty() { continue; }
@@ -1495,7 +1495,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                                     let selected = app.ui.tool == tool;
                                     let response = ui.add_sized(
                                         [ui.available_width(), 40.0],
-                                        egui::Button::new(format!("{}  {}", icons::tool_icon(tool), label))
+                                        egui::Button::new(label)
                                             .selected(selected),
                                     );
                                     if response.clicked() { picked = Some(tool); }
