@@ -148,7 +148,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
     // Photoshop-style arrowhead settings at the right of Line options.
     if tool == Tool::Line {
         crate::widgets::vline(ui, 22.0);
-        ui.menu_image_button(crate::icons::image("settings", 18.0, t.icon), |ui| {
+        let settings = crate::icons::button(
+            ui,
+            "settings",
+            crate::mobile::touch_control_size(ui.ctx(), 24.0),
+            false,
+            tl!("Arrowhead options"),
+        );
+        egui::Popup::menu(&settings).show(|ui| {
             let o = &mut app.ui.tool_options;
             ui.set_min_width(170.0);
             ui.label(tl!("Arrowheads"));
