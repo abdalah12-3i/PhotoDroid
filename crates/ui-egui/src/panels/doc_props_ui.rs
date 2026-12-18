@@ -72,7 +72,8 @@ fn section(ui: &mut egui::Ui, id: &str, title: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     let key = egui::Id::unique(("doc-props-section", id));
     let mut open = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(true);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+    let row_h = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
     icons::paint(
         ui,
         Rect::from_center_size(pos2(r.left() + 7.0, r.center().y), vec2(12.0, 12.0)),
@@ -123,6 +124,7 @@ fn dim_field(ui: &mut egui::Ui, text: &str) {
 }
 
 pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    if crate::mobile::gestures_on(ui.ctx()) { ui.spacing_mut().interact_size.y = 44.0; }
     let t = Tokens::get(ui.ctx());
     let Some(st) = app.session.active() else { return };
     let (w, h, mode, depth, dpi) = (st.doc.size.width, st.doc.size.height, st.doc.mode, st.doc.depth, st.doc.resolution_dpi);
@@ -146,7 +148,7 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.vertical(|ui| {
                 ui.add_space(14.0);
-                if icons::button(ui, if linked { "link" } else { "unlink" }, 22.0, linked, tl!("Link width and height")).clicked() {
+                if icons::button(ui, if linked { "link" } else { "unlink" }, crate::mobile::touch_control_size(ui.ctx(), 22.0), linked, tl!("Link width and height")).clicked() {
                     ui.data_mut(|d| d.insert_temp(link_key, !linked));
                 }
             });
@@ -173,10 +175,10 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             ui.add_space(label_w + 6.0);
             ui.spacing_mut().item_spacing.x = 2.0;
             let portrait = h > w;
-            if icons::button(ui, "rectangle-vertical", 26.0, portrait, "Portrait").clicked() && !portrait && w != h {
+            if icons::button(ui, "rectangle-vertical", crate::mobile::touch_control_size(ui.ctx(), 26.0), portrait, "Portrait").clicked() && !portrait && w != h {
                 run.push(("image.canvasSize".into(), json!({"width": h, "height": w, "anchor": "center"})));
             }
-            if icons::button(ui, "rectangle-horizontal", 26.0, !portrait, tl!("Landscape")).clicked() && portrait {
+            if icons::button(ui, "rectangle-horizontal", crate::mobile::touch_control_size(ui.ctx(), 26.0), !portrait, tl!("Landscape")).clicked() && portrait {
                 run.push(("image.canvasSize".into(), json!({"width": h, "height": w, "anchor": "center"})));
             }
         });
@@ -231,7 +233,7 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ("grid-3x3", crate::shortcuts::tip_label(app, "Grid", "view.show.grid"), "view.show.grid", app.ui.extras.grid),
                 ("grid-2x2", crate::shortcuts::tip_label(app, "Pixel Grid", "view.show.pixelGrid"), "view.show.pixelGrid", pixel_grid),
             ] {
-                if icons::button(ui, icon, 26.0, on, &tip).clicked() {
+                if icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 26.0), on, &tip).clicked() {
                     run.push((id.to_string(), Value::Null));
                 }
             }
@@ -255,7 +257,7 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ("lock", crate::shortcuts::tip_label(app, "Lock Guides", "view.lockGuides"), "view.lockGuides"),
             ] {
                 let on = if id == "view.lockGuides" { app.ui.extras.lock_guides } else { app.ui.extras.guides };
-                if icons::button(ui, icon, 26.0, on, &tip).clicked() {
+                if icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 26.0), on, &tip).clicked() {
                     run.push((id.to_string(), Value::Null));
                 }
             }
