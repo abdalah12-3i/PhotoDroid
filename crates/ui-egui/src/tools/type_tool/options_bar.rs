@@ -81,8 +81,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ];
     if crate::widgets::dropdown(ui, "type-aa", tl!("Anti-aliasing method"), &mut aa, &aa_opts, 80.0) {
         app.ui.tool_options.type_aa = aa.clone();
-        if let Some(params) = formatting_params(app) {
-            let _ = app.run(&format!("type.antiAlias.{aa}"), params);
+        if let Some(params) = formatting_params(app)
+            && let Err(error) = app.run(&format!("type.antiAlias.{aa}"), params)
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
         }
     }
     crate::widgets::vline(ui, 22.0);
