@@ -216,7 +216,7 @@ fn export_log(app: &mut PhotocraftApp, rows: Option<Vec<u64>>) -> Result<Value, 
 // ------------------------------------------------------------------ tools
 
 fn tolerance(app: &PhotocraftApp) -> f64 {
-    7.0 / f64::from(app.point_zoom().max(0.01))
+    crate::mobile::canvas_hit_radius(app.phone_layout, 7.0, 20.0) / f64::from(app.point_zoom().max(0.01))
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -345,8 +345,14 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
         }
         (Tool::Note, ToolEvent::Down { x, y, .. }) => {
             let z = f64::from(app.point_zoom().max(0.01));
-            let hit =
-                doc.notes.iter().rposition(|n| x >= n.position[0] && x <= n.position[0] + 16.0 / z && y >= n.position[1] && y <= n.position[1] + 20.0 / z);
+            let note_hit = crate::mobile::canvas_hit_radius(app.phone_layout, 0.0, 40.0);
+            let note_height = crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, 44.0);
+            let hit = doc.notes.iter().rposition(|n| {
+                x >= n.position[0]
+                    && x <= n.position[0] + note_hit.max(16.0) / z
+                    && y >= n.position[1]
+                    && y <= n.position[1] + note_height / z
+            });
             match hit {
                 Some(i) => {
                     app.ui.analysis.note_selected = Some(i);
