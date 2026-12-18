@@ -399,3 +399,25 @@ Source review of `tools/eraser_ui.rs`, `engine/cmd/eraser_cmds.rs`, `tools/retou
 - Remaining verification gaps: per-tool engine registration and target routing; undo/redo and live-preview parity; selection and channel interactions; 8/16/32-bit and color-mode behavior; large-canvas performance; touch/stylus ergonomics; and tests on both target Android profiles. No tool in this batch is marked device-verified or fully complete.
 
 No code behavior was changed in this source-review batch. No build, test, APK or GitHub Actions workflow was run.
+
+
+### Pen, Paths, Shapes, Crop and Transform source review — 2026-12-18
+
+Source review of `tools/vector_ui/pen.rs`, `vector_ui/shapes.rs`, `vector_ui/paths_panel.rs`, `vector_ui/path_ops.rs`, `tools/shape_options.rs`, `tools/crop_ui.rs` and `tools/transform_tool/options_bar.rs`:
+
+- Pen source supports closing a path on its first anchor, continuing an open path from an endpoint, editing the last anchor's outgoing handle, symmetric handle pulls, Shift 45-degree constraints, Freeform Pen trace fitting with straight-segment breaks, and ownership capture so a draft commits to the document/layer/path target where drawing began. The source also guards stale draft targets before commit.
+- Paths panel rows include saved paths, Work Path and the active shape/vector-mask path. Source exposes row context actions for Make Selection, Fill Path, Stroke Path, Save/Duplicate/Rename and delete workflows; Path Selection moves whole paths or selected components and can pick shape layers by clicking their geometry.
+- Shape tools share fill/stroke paint sources and support gradient paint. Geometry includes Shift-constrained proportions, Alt-from-centre drawing, rounded rectangles, ellipses, triangles, polygons, lines with arrow options and custom-shape presets. Polygon exposes a Sides control.
+- **Confirmed shape-options gap:** Star Tool geometry currently hardcodes five sides and a 0.5 star ratio, and the source comment explicitly notes that the Star Tool's own options are not measured. The options bar has controls for Rectangle radius, Polygon sides, Line weight and Custom Shape picker, but no Star-specific points/ratio controls were found in the reviewed options source. Keep Star Tool marked **Partial — default geometry only** until proper options and tests are implemented.
+- Crop source documents a full interactive frame workflow: draw/move/resize/rotate, Shift/Alt constraints, ratio presets, straighten, keyboard nudges, portrait/landscape swap, pending-frame undo/redo, commit and cancel. This is substantial source coverage but still needs touch-specific validation and engine command/undo review.
+- Transform source includes numeric readouts and affine decomposition for scale/rotation/skew, pivot-based edits, warp grid selection, custom mesh handling, reset, commit/cancel and mode switching. The source review did not establish complete parity for every transform mode (including Puppet Warp, Liquify, perspective and content-aware scale); each requires its own pass.
+- Mobile UI uses the shared editor and touch-specific row/gesture handling, but this review did not trace every Pen/Paths/Shape/Crop/Transform option through the phone options sheet. Android reachability and stylus precision remain unverified.
+
+### Follow-up required from this pass
+
+1. Add real Star Tool options (points/sides and inner-radius/star ratio, with sane bounds) and wire them through preview, commit, saved shape editing where applicable, and tests.
+2. Trace Pen and Paths panel commands through engine validation, history/undo and vector-mask targeting.
+3. Verify mobile access to shape fill/stroke editors, custom-shape picker, crop presets/straighten and transform numeric fields without horizontal clipping.
+4. Continue separate source audits for Perspective Crop, Puppet Warp, Liquify and Content-Aware Scale; do not mark the Transform family complete based on Free Transform/Warp alone.
+
+No code behavior was changed in this review batch. No build, tests, APK or GitHub Actions workflow was run.
