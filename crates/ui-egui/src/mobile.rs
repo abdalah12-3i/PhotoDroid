@@ -1593,7 +1593,34 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
                 }
                 ui.add_space(4.0);
             }
-            let tab = *group.tab_mut(&mut app.ui.dock_tabs.clone());
+            // The desktop dock exposes each group's tabs above its body. The phone sheet used
+            // to read the selected tab but never rendered a way to change it, leaving Channels,
+            // Paths, Actions, Adjustments and the other sibling panels unreachable on touch.
+            let lang = i18n::current();
+            let pro = Tokens::get(ui.ctx()).pro;
+            let tab_names = group.tabs(pro);
+            if tab_names.len() > 1 {
+                let selected = *group.tab_mut(&mut app.ui.dock_tabs);
+                egui::ScrollArea::horizontal()
+                    .id_salt(("phone-panel-tabs", group.key()))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (index, name) in tab_names.iter().enumerate() {
+                                let label = i18n::tr(lang, name);
+                                let response = ui.add_sized(
+                                    vec2(96.0, TOUCH),
+                                    egui::Button::new(label).selected(selected == index),
+                                );
+                                if response.clicked() {
+                                    *group.tab_mut(&mut app.ui.dock_tabs) = index;
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+            let tab = *group.tab_mut(&mut app.ui.dock_tabs);
             // As in the desktop dock, only wrap bodies that do not already own a scroller.
             // In particular, type Properties can be much taller than this phone sheet.
             if group.scrolls_itself(tab) {
