@@ -1164,7 +1164,6 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         let stacked = stack_panels(body.width());
         let split = body.top() + stacked_preview_height(body.height());
         // Left tool strip.
-        // Left tool strip.
         let left = draw_tool_strip(ui, &painter, &t, d, body);
         // Right properties panel.
         let right = if stacked {
@@ -1179,7 +1178,6 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
             painter.line_segment([right.left_top(), right.left_bottom()], Stroke::new(1.0, t.separator));
         }
         // The properties scroll above the footer buttons, so the last rows never hide under them.
-        let props_rect = ERect::from_min_max(right.min + vec2(14.0, 12.0), (right.max - vec2(14.0, 56.0)).max(right.min + vec2(15.0, 13.0)));
         let props_rect = ERect::from_min_max(right.min + vec2(14.0, 12.0), pos2(right.right() - 14.0, (right.bottom() - 84.0).max(right.top() + 12.0)));
         let mut props = ui.new_child(egui::UiBuilder::new().max_rect(props_rect));
         if crate::mobile::gestures_on(ctx) {
