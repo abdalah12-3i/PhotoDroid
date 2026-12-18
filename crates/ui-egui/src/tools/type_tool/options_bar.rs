@@ -425,7 +425,12 @@ fn direction_button(ui: &mut egui::Ui, d: photocraft_doc::text::TextDirection, s
 /// A toggle button (faux styles, paragraph alignment) of width `w`, painted by `paint`.
 pub(super) fn toggle_cell(ui: &mut egui::Ui, w: f32, on: bool, tip: &str, paint: impl FnOnce(&egui::Ui, egui::Rect, Color32)) -> bool {
     let t = crate::theme::Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), w.max(24.0));
+    let hit_size = if phone { egui::vec2(target.max(w), target) } else { egui::vec2(w, 24.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, egui::Sense::click());
+    // Keep the compact typography artwork centred in the larger phone hit region.
+    let r = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(w, 24.0));
     let bg = if on {
         t.accent_soft
     } else if resp.hovered() {
