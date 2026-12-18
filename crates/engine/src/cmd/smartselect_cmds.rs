@@ -325,27 +325,55 @@ fn select_subject(s: &mut Session, p: &Value) -> Result<Value> {
     let all_layers = b(p, "sampleAllLayers", false);
     let d = s.active().ok_or(EngineError::NoDocument)?;
     // What `with_doc_sampler` samples: the active layer's pixels, else the composite.
-    let target = d.active_layer.filter(|id| !all_layers && d.doc.layer(*id).and_then(Layer::surface).is_some());
-    let c = &s.subject_cache;
-    let hit = c.target == target && c.doc.upgrade().is_some_and(|old| crate::layer_multi_cmds::same_pixels(&old, &d.doc));
-    let region = if hit {
-        c.region.clone()
-    } else {
-        let doc = std::sync::Arc::clone(&d.doc);
-        let region = with_doc_sampler(&doc, d.active_layer, all_layers, |smp, doc| subject::select_subject(smp, doc.bounds())).map(std::sync::Arc::new);
-        s.subject_cache = SubjectCache { doc: std::sync::Arc::downgrade(&doc), doc_id: Some(doc.id), target, region: region.clone() };
-        region
-    };
-    let out = apply(s, "Select Subject", region.as_deref(), mode(p, "replace"))?;
-    // Follow the document past the selection edit just made (same pixels), so a short history
-    // dropping the older state doesn't turn the next repeat into a miss.
-    if let Some(d) = s.active()
-        && s.subject_cache.doc_id == Some(d.doc.id)
-        && s.subject_cache.doc.upgrade().is_some_and(|old| crate::layer_multi_cmds::same_pixels(&old, &d.doc))
-    {
-        s.subject_cache.doc = std::sync::Arc::downgrade(&d.doc);
+    let layer = d.active_layer;
+    let target = layer.filter(|id| !all_layers && d.doc.layer(*id).and_then(Layer::surface).is_some());
+    let selection_mode = mode(p, "replace");
+    let cache = &s.subject_cache;
+    let hit = cache.target == target && cache.doc.upgrade().is_some_and(|old| crate::layer_multi_cmds::same_pixels(&old, &d.doc));
+    if hit {
+        let region = cache.region.clone();
+        let out = apply(s, "Select Subject", region.as_deref(), selection_mode)?;
+        // Follow the document past the selection edit just made (same pixels), so a short history
+        // dropping the older state doesn't turn the next repeat into a miss.
+        if let Some(d) = s.active()
+            && s.subject_cache.doc_id == Some(d.doc.id)
+            && s.subject_cache.doc.upgrade().is_some_and(|old| crate::layer_multi_cmds::same_pixels(&old, &d.doc))
+        {
+            s.subject_cache.doc = std::sync::Arc::downgrade(&d.doc);
+        }
+        return Ok(out);
     }
-    Ok(out)
+
+    // Select Subject is substantially heavier than a point selection. Run it as a cancellable job
+    // on native platforms; the job manager runs it inline on cooperative / wasm sessions.
+    // Keep the document snapshot immutable while the working-resolution saliency and GrabCut
+    // passes execute, and only publish the selection after the job succeeds.
+    let doc = std::sync::Arc::clone(&d.doc);
+    crate::jobs::run(
+        s,
+        "Select Subject",
+        true,
+        move |ctx| {
+            let region = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
+                ctx.stage(0.0, 1.0, "Select Subject", |ctl| {
+                    subject::select_subject_with(sampler, source.bounds(), ctl).map_err(|_| EngineError::Cancelled)
+                })
+            })?;
+            Ok(region.map(std::sync::Arc::new))
+        },
+        move |s, region| {
+            let out = apply(s, "Select Subject", region.as_deref(), selection_mode)?;
+            if let Some(d) = s.active() {
+                s.subject_cache = SubjectCache {
+                    doc: std::sync::Arc::downgrade(&d.doc),
+                    doc_id: Some(d.doc.id),
+                    target,
+                    region,
+                };
+            }
+            Ok(out)
+        },
+    )
 }
 
 fn focus_area(s: &mut Session, p: &Value) -> Result<Value> {
