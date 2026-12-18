@@ -1472,9 +1472,18 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     );
                     ui.add_space(4.0);
 
+                    let query_lower = query.trim().to_lowercase();
+                    let matching_tool_count = crate::state::Tool::ALL
+                        .iter()
+                        .filter(|tool| query_lower.is_empty() || tool.label().to_lowercase().contains(&query_lower))
+                        .count();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("{matching_tool_count} tools")).small().color(t.text_faint));
+                    });
+
                     egui::ScrollArea::vertical()
                         .id_salt("phone-all-tools-scroll")
-                        .max_height((panel_size.y - 94.0).max(150.0))
+                        .max_height((panel_size.y - 112.0).max(150.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             // Ignore the toolbar's hidden list here: All Tools means every
@@ -1485,8 +1494,8 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                             for (section_index, section) in panels::visible_sections(all_tools).iter().enumerate() {
                                 let tools: Vec<crate::state::Tool> = section.iter()
                                     .flat_map(|(_, slot)| slot.iter().copied())
-                                    .filter(|tool| query.trim().is_empty()
-                                        || tool.label().to_lowercase().contains(&query.trim().to_lowercase()))
+                                    .filter(|tool| query_lower.is_empty()
+                                        || tool.label().to_lowercase().contains(&query_lower))
                                     .collect();
                                 if tools.is_empty() { continue; }
                                 if section_index > 0 { ui.separator(); }
