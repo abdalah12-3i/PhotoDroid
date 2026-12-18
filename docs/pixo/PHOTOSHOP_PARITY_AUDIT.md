@@ -296,3 +296,32 @@ Quick Selection integration correction: the effective commit path is `retouch_ui
 Brush and eraser source review: `paint_mouse.rs` keeps per-tool brush settings (including size, hardness, mode, opacity, dynamics and smoothing) and swaps them on tool changes. `brush_cmds.rs` parses pressure, tilt, rotation and timing from stroke points, resolves brush settings, and routes normal Brush/Eraser strokes through `paint.stroke` and Pencil-mode erasing through `paint.pencil`. `eraser_ui.rs` exposes Eraser Brush/Pencil/Block modes, Magic Eraser tolerance/anti-alias/contiguous/Sample All Layers/opacity, and Background Eraser sampling/limits/tolerance/foreground protection; `eraser_cmds.rs` contains the corresponding local algorithms and live Background Eraser preview. This confirms distinct source paths, not parity or device-level verification; next inspect mobile options, brush dynamics coverage, mask/locked-layer behavior and undo.
 
 Mixer Brush UI update: the options bar now exposes Wet, Load, Mix and Flow percentages; Sample All Layers; Clean After Stroke; Load After Stroke; and explicit Load Brush / Clean Brush actions. These controls update the existing per-tool brush settings through the brush-panel commit path and call the existing mixer load/clean engine commands. The reservoir state is shown as Loaded or Empty. The phone bottom options row and desktop options bar share `panels::options_strip`, so these controls are reachable from the mobile options row as well. Touch ergonomics and the engine's live preview, sampling, and persistent mixer-state behavior remain source-reviewed only; no build/tests were run.
+
+
+
+### Follow-up source signature check — 2026-12-18
+
+The Mixer Brush UI change was checked against the actual widget, engine settings and command declarations (source inspection only):
+
+- `widgets::value_field` accepts the exact `(&mut Ui, &mut f32, RangeInclusive<f32>, &str, f32)` call shape used by Wet / Load / Mix / Flow; the percentage range and suffix are compatible.
+- `BrushSettings` contains a `mixer: MixerSettings` field. `MixerSettings` defines all six controls used by the UI: wet, load, mix, flow, sample-all-layers, clean-after-stroke and load-after-stroke.
+- The reservoir indicator reads `Session.tools.mixer.reservoir`, matching the engine's separate persistent `MixerState`.
+- `brush.mixer.load` and `brush.mixer.clean` are registered engine commands; both mutate `Session.tools.mixer` and return the resulting state.
+- `brush_panel::commit_gesture(app, ctx, before, after)` has the exact signature used by the options bar and sends the changed brush fields through `tools.setBrush`.
+
+No signature mismatch was found in these paths. This is not a compilation or runtime guarantee; no build or tests were run.
+
+### History Brush / Art History Brush follow-up
+
+- The options bar maps History Brush to `paint.historyBrush`, forwarding the current brush blend mode, opacity and flow.
+- Art History Brush maps to `paint.artHistoryBrush` and forwards style, area, tolerance and opacity.
+- The engine command registry declares separate History Brush and Art History Brush commands. Art History Brush has a dedicated local algorithm module with style-based dab placement, bounded stroke coverage, history-source resolution, selection-mask handling and transparency-lock handling.
+- The UI currently relies on the History panel's selected source/default snapshot rather than exposing a separate state/snapshot picker in the brush options bar. The History panel source-selection workflow, cross-size rejection and end-to-end mobile access still need a focused pass.
+- Status remains **Existing — source reviewed, runtime/device unverified** for both tools. Do not count them as complete.
+
+### Count clarification
+
+- Declared toolbar tools: **69**.
+- Tools missing from the desktop toolbar grouping: **0** (the source comparison previously found an exact 69/69 match).
+- Tools confirmed complete end-to-end on Android: **0 claimed**. Device verification has not been performed.
+- A trustworthy count of functionally missing tools cannot yet be stated: the audit still has unreviewed engine/UI/undo/mask/touch paths, and several source-reviewed entries remain explicitly unverified. Do not subtract “source reviewed” families from 69 and call the remainder missing; the audit must be completed per tool and mode first.
