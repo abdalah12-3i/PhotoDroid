@@ -2131,6 +2131,11 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
                 if let Some(opts) = app.distort.select_mask.as_ref().map(|w| w.opts.clone()) {
                     remember(app, &opts);
                 }
+                // The job has already been applied successfully; do not send a redundant cancel
+                // request while closing the workspace.
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                }
                 close(app);
                 return;
             }
