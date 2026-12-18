@@ -699,3 +699,36 @@ This pass reviewed the 69-entry tool registry against toolbar flyouts, options-b
 - The Magic Eraser options bar exposed and sent Sample All Layers, and its engine command schema documented the same parameter, but the worker had unconditionally sampled the visible composite.
 - The engine now honors the flag: unchecked samples the active pixel layer; checked samples the visible composite. The edit still applies to the active pixel layer / selected paint target. The existing source regression case now explicitly sets Sample All Layers false for the active-layer path, alongside the composite-sampling case set true.
 - The change and test-source update were not compiled or executed. This is a source-level correction only; channel-target interactions, locking, history and ARM32 memory still require the deferred verification pass.
+
+### Mobile preset panels, layer comps and atomic Variables dialog — 2026-12-18
+
+This pass continues phone usability and transactional reliability across non-canvas editing panels. Source edits only; no build, test or device validation was run.
+
+#### Shared preset / Swatches / Pattern browser
+
+- Preset group headers now use phone-aware 44-point rows. Touch rows are click-only so a vertical finger swipe scrolls the list rather than grabbing a folder header; desktop drag-to-reorder remains available.
+- To retain group reordering on touch, a long-press context menu now exposes Move Up and Move Down alongside Rename and Delete. Edge entries are disabled appropriately, and the destination is computed from the current displayed order.
+- Grid thumbnails use at least a 44-point cell on phones without overwriting the saved thumbnail-size preference. List rows are also 44 points high. The same touch-aware sizing applies to the Pattern Picker trigger and its grid cells.
+- Preset browser footer sliders and New / New Group / Delete actions use phone-sized interaction heights. The Swatches panel menu's actions use the same interaction target.
+
+#### Layer Comps
+
+- Layer Comp rows and the Last Document State row use a phone-aware row height. On touch, comp rows use click-only interaction so the scroll gesture is not captured for drag-and-drop; the existing Move Up / Move Down context actions remain available.
+- Visibility / Position / Appearance toggles have 44-point touch hit boxes constrained to the row. Previous / Next / Update / New / Delete footer actions and context-menu items use phone-aware sizes.
+- Desktop row drag reordering and compact control sizing are retained.
+
+#### Variables dialog: responsive UI and atomic commit
+
+- The Variables dialog no longer imposes its desktop 420-point minimum width while the phone layout is active. Its page navigation, definition rows and data-set rows wrap within the available width; long text / image-path fields use the remaining width instead of a fixed 240-point request.
+- Phone interaction height is 44 points for the dialog's normal controls.
+- The former confirm flow sent definitions, data sets and optional Apply Data Set as up to three separate engine commands. If the pixel-replacement image failed at the third step, earlier configuration changes could already have been saved.
+- Added `image.variables.commit`: it validates and stages definitions and data sets first, then commits the staged variables and optional data-set application through one document transaction. An unreadable pixel replacement rejects the transaction without publishing partial dialog state. Saving without an Apply request retains the previous configuration-only behavior (no visual history step).
+- The dialog's confirm handler now sends one engine command. Added source regression cases for one-step undo of a successful Variables + Apply operation and rejection of a bad image path without partial changes. These tests were added but **not run**.
+
+#### Remaining limits and verification
+
+- On touch, preset group drag gestures are intentionally replaced by long-press Move Up / Move Down actions so browser scrolling remains usable. This preserves the operation but is not identical to desktop drag interaction.
+- Enlarging pattern and preset cells changes the number of columns on phones; the saved thumbnail preference itself is unchanged. Actual panel density and scroll feel still need a handset review.
+- Variables fields wrap in source, but portrait / landscape layout, software keyboard occlusion, long Japanese / Arabic names, and small-screen focus handling remain unverified.
+- Source was re-read after the edits. No build, cargo check, tests, APK, GitHub Actions workflow or physical-device session was run.
+- The editing-tools phase remains open. Continue the remaining Artboard placeholders only when their behavior is established, then finish command coverage, layer/mask/channel behavior, filters/colour, file I/O and recovery. Typography and AI remain deferred.
