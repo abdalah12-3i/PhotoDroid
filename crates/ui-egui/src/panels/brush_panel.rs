@@ -361,8 +361,7 @@ fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut Brush
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (brushes, response) = (ui.add_sized(vec2(112.0, 40.0), egui::Button::new(tl!("Brushes"))), ());
-                let _ = response;
+                let brushes = ui.add_sized(vec2(112.0, 40.0), egui::Button::new(tl!("Brushes")));
                 if brushes.clicked() {
                     let _ = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({}));
                 }
@@ -586,22 +585,33 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
         return;
     }
     let t = Tokens::get(ctx);
+    let screen = ctx.content_rect();
+    let phone = crate::mobile::active(app, ctx);
+    let panel_width = if phone { (screen.width() - 36.0).max(240.0) } else { WIDTH };
+    let panel_pos = if phone {
+        screen.min + vec2(8.0, 8.0)
+    } else {
+        let canvas = app.last_canvas_rect;
+        egui::pos2((canvas.right() - WIDTH - 30.0).max(canvas.left() + 8.0), canvas.top() + 24.0)
+    };
     let frame = egui::Frame::NONE
         .fill(t.card)
         .stroke(Stroke::new(1.0, t.card_border))
         .corner_radius(CornerRadius::same(t.radius_lg as u8))
         .shadow(egui::Shadow { offset: [0, 10], blur: 30, spread: 0, color: t.shadow })
         .inner_margin(egui::Margin::same(10));
-    let canvas = app.last_canvas_rect;
     let mut open = true;
     egui::Window::new(tl!("Brush Settings"))
         .id(egui::Id::unique("brush-settings"))
         .title_bar(false)
         .resizable(false)
         .frame(frame)
-        .default_pos(egui::pos2((canvas.right() - WIDTH - 30.0).max(canvas.left() + 8.0), canvas.top() + 24.0))
+        .default_pos(panel_pos)
         .show(ctx, |ui| {
-            ui.set_width(WIDTH);
+            ui.set_width(panel_width);
+            if phone {
+                ui.spacing_mut().interact_size.y = 40.0;
+            }
             ui.horizontal(|ui| {
                 let mut tab = app.ui.brush_tab;
                 for (i, name) in [tl!("Brush Settings"), tl!("Brushes")].iter().enumerate() {
@@ -611,7 +621,7 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
                 }
                 app.ui.brush_tab = tab;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icons::button(ui, "x", 20.0, false, tl!("Close")).clicked() {
+                    if icons::button(ui, "x", if phone { 40.0 } else { 20.0 }, false, tl!("Close")).clicked() {
                         open = false;
                     }
                     let menu_btn = widgets::panel_menu_button(ui);
@@ -635,6 +645,9 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
             widgets::hairline(ui);
             ui.add_space(6.0);
             if app.ui.brush_tab == 1 {
+                if phone {
+                    ui.spacing_mut().interact_size.y = 40.0;
+                }
                 crate::brushes_tab::show(app, ui);
             } else {
                 settings_tab(app, ui);
