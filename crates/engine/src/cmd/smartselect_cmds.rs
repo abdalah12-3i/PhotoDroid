@@ -393,9 +393,13 @@ fn focus_area(s: &mut Session, p: &Value) -> Result<Value> {
         move |ctx| {
             ctx.check()?;
             let region = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
-                focus::focus_area_with_budget(sampler, source.bounds(), range, noise, work_px)
+                ctx.stage(0.0, 1.0, "Focus Area", |ctl| {
+                    focus::focus_area_with_interrupt(sampler, source.bounds(), range, noise, work_px, ctl)
+                })
             });
-            ctx.check()?;
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
+            }
             Ok(region)
         },
         move |s, region| apply(s, "Focus Area", region.as_ref(), selection_mode),
