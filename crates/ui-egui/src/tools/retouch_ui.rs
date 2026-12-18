@@ -726,12 +726,12 @@ fn content_aware_move_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // Cancel sits just to its left.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let tip = crate::i18n::fmt(tl!("Commit transform ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]);
-            let commit = crate::icons::button(ui, "check", 26.0, false, &tip);
+            let commit = crate::icons::button(ui, "check", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, &tip);
             commit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Commit transform"));
             if commit.clicked() {
                 crate::cam_transform::commit(app);
             }
-            let cancel = crate::icons::button(ui, "ban", 26.0, false, tl!("Cancel transform (Esc)"));
+            let cancel = crate::icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Cancel transform (Esc)"));
             cancel.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cancel transform"));
             if cancel.clicked() {
                 crate::cam_transform::cancel(app);
@@ -915,7 +915,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 ("once", "circle-dot", "Sampling: Once"),
                 ("backgroundSwatch", "square", "Sampling: Background Swatch"),
             ] {
-                if crate::brush_picker::named(crate::icons::button(ui, icon, 24.0, o.cr_sampling == k, tl!(tip)), tip).clicked() {
+                if crate::brush_picker::named(crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), o.cr_sampling == k, tl!(tip)), tip).clicked() {
                     o.cr_sampling = k.into();
                 }
             }
