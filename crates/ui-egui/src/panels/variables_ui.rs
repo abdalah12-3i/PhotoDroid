@@ -353,18 +353,18 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
     fields.insert("__cur".into(), json!(cur));
 }
 
-/// OK: save the definitions and data sets, and apply one if the Apply button set `__apply`.
+/// OK: save definitions and data sets, optionally applying one, as a single engine operation.
+/// The engine validates the full state before publishing it; failed pixel replacements do not
+/// leave definitions or data sets partially committed.
 pub fn confirm(app: &mut PhotocraftApp, fields: &Map<String, Value>) -> Result<Value, String> {
     let state = fields.get("__variables").cloned().unwrap_or_else(|| json!({}));
     let defs = state.get("defs").cloned().unwrap_or_else(|| json!([]));
     let sets = state.get("dataSets").cloned().unwrap_or_else(|| json!([]));
-    // Only define when there is at least one named variable (empty define clears).
-    app.run("image.variables.define", json!({"defs": defs}))?;
-    app.run("image.variables.dataSets", json!({"dataSets": sets}))?;
+    let mut params = json!({"defs": defs, "dataSets": sets});
     if let Some(name) = fields.get("__apply").and_then(Value::as_str) {
-        return app.run("image.applyDataSet", json!({"name": name}));
+        params["apply"] = json!(name);
     }
-    Ok(json!({"defined": true}))
+    app.run("image.variables.commit", params)
 }
 
 #[cfg(test)]
