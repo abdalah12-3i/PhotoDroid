@@ -317,7 +317,7 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (mouse_on, keys_on, lens_on) = (app.virtual_mouse.is_on(), app.virtual_input.keyboard_on(), app.virtual_mouse.magnifier_on());
     let can_undo = menus::is_enabled(app, "edit.undo");
     let can_redo = menus::is_enabled(app, "edit.redo");
-    let (mut toggle_menu, mut toggle_sheet, mut toggle_all_tools) = (false, false, false);
+    let (mut toggle_menu, mut toggle_sheet) = (false, false);
     let (mut toggle_mouse, mut toggle_keys, mut toggle_lens) = (false, false, false);
     let mut run: Option<&str> = None;
     egui::Panel::top("phone-top")
@@ -329,7 +329,7 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 // Eight controls fit even on a narrow phone, without removing any existing action.
-                let button_size = ((ui.available_width() - 16.0) / 9.0).min(TOUCH).max(0.0);
+                let button_size = ((ui.available_width() - 14.0) / 8.0).min(TOUCH).max(0.0);
                 toggle_menu = icons::button(ui, "align-justify", button_size, menu_open, tl!("Menu")).clicked();
                 let settings = icons::button(ui, "settings", button_size, false, tl!("Phone settings"));
                 egui::Popup::menu(&settings).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -360,7 +360,6 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 // The magnifier works with a finger too: a loupe in a corner shows what is under it.
                 toggle_lens = toggle_button_sized(ui, "search", button_size, lens_on, tl!("Magnifier"));
                 toggle_keys = toggle_button_sized(ui, "keyboard", button_size, keys_on, tl!("Virtual keyboard"));
-                toggle_all_tools = icons::button(ui, "grid-3x3", button_size, is_set(&ctx, all_tools_open_id()), "All Tools").clicked();
                 toggle_sheet = icons::button(ui, "layers", button_size, sheet_open, tl!("Panels")).clicked();
             });
         });
@@ -385,14 +384,6 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     if toggle_keys {
         app.virtual_input.toggle_keyboard();
-    }
-    if toggle_all_tools {
-        let open = is_set(&ctx, all_tools_open_id());
-        set_flag(&ctx, all_tools_open_id(), !open);
-        if open {
-            ctx.data_mut(|d| d.remove::<String>(all_tools_query_id()));
-        }
-        ctx.request_repaint();
     }
     if let Some(id) = run {
         let _ = app.run(id, json!({}));
@@ -1175,6 +1166,13 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             ui.set_min_width(min_row_w);
                         }
                         ui.spacing_mut().item_spacing.x = 2.0;
+                        if icons::button(ui, "grid-3x3", TOUCH, is_set(ui.ctx(), all_tools_open_id()), "All Tools").clicked() {
+                            let ctx = ui.ctx().clone();
+                            let open = is_set(&ctx, all_tools_open_id());
+                            set_flag(&ctx, all_tools_open_id(), !open);
+                            if open { ctx.data_mut(|d| d.remove::<String>(all_tools_query_id())); }
+                            ctx.request_repaint();
+                        }
                         // The same slot keys as the desktop toolbar, so both remember the last tool used.
                         for (si, section) in sections.iter().enumerate() {
                             if si > 0 {
