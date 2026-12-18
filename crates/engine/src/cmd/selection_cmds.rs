@@ -179,7 +179,7 @@ fn shown_gray_doc(
 }
 
 /// Active-layer RGBA8 pixels, or the composite, captured from an immutable document snapshot.
-fn sample_rgba8_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
+pub(crate) fn sample_rgba8_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
     let area = doc.bounds();
     let surface = active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface());
     match (all_layers, surface) {
