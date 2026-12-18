@@ -321,8 +321,11 @@ pub(crate) fn body(
             ui.add_space(2.0);
             // One row, kept the same height while it is still empty.
             let cell_side = touch_hit_side(ui, CELL);
-            ui.allocate_ui(vec2(WIDTH, cell_side), |ui| {
-                ui.set_min_height(cell_side);
+            let columns = ((WIDTH + GAP) / (cell_side + GAP)).floor().max(1.0) as usize;
+            let rows = lib.recent.len().div_ceil(columns).max(1);
+            let recent_height = rows as f32 * cell_side + (rows.saturating_sub(1) as f32 * GAP);
+            ui.allocate_ui(vec2(WIDTH, recent_height), |ui| {
+                ui.set_min_height(recent_height);
                 grid(ui, lib.recent.len(), |ui, i| {
                     let Some(&rgb) = lib.recent.get(i) else { return };
                     let selected = solid_now.is_some_and(|c| crate::color_picker_ui::hex(c) == crate::color_picker_ui::hex(rgb));
