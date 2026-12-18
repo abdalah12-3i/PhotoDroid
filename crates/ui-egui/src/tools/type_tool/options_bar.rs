@@ -408,7 +408,10 @@ pub(super) fn direction_glyph(p: &egui::Painter, r: egui::Rect, d: photocraft_do
 
 /// The options bar's 24 px square button for one paragraph direction, styled like its icon buttons.
 fn direction_button(ui: &mut egui::Ui, d: photocraft_doc::text::TextDirection, selected: bool, tip: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(24.0, 24.0) };
+    let (r, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
     let tint = crate::icons::button_chrome(ui, r, selected, resp.hovered());
     direction_glyph(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(14.0, 16.0)), d, tint);
     let tip = tip.to_string();
