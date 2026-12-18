@@ -722,7 +722,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 let (width, height) = (area.width() as usize, area.height() as usize);
                 // A margin past the reach keeps the padded edge out of reach. A selection clear of
                 // the canvas edge needs none: both readings agree there.
-                let pad = if touches_edge(&mask, width, height, interrupt)? { reach.saturating_add(2) } else { 0 };
+                let pad = if touches_edge(&mask, width, height, interrupt).map_err(|_| EngineError::Cancelled)? { reach.saturating_add(2) } else { 0 };
                 let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
                 let (Some(padded_width), Some(padded_height)) = (grown(width), grown(height)) else {
                     return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
@@ -734,7 +734,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 interrupt.progress(0.15);
                 // Unpadded, the mask is used as-is: two serial full-canvas copies were most of a
                 // 24 MP Feather or Smooth (#211).
-                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds, interrupt)? };
+                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds, interrupt).map_err(|_| EngineError::Cancelled)? };
                 let output = match op.as_str() {
                     "expand" => sel::expand_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
                     "contract" => sel::contract_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
@@ -744,7 +744,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 }
                 .map_err(|_| EngineError::Cancelled)?;
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height, interrupt)? };
+                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height, interrupt).map_err(|_| EngineError::Cancelled)? };
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
                 interrupt.progress(1.0);
                 Ok((area, output))
