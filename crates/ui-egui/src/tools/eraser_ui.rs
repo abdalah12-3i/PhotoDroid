@@ -155,7 +155,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 ("once", "circle-dot", tl!("Sampling: Once")),
                 ("backgroundSwatch", "square", tl!("Sampling: Background Swatch")),
             ] {
-                if icons::button(ui, icon, 24.0, o.bg_sampling == k, tip).clicked() {
+                if icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), o.bg_sampling == k, tip).clicked() {
                     o.bg_sampling = k.into();
                 }
             }
@@ -187,7 +187,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             widgets::checkbox(ui, &mut app.ui.tool_options.bg_protect_fg, tl!("Protect Foreground Color"))
                 .on_hover_text(tl!("Do not erase the foreground swatch color"));
             let name = tl!("Always use pressure for size");
-            let pressure = icons::button_with_icon_size_tip(ui, "circle-dot", 24.0, (24.0f32 * 0.52).round(), brush.pressure_size, name, false);
+            let pressure_size = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let pressure = icons::button_with_icon_size_tip(ui, "circle-dot", pressure_size, (pressure_size * 0.52).round(), brush.pressure_size, name, false);
             if pressure.on_hover_text(tl!("Always use Pressure for Size. When off, Brush Preset controls pressure")).clicked() {
                 brush.pressure_size = !brush.pressure_size;
             }
