@@ -46,6 +46,8 @@ jobs:
         run: "cargo test -p photocraft-doc --lib diag::"
       - name: Test the legacy PSD text origin
         run: "cargo test -p photocraft-text --lib legacy_tysh_point_origin"
+      - name: Test Arabic and mixed-direction text shaping
+        run: "cargo test -p photocraft-text --lib arabic_mixed_with_latin_and_japanese_shapes_as_rtl_runs"
 
   # The interface tests for the touch gestures. The APK job builds the library without its tests, so
   # these run here; the filters pick the tests of the phone layout, the touch-only gestures, the soft
