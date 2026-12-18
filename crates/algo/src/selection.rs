@@ -926,37 +926,44 @@ pub use marquee::{combine_sparse, combine_surfaces, ellipse_surface};
 /// Grows the selection by `r` pixels.
 /// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn expand(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Expand)
+    expand_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn expand_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Expand, interrupt)
 }
 
 /// Shrinks the selection by `r` pixels.
-/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn contract(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Contract)
+    contract_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn contract_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Contract, interrupt)
 }
 
 /// Select › Modify › Border: a soft band `2r` wide centred on the selection edge, as in
-/// Photoshop. A pixel `D` away (centre to centre) from the nearest pixel on the other side of the
-/// edge is selected `1 − (D − 1) / r`: fully at the edge, fading to nothing `r` pixels out on
-/// either side (measured on Photoshop 27.11, Border 4: 63, 127, 191, 255 | 255, 191, 127, 63
-/// across a straight edge, the same along the inside of a corner). It used to be a hard band
-/// `r` wide.
-/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
+/// Photoshop. A pixel `D` away from the nearest pixel on the other side of the edge is selected
+/// `1 − (D − 1) / r`, fading to nothing `r` pixels out on either side.
 pub fn border(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Border)
+    border_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn border_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Border, interrupt)
 }
 
-/// Smooth: removes specks and rounds corners (box average of radius `round(r)`, edges
-/// replicated, then re-thresholded). Parallel and independent of the radius (#211).
+/// Smooth: removes specks and rounds corners (box average, then re-thresholded).
 pub fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    crate::selection_blur::smooth(m, w, h, r)
+    smooth_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn smooth_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    crate::selection_blur::smooth_with_interrupt(m, w, h, r, interrupt)
 }
 
-/// Feather: Gaussian blur of the mask with sigma = radius, as in Photoshop (kernel truncated at 3σ, zero
-/// beyond the canvas). Parallel, confined to the selection's bounds, and independent of the
-/// radius (#211).
+/// Feather: Gaussian blur of the mask, truncated at 3σ and confined to the selection bounds.
 pub fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
-    crate::selection_blur::feather(m, w, h, radius)
+    feather_with_interrupt(m, w, h, radius, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn feather_with_interrupt(m: &[f32], w: usize, h: usize, radius: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    crate::selection_blur::feather_with_interrupt(m, w, h, radius, interrupt)
 }
 
 /// How far [`feather`] spreads, in pixels (`⌈3σ⌉` with σ = `radius`, 0 when it changes nothing).
