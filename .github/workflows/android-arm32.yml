@@ -1,7 +1,9 @@
 name: Android ARM32
 
 on:
-  # ARM32 builds remain manual until the PIXO 1.0 scope is complete.
+  # PR updates only schedule a no-op workflow so older in-flight runs are cancelled.
+  # All jobs remain disabled until PIXO 1.0 is complete.
+  pull_request:
   workflow_dispatch:
 
 permissions:
