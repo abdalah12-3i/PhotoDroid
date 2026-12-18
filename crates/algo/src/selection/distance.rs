@@ -190,8 +190,9 @@ fn row_distance(
     interrupt: &Interrupt,
 ) -> Result<(), Cancelled> {
     let mut count = 0usize;
-    for (q, &distance) in costs.iter().enumerate().filter(|(_, d)| **d != NO_SEED) {
+    for (q, &distance) in costs.iter().enumerate() {
         if q & 4095 == 0 { interrupt.check()?; }
+        if distance == NO_SEED { continue; }
         let fq = f64::from(distance).powi(2);
         let mut start = f64::NEG_INFINITY;
         while count > 0 {
