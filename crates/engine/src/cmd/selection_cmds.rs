@@ -217,11 +217,15 @@ fn parse_color(p: &Value) -> [f32; 3] {
 }
 
 /// Composite RGB (the compositor's output profile for the document) → CIE Lab D50.
-fn lab_transform(s: &Session) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let src = crate::color_cmds::composite_profile(&d.doc);
+fn lab_transform_doc(doc: &Document) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
+    let src = crate::color_cmds::composite_profile(doc);
     photocraft_cms::cached(&src, photocraft_cms::Builtin::LabD50.profile(), photocraft_cms::TransformOptions::default())
         .map_err(|e| EngineError::Other(format!("colour management: {e}")))
+}
+
+fn lab_transform(s: &Session) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    lab_transform_doc(doc)
 }
 
 /// The Lab profile's normalised encoding (ICC v4) → L 0–100, a and b −128–127.
@@ -262,12 +266,19 @@ impl ColorRangeSamples {
     /// Prepare the query without allocating a full-resolution composite. Point samples use
     /// exactly the same compositor/profile as the final selection.
     pub fn new(s: &Session, p: &Value) -> Result<Self> {
-        let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+        let state = s.active().ok_or(EngineError::NoDocument)?;
+        let [r, g, b, _] = s.tools.foreground;
+        Self::new_for_doc(&state.doc, state.active_layer, [r, g, b], p)
+    }
+
+    /// Prepare the query against an immutable document snapshot so a final Color Range selection
+    /// can be computed on a worker without reading the live Session.
+    pub(crate) fn new_for_doc(doc: &Document, active_layer: Option<LayerId>, foreground: [f32; 3], p: &Value) -> Result<Self> {
         let area = doc.bounds();
         let bad = |msg: String| EngineError::BadParams { cmd: "select.colorRange".into(), msg };
         let sample = |key: &str| -> Result<Vec<sel::RangeSample>> {
             let Some(pts) = p.get(key) else { return Ok(Vec::new()) };
-            let pts = pts.as_array().ok_or_else(|| bad(format!("`{key}` must be [[x, y], …]")))?;
+            let pts = pts.as_array().ok_or_else(|| bad(format!("\x60{key}\x60 must be [[x, y], …]")))?;
             let mut samples = Vec::new();
             for point in pts {
                 let q = point.as_array().and_then(|v| match v.as_slice() {
@@ -275,17 +286,17 @@ impl ColorRangeSamples {
                     _ => None,
                 });
                 let Some((x, y)) = q.filter(|(x, y)| x.is_finite() && y.is_finite()) else {
-                    return Err(bad(format!("bad point {point} in `{key}` (want [x, y])")));
+                    return Err(bad(format!("bad point {point} in \x60{key}\x60 (want [x, y])")));
                 };
                 let (x, y) = (x.floor() as i32, y.floor() as i32);
                 if !area.contains(x, y) {
-                    return Err(bad(format!("point [{x}, {y}] in `{key}` is outside the canvas")));
+                    return Err(bad(format!("point [{x}, {y}] in \x60{key}\x60 is outside the canvas")));
                 }
                 let r = Rect::from_xywh(x, y, 1, 1);
                 let pixel = if !b(p, "sampleAllLayers", true) {
-                    s.active().and_then(|d| d.active_layer.and_then(|id| d.doc.layer(id))).and_then(|l| l.surface()).map(|surf| {
+                    active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface()).map(|surface| {
                         let mut px = [[0.0; 4]];
-                        surf.read_rgba_into(r, &mut px);
+                        surface.read_rgba_into(r, &mut px);
                         px[0]
                     })
                 } else {
@@ -299,10 +310,23 @@ impl ColorRangeSamples {
             }
             Ok(samples)
         };
-        Self::with_samples(s, p, area, &sample("points")?, &sample("subtractPoints")?)
+        Self::with_samples_doc(doc, foreground, p, area, &sample("points")?, &sample("subtractPoints")?)
     }
 
     fn with_samples(s: &Session, p: &Value, area: Rect, plus: &[sel::RangeSample], minus: &[sel::RangeSample]) -> Result<Self> {
+        let [r, g, b, _] = s.tools.foreground;
+        let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+        Self::with_samples_doc(doc, [r, g, b], p, area, plus, minus)
+    }
+
+    fn with_samples_doc(
+        doc: &Document,
+        foreground: [f32; 3],
+        p: &Value,
+        area: Rect,
+        plus: &[sel::RangeSample],
+        minus: &[sel::RangeSample],
+    ) -> Result<Self> {
         let bad = |msg: String| EngineError::BadParams { cmd: "select.colorRange".into(), msg };
         let fuzz = |d: f32| f(p, "fuzziness", d).max(0.0);
         // The order the eyedropper clicks came in ("+" a point, "-" a subtracted point):
@@ -310,17 +334,17 @@ impl ColorRangeSamples {
         let order: Vec<bool> = match p.get("order") {
             None => std::iter::repeat_n(true, plus.len()).chain(std::iter::repeat_n(false, minus.len())).collect(),
             Some(o) => {
-                let o = o.as_array().ok_or_else(|| bad("`order` must be a list of \"+\" and \"-\"".into()))?;
+                let o = o.as_array().ok_or_else(|| bad("`order` must be a list of "+" and "-"".into()))?;
                 let order = o
                     .iter()
                     .map(|v| match v.as_str() {
                         Some("+") => Ok(true),
                         Some("-") => Ok(false),
-                        _ => Err(bad(format!("bad entry {v} in `order` (want \"+\" or \"-\")"))),
+                        _ => Err(bad(format!("bad entry {v} in `order` (want "+" or "-")"))),
                     })
                     .collect::<Result<Vec<bool>>>()?;
                 if order.iter().filter(|x| **x).count() != plus.len() || order.iter().filter(|x| !**x).count() != minus.len() {
-                    return Err(bad("`order` must list each of `points` (\"+\") and `subtractPoints` (\"-\") once".into()));
+                    return Err(bad("`order` must list each of `points` ("+") and `subtractPoints` ("-") once".into()));
                 }
                 order
             }
@@ -328,7 +352,7 @@ impl ColorRangeSamples {
         let mut fixed: Vec<[f32; 3]> = Vec::new();
         if let Some(cs) = p.get("colors") {
             let cs = cs.as_array().ok_or_else(|| bad("`colors` must be a list of colours".into()))?;
-            fixed.extend(cs.iter().map(|c| parse_color(&json!({ "color": c }))));
+            fixed.extend(cs.iter().map(|color| parse_color(&json!({ "color": color }))));
         }
         if p.get("color").is_some() {
             fixed.push(parse_color(p));
@@ -346,29 +370,25 @@ impl ColorRangeSamples {
         // Photoshop compares colours in Lab, through the document's profile
         // (sel::lab_range_coverage). The samples span one Lab box; "Add to Sample" grows it,
         // "Subtract from Sample" reshapes it (sel::LabRange::subtract).
-        let to_lab = lab_transform(s)?;
-        // 8-bit documents are compared on the 8-bit Lab grid, samples and pixels alike.
-        let grid = s.active().is_some_and(|d| d.doc.depth == photocraft_doc::SampleType::U8);
+        let to_lab = lab_transform_doc(doc)?;
+        let grid = doc.depth == photocraft_doc::SampleType::U8;
         let q = |c: [f32; 3]| if grid { sel::quantize_lab8(c) } else { c };
-        let colour_to_lab = |t: &photocraft_cms::Transform, c: [f32; 3]| q(colour_to_lab(t, c));
-        let foreground = || {
-            let [r, g, b, _] = s.tools.foreground;
-            sel::LabRange::point(colour_to_lab(&to_lab, [r, g, b]))
-        };
-        let fixed_lab: Vec<[f32; 3]> = fixed.iter().map(|c| colour_to_lab(&to_lab, *c)).collect();
+        let colour_to_lab = |t: &photocraft_cms::Transform, color: [f32; 3]| q(colour_to_lab(t, color));
+        let foreground_range = || sel::LabRange::point(colour_to_lab(&to_lab, foreground));
+        let fixed_lab: Vec<[f32; 3]> = fixed.iter().map(|color| colour_to_lab(&to_lab, *color)).collect();
         let mut range = sel::LabRange::spanning(&fixed_lab);
         let (mut pi, mut mi) = (plus.iter(), minus.iter());
         for add in order {
             if add {
-                if let Some(x) = pi.next() {
-                    let c = colour_to_lab(&to_lab, x.color);
-                    range = Some(range.map_or(sel::LabRange::point(c), |r| r.grow(&c)));
+                if let Some(sample) = pi.next() {
+                    let color = colour_to_lab(&to_lab, sample.color);
+                    range = Some(range.map_or(sel::LabRange::point(color), |r| r.grow(&color)));
                 }
-            } else if let Some(x) = mi.next() {
-                range = Some(range.unwrap_or_else(foreground).subtract(&colour_to_lab(&to_lab, x.color), fuzz(40.0)));
+            } else if let Some(sample) = mi.next() {
+                range = Some(range.unwrap_or_else(foreground_range).subtract(&colour_to_lab(&to_lab, sample.color), fuzz(40.0)));
             }
         }
-        let range = range.unwrap_or_else(foreground);
+        let range = range.unwrap_or_else(foreground_range);
         Ok(Self { to_lab, range, grid, fuzziness: fuzz(40.0), localized, plus_at })
     }
 
