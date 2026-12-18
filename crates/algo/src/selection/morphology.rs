@@ -86,20 +86,32 @@ pub(super) fn modify_with_interrupt(
             }));
         }
     }
-    if matches!(kind, Kind::Border) && r < EMPTY_DISTANCE && seeds.first().is_some_and(|first| seeds.iter().all(|seed| seed == first)) {
-        return Ok(out);
+    if matches!(kind, Kind::Border) && r < EMPTY_DISTANCE {
+        let Some(&first) = seeds.first() else { return Ok(out) };
+        let mut uniform = true;
+        for (index, seed) in seeds.iter().enumerate() {
+            if index & 16_383 == 0 { interrupt.check()?; }
+            if *seed != first { uniform = false; break; }
+        }
+        if uniform { return Ok(out); }
     }
     let passes = if matches!(kind, Kind::Border) { 2 } else { 1 };
+    interrupt.progress(0.10);
     for pass in 0..passes {
         interrupt.check()?;
+        let pass_start = 0.10 + 0.80 * pass as f32 / passes as f32;
+        let pass_span = 0.80 / passes as f32;
+        let cancelled = || interrupt.cancelled();
+        let distance_progress = |fraction: f32| interrupt.progress(pass_start + pass_span * 0.65 * fraction);
+        let distance_interrupt = Interrupt::new(&cancelled, &distance_progress);
         let d = if r <= 5.0 {
-            edt_bounded_with_interrupt(&seeds, cw, ch, r + 1.0, interrupt)?
+            edt_bounded_with_interrupt(&seeds, cw, ch, r + 1.0, &distance_interrupt)?
         } else {
-            edt_with_interrupt(&seeds, cw, ch, interrupt)?
+            edt_with_interrupt(&seeds, cw, ch, &distance_interrupt)?
         };
-        for (y, (src, dst)) in m.chunks_exact(w).zip(out.chunks_exact_mut(w)).skip(b.y0).take(ch).enumerate() {
+        for (row_index, (src, dst)) in m.chunks_exact(w).zip(out.chunks_exact_mut(w)).skip(b.y0).take(ch).enumerate() {
             interrupt.check()?;
-            let (Some(src), Some(dst), Some(dist)) = (src.get(b.x0..b.x1), dst.get_mut(b.x0..b.x1), d.get(y * cw..(y + 1) * cw)) else { continue };
+            let (Some(src), Some(dst), Some(dist)) = (src.get(b.x0..b.x1), dst.get_mut(b.x0..b.x1), d.get(row_index * cw..(row_index + 1) * cw)) else { continue };
             for (index, ((v, output), distance)) in src.iter().zip(dst).zip(dist).enumerate() {
                 if index & 4095 == 0 { interrupt.check()?; }
                 *output = match kind {
@@ -109,6 +121,8 @@ pub(super) fn modify_with_interrupt(
                     Kind::Border => *output,
                 };
             }
+            let row_progress = (row_index + 1) as f32 / ch.max(1) as f32;
+            interrupt.progress(pass_start + pass_span * (0.65 + 0.35 * row_progress));
         }
         if pass + 1 < passes {
             for (index, seed) in seeds.iter_mut().enumerate() {
