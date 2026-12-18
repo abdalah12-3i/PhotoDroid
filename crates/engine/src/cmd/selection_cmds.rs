@@ -630,8 +630,9 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
                     "highlights" | "midtones" | "shadows" => {
                         let (low, high) = tonal.ok_or_else(|| bad("missing tonal range".into()))?;
                         let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        let tone_fuzziness = f(&params, "fuzziness", 20.0).max(0.0).min(100.0);
                         color_range_map_chunks(&px, interrupt, |chunk| {
-                            sel::tone_range(chunk, low, high, (fuzziness.min(100.0) / 100.0) * 255.0)
+                            sel::tone_range(chunk, low, high, (tone_fuzziness / 100.0) * 255.0)
                         }).map_err(|_| EngineError::Cancelled)?
                     }
                     "outOfGamut" => {
