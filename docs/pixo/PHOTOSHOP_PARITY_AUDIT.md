@@ -1,0 +1,177 @@
+# PIXO — Photoshop-class Tool and Feature Parity Audit
+
+This is the working inventory for Phase 1. It is deliberately broader than the visible Photoshop toolbar: Photoshop-class editing also depends on tool modes, flyouts, panels, commands, non-destructive workflows and touch interaction.
+
+**Important status rule:** a name in the existing source inventory is not proof of production readiness. Every entry must be audited against its engine behavior, Android UI access, options, undo/redo, layer/mask targeting, stylus/touch behavior and low-memory behavior. Mark an item Complete only after source review and later device verification. Do not create duplicate tools when a working engine implementation already exists.
+
+## 1. Existing toolbar inventory — 69 declared tools
+
+The current `crates/ui-egui/src/state/tool.rs` declares 69 tools. The current toolbar groups them in Photoshop-like flyouts.
+
+### Navigation and document layout
+- Move Tool
+- Artboard Tool
+
+### Selection and crop
+- Rectangular Marquee Tool
+- Elliptical Marquee Tool
+- Single Row Marquee Tool
+- Single Column Marquee Tool
+- Lasso Tool
+- Polygonal Lasso Tool
+- Magnetic Lasso Tool
+- Object Selection Tool
+- Quick Selection Tool
+- Magic Wand Tool
+- Crop Tool
+- Perspective Crop Tool
+- Slice Tool
+- Slice Select Tool
+- Frame Tool
+
+### Sampling and measurement
+- Eyedropper Tool
+- Color Sampler Tool
+- Ruler Tool
+- Note Tool
+- Count Tool
+
+### Retouching and repair
+- Spot Healing Brush Tool
+- Remove Tool
+- Healing Brush Tool
+- Patch Tool
+- Content-Aware Move Tool
+- Red Eye Tool
+
+### Painting and stamping
+- Brush Tool
+- Pencil Tool
+- Color Replacement Tool
+- Mixer Brush Tool
+- Clone Stamp Tool
+- Pattern Stamp Tool
+- History Brush Tool
+- Art History Brush Tool
+- Eraser Tool
+- Background Eraser Tool
+- Magic Eraser Tool
+- Gradient Tool
+- Paint Bucket Tool
+- Blur Tool
+- Sharpen Tool
+- Smudge Tool
+- Dodge Tool
+- Burn Tool
+- Sponge Tool
+
+### Paths, type and shapes
+- Pen Tool
+- Freeform Pen Tool
+- Curvature Pen Tool
+- Add Anchor Point Tool
+- Delete Anchor Point Tool
+- Convert Point Tool
+- Horizontal Type Tool
+- Vertical Type Tool
+- Horizontal Type Mask Tool
+- Vertical Type Mask Tool
+- Path Selection Tool
+- Direct Selection Tool
+- Rectangle Tool
+- Ellipse Tool
+- Triangle Tool
+- Polygon Tool
+- Star Tool
+- Line Tool
+- Custom Shape Tool
+
+### Canvas navigation
+- Hand Tool
+- Rotate View Tool
+- Zoom Tool
+
+## 2. Tool modes and related controls to audit
+
+These are not all separate toolbar tools in Photoshop, but they are essential capabilities and must not be omitted:
+- Brush airbrush mode; soft/hard tips; opacity, flow, size, hardness, spacing, angle, roundness and smoothing.
+- Brush dynamics: pen pressure, pressure-controlled size/opacity/flow, tilt, velocity, scatter, texture and dual-brush behavior where supported.
+- Wet/mixer brush loading, mixing, wetness and pickup controls.
+- Eraser modes, brush tip and opacity/flow; background erase limits and tolerance.
+- Clone source panel, source slots, alignment, sample-current/all-layers, transform/flip/rotation/scale and overlay preview.
+- Pattern picker, pattern management, aligned origin, scale and pattern preview.
+- Healing source sampling, diffusion/texture behavior and non-destructive target options.
+- Selection add/subtract/intersect, feather, anti-alias, expand/contract, smooth, border, refine edge, save/load and transform selection.
+- Quick Mask mode and channel-based mask editing.
+- Gradient types, presets, interpolation, dithering, transparency, reverse, scale and live on-canvas stops.
+- Shape fill/stroke, stroke alignment, dash/gap, joins/caps, corner radii, path operations and live shape properties.
+- Pen path operations, anchor conversion, handles, path selection and vector-mask targeting.
+- Type insertion/editing, paragraph/point text, vertical text, text-on-path/warp, glyph fallback, Arabic shaping/RTL and mixed-script BiDi.
+- Crop overlays, ratio/size presets, straighten, perspective, content-aware crop and non-destructive crop behavior.
+- Eyedropper sample size, sample layer scope, color sampler points and measurement readouts.
+- Transform reference point, numeric dimensions/rotation, snapping, warp, perspective, puppet warp and liquify.
+
+## 3. Photoshop-class panels and workspace additions
+
+Audit and expose the following on Android with touch-sized controls. Existing desktop panels must not be assumed usable on a phone without adaptation:
+- Layers, Channels, Paths, History, Properties, Adjustments, Color, Swatches, Gradients, Patterns, Brushes and Brush Settings.
+- Clone Source, Tool Presets, Character, Paragraph, Glyphs and font management.
+- Navigator, Info, Histogram, Actions, Libraries/Assets, Layer Comps and Timeline/Animation where supported.
+- Guides, Rulers, Grid, Snap, Smart Guides, measurement and alignment/distribution controls.
+- Layer effects/styles: drop/inner shadow, outer/inner glow, bevel/emboss, satin, color/gradient/pattern overlay and strokes.
+- Layer masks, vector masks, clipping masks, alpha/transparency locks, blend-if, blend modes, opacity/fill, groups, links, smart objects and smart filters where supported.
+- Adjustment layers and fill layers; non-destructive curves, levels, exposure, color, gradient map, black-and-white, selective color and LUT workflows.
+- Actions/macros and batch workflows where the engine can safely support them.
+- Workspace presets, panel docking, customizable shortcuts, toolbar editing, tool presets and recent/favorite tools.
+
+## 4. Photoshop-class commands and editing features
+
+- Copy, cut, paste, paste-in-place, paste-into-selection, paste-outside, duplicate, repeat/transform-again and copy merged.
+- Undo/redo, step forward/backward, history snapshots and non-destructive previews.
+- Select all, deselect, reselect, inverse, modify, transform selection, save/load selection and color range.
+- Free Transform, transform again, scale, rotate, skew, distort, perspective, warp, puppet warp and content-aware scale where supported.
+- Align/distribute layers, selection or artboards; guides, grids, snapping and smart guides.
+- Fill, stroke, content-aware fill, generative fill only when a real approved AI implementation exists, and clear.
+- Merge/flatten/merge visible, stamp visible, rasterize, convert to smart object and smart-filter workflows where supported.
+- Image size, canvas size, trim, reveal all, rotate image, duplicate image and calculations/apply image where supported.
+- Auto tone/contrast/color, levels, curves, exposure, vibrance, hue/saturation, color balance, channel mixer, gradient map, photo filter, selective color, threshold, posterize and LUTs.
+- Filter families: blur, sharpen, noise, pixelate, render, distort, stylize, video and other engine-supported filters; live previews and smart-filter masks.
+- Proofing/color profiles, bit depth, channels, histogram and measurement.
+- Print layout/print dialog only if the Android platform can provide a real print path; never represent a decorative button as printing.
+
+## 5. PIXO-specific professional workflows
+
+- Manga page import, crop, deskew, dewarp, page split, batch page handling and page ordering.
+- Whitening and bubble cleanup with manual brush/fill, contiguous selection and boundary-aware edge control.
+- Clone/heal/patch redraw on separate layers; preserve source artwork.
+- Screentone creation and preservation, halftone frequency/angle/density and moiré-aware preview.
+- Text removal as a separate reconstruction layer; OCR is assistive only.
+- Speech balloons, tails, panel borders, lettering presets and Arabic/Japanese text layout.
+- Batch export for chapters/pages and project metadata.
+
+## 6. Android-specific parity requirements
+
+- All declared tools must appear in All Tools regardless of compact-toolbar customization or hidden-tool preferences.
+- Search must find tools by their visible names; tool groups and flyouts must remain discoverable without relying only on long press.
+- Tool options must be reachable with touch, with practical hit targets and scrollable layouts.
+- Stylus pressure/tilt must gracefully fall back to finger/mouse input.
+- No desktop-only keyboard shortcut may be the only way to access a feature.
+- Every destructive operation must have a preview, undo path or explicit confirmation as appropriate.
+- Large-image operations must use bounded memory, tiled/proxy processing or a clear capability limit.
+- The app chrome remains English-only; text objects support Arabic RTL, Japanese and mixed scripts.
+
+## 7. Audit status and release gate
+
+For every item above, record:
+1. Engine implementation path and whether the operation is genuinely implemented.
+2. UI entry point and whether it is visible/reachable on Android.
+3. Options and supported modes.
+4. Layer, mask, selection and blend-target behavior.
+5. Undo/redo and cancellation behavior.
+6. Touch/stylus behavior.
+7. Memory/performance strategy for Medium ARM32 and Strong ARM64.
+8. Source-level regression coverage; later, real-device verification.
+
+Use these states: **Existing—unverified**, **Needs Android adaptation**, **Missing**, **Implemented—source reviewed**, **Device verified**, **Unsupported with reason**.
+
+Do not claim “all Photoshop tools” are complete until the audit is closed. Some Adobe cloud, subscription, proprietary-format and generative features may not be reproducible exactly; implement local, open, functionally equivalent workflows where feasible and document genuine limitations rather than faking parity.
