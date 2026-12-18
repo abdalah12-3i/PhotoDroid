@@ -151,9 +151,9 @@ fn hit(app: &PhotocraftApp, p: [f64; 2]) -> Option<[i8; 2]> {
     }
     let (layers, r) = selection(app)?;
     let zoom = zoom(app);
-    let handle_px = crate::mobile::canvas_hit_radius(app.phone_layout, GRAB_PX, 20.0);
-    let edge_px = crate::mobile::canvas_hit_radius(app.phone_layout, EDGE_PX, 14.0);
-    let pick_px = crate::mobile::canvas_hit_radius(app.phone_layout, PICK_PX, 20.0);
+    let handle_px = crate::mobile::canvas_hit_radius(app.phone_layout, GRAB_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
+    let edge_px = crate::mobile::canvas_hit_radius(app.phone_layout, EDGE_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
+    let pick_px = crate::mobile::canvas_hit_radius(app.phone_layout, PICK_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
     let tol = handle_px / zoom;
     handles(r)
         .into_iter()
