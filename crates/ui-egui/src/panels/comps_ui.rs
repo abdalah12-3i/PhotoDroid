@@ -173,7 +173,7 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ("move", tl!("Position"), c.apply_position, "position"),
                 ("sparkles", tl!("Appearance (Layer Style)"), c.apply_appearance, "appearance"),
             ];
-            let mut x = rect.right() - 14.0;
+            let mut x = rect.right() - toggle_size / 2.0 - 4.0;
             let mut toggle_hit = false;
             for (icon, tip, on, key) in toggles.iter().rev() {
                 let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(toggle_size, toggle_size));
