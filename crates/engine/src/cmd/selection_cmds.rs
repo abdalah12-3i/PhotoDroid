@@ -63,10 +63,11 @@ fn scope_color_range_with_interrupt(
     }
     if let Some(selection) = doc.selection.as_ref() {
         let previous = sel::mask_from_surface(Some(selection), area);
+        let total = mask.len().max(1);
         for (index, (value, bound)) in mask.iter_mut().zip(previous).enumerate() {
             if index & 16_383 == 0 {
                 interrupt.check()?;
-                interrupt.progress(index as f32 / mask.len().max(1) as f32 * 0.15);
+                interrupt.progress(index as f32 / total as f32 * 0.15);
             }
             *value = value.min(bound);
         }
