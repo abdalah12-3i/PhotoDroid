@@ -669,3 +669,81 @@ fn data_set_commands_require_data_sets_to_be_enabled() {
     assert!(s.is_enabled("file.export.dataSetsAsFiles"));
     assert!(s.is_enabled("image.applyDataSet"));
 }
+
+#[test]
+fn variables_dialog_commit_applies_state_and_data_set_in_one_undo_step() {
+    let (mut s, _photo, badge, title) = session();
+    let before_history = s.active().unwrap().history.past_len();
+
+    let result = s.execute(
+        "image.variables.commit",
+        json!({
+            "defs": [
+                {"name": "showBadge", "layer": badge.0, "type": "visibility"},
+                {"name": "headline", "layer": title.0, "type": "textReplacement"}
+            ],
+            "dataSets": [{
+                "name": "A",
+                "values": [
+                    {"variable": "showBadge", "kind": "visibility", "value": false},
+                    {"variable": "headline", "kind": "text", "value": "Hello"}
+                ]
+            }],
+            "apply": "A"
+        }),
+    ).unwrap();
+
+    assert_eq!(result["applied"], "A");
+    assert_eq!(doc(&s).variables.defs.len(), 2);
+    assert_eq!(doc(&s).variables.data_sets.len(), 1);
+    assert_eq!(doc(&s).variables.active, Some(0));
+    assert!(!doc(&s).layer(badge).unwrap().visible);
+    assert_eq!(text_of(&s, title), "Hello");
+    assert_eq!(s.active().unwrap().history.past_len(), before_history + 1);
+    assert_eq!(s.active().unwrap().history.entries().last().map(|entry| entry.as_str()), Some("Apply Data Set \"A\""));
+
+    assert!(s.undo());
+    assert!(doc(&s).variables.defs.is_empty());
+    assert!(doc(&s).variables.data_sets.is_empty());
+    assert_eq!(doc(&s).variables.active, None);
+    assert!(doc(&s).layer(badge).unwrap().visible);
+    assert_eq!(text_of(&s, title), "Old");
+}
+
+#[test]
+fn variables_dialog_commit_rejects_bad_pixel_replacement_without_partial_state() {
+    let (mut s, photo, _badge, title) = session();
+    s.execute(
+        "image.variables.define",
+        json!({"defs": [{"name": "oldHeadline", "layer": title.0, "type": "textReplacement"}]}),
+    ).unwrap();
+    s.execute(
+        "image.variables.dataSets",
+        json!({"dataSets": [{"name": "Old", "values": [{"variable": "oldHeadline", "kind": "text", "value": "Before"}]}]}),
+    ).unwrap();
+
+    let before_defs = doc(&s).variables.defs.clone();
+    let before_sets = doc(&s).variables.data_sets.clone();
+    let before_active = doc(&s).variables.active;
+    let before_history = s.active().unwrap().history.past_len();
+    let before_text = text_of(&s, title);
+
+    let err = s.execute(
+        "image.variables.commit",
+        json!({
+            "defs": [{"name": "replacement", "layer": photo.0, "type": "pixelReplacement"}],
+            "dataSets": [{
+                "name": "Bad file",
+                "values": [{"variable": "replacement", "kind": "pixels", "value": "/definitely/not/a/real/pixo-image.png"}]
+            }],
+            "apply": "Bad file"
+        }),
+    ).expect_err("unreadable replacement image must reject the whole commit");
+
+    assert!(err.to_string().contains("pixo-image.png"), "{err}");
+    assert_eq!(doc(&s).variables.defs, before_defs);
+    assert_eq!(doc(&s).variables.data_sets, before_sets);
+    assert_eq!(doc(&s).variables.active, before_active);
+    assert_eq!(s.active().unwrap().history.past_len(), before_history);
+    assert_eq!(text_of(&s, title), before_text);
+}
