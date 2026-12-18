@@ -595,7 +595,10 @@ pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             }
             continue;
         }
-        let _ = app.run(&id, p);
+        if let Err(error) = app.run(&id, p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
 }
 
