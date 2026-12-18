@@ -531,7 +531,7 @@ fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
             if ctx.cancelled() {
                 return Err(EngineError::Cancelled);
             }
-            result
+            Ok(result)
         },
         move |s, region| match output.as_str() {
             "selection" => {
