@@ -448,3 +448,10 @@ Source trace of `vector_ui/pen.rs`, `vector_ui/path_ops.rs`, `vector_ui/paths_pa
 - Found a commit-path defect: the UI removed the active Puppet session and discarded the engine command result. A rejected warp could silently close the editor and lose the editable pin/mesh state; the control-channel API also reported success unconditionally.
 - Commit now returns a `Result`. On engine failure it restores the same Puppet session, preserves pins/mesh for correction or cancellation, and reports the error through the app status bar. The control-channel operation now propagates the error and only reports committed on success.
 - Source-only correction. No tests/builds/APKs/GitHub Actions were run; engine runtime, command undo/redo, and Android touch behavior remain unverified.
+
+
+### Perspective Crop commit feedback — 2026-12-18
+
+- Perspective Crop already keeps its pending four-corner frame when the engine refuses a commit, allowing the user to correct the quad or size values.
+- The commit handler previously ignored the error result, so the frame remained without reliably displaying the engine's rejection reason. It now writes the returned reason to the shared status bar and marks it as an error while retaining the pending frame.
+- Source-level correction only; perspective math, command undo/history and touch interactions still require runtime/device verification. No tests/builds/APKs/GitHub Actions were run.
