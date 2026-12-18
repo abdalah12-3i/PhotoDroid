@@ -116,7 +116,7 @@ fn board_at(doc: &Document, p: [f64; 2]) -> Option<(LayerId, [i64; 4])> {
 }
 
 fn tolerance(app: &PhotocraftApp) -> f64 {
-    HANDLE_PX / f64::from(app.point_zoom()).max(0.01)
+    crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_PX, 20.0) / f64::from(app.point_zoom()).max(0.01)
 }
 
 /// The selected board's handle under a document point.
@@ -145,7 +145,7 @@ fn plus_buttons(app: &PhotocraftApp) -> Option<(LayerId, PlusButtons)> {
 /// The side of the "+" button under a document point.
 fn plus_at(app: &PhotocraftApp, p: [f64; 2]) -> Option<(LayerId, &'static str)> {
     let (id, buttons) = plus_buttons(app)?;
-    let r = PLUS_RADIUS_PX / f64::from(app.point_zoom()).max(0.01);
+    let r = crate::mobile::canvas_hit_radius(app.phone_layout, PLUS_RADIUS_PX, 20.0) / f64::from(app.point_zoom()).max(0.01);
     buttons.iter().find(|(_, c)| (p[0] - c[0]).hypot(p[1] - c[1]) <= r).map(|(side, _)| (id, *side))
 }
 
