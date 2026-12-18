@@ -852,7 +852,9 @@ pub fn commit(app: &mut PhotocraftApp) -> Result<Value, String> {
     w.close_polygon();
     let (p, opts) = (commit_params(w), w.opts.clone());
     match app.run(CMD, p) {
-        Ok(v) if v.get("pending").and_then(Value::as_bool) == Some(true) => {
+        // Native background jobs return {"job": id}; inline / web execution returns the
+        // completed command result directly. The job manager does not add a "pending" flag.
+        Ok(v) if v.get("job").and_then(Value::as_u64).is_some() => {
             let id = v.get("job").and_then(Value::as_u64).ok_or("Select and Mask job returned no identifier")?;
             if let Some(w) = app.distort.select_mask.as_mut() {
                 w.commit_job = Some(photocraft_engine::jobs::JobId(id));
