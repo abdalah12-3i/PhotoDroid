@@ -262,7 +262,10 @@ fn section_list(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut BrushSetting
         let galley = ui.painter().layout_no_wrap(tl!("Brushes").to_string(), theme::semibold(12.0), if br_resp.hovered() { t.text } else { t.text_dim });
         ui.painter().galley(egui::pos2(br_rect.left() + 26.0, br_rect.center().y - galley.size().y / 2.0), galley, t.text);
         if br_resp.clicked() {
-            let _ = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({}));
+            if let Err(error) = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         ui.add_space(3.0);
         widgets::hairline(ui);
@@ -364,7 +367,10 @@ fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut Brush
             ui.horizontal(|ui| {
                 let brushes = ui.add_sized(vec2(112.0, 44.0), egui::Button::new(tl!("Brushes")));
                 if brushes.clicked() {
-                    let _ = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({}));
+                    if let Err(error) = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({})) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                 }
                 for (i, (name, _)) in SECTIONS.iter().enumerate() {
                     let toggle_only = checkbox_only(i);
