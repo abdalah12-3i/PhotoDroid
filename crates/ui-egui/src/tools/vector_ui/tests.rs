@@ -1592,3 +1592,34 @@ fn path_rows_dragged_onto_the_trash_are_deleted() {
     let doc = &h.state().session.active().unwrap().doc;
     assert_eq!((doc.layers.len(), doc.paths.len()), (layers, 1), "nothing is deleted");
 }
+
+
+/// The Star Tool's point count and inner radius are shared by shape creation and Work Path mode.
+#[test]
+fn star_tool_options_drive_live_geometry_and_path_mode() {
+    let mut app = app();
+    app.ui.tool_options.star_points = 8;
+    app.ui.tool_options.star_ratio = 0.32;
+    finish_shape(&mut app, Tool::Star, [20.0, 20.0], [140.0, 120.0], egui::Modifiers::NONE);
+
+    let id = app.session.active().unwrap().active_layer.unwrap();
+    let read_star = |app: &PhotocraftApp| {
+        let st = app.session.active().unwrap();
+        let layer = st.doc.layer(id).unwrap();
+        let LayerContent::Shape(shape) = &layer.content else { panic!("expected a shape layer") };
+        let Some(photocraft_doc::LiveShape::Polygon { sides, star_ratio, .. }) = shape.live.as_ref() else {
+            panic!("expected an editable live star");
+        };
+        (*sides, *star_ratio, shape.path.subpaths[0].knots.len())
+    };
+    assert_eq!(read_star(&app), (8, 0.32, 16));
+
+    app.run("edit.undo", json!({})).unwrap();
+    app.run("edit.redo", json!({})).unwrap();
+    assert_eq!(read_star(&app), (8, 0.32, 16), "undo/redo preserves editable star parameters");
+
+    app.ui.tool_options.shape_mode = "path".into();
+    finish_shape(&mut app, Tool::Star, [160.0, 20.0], [280.0, 140.0], egui::Modifiers::NONE);
+    let work = app.session.active().unwrap().doc.work_path.as_ref().expect("Star Tool adds a Work Path");
+    assert_eq!(work.subpaths[0].knots.len(), 16, "Path mode uses the same point count as shape mode");
+}
