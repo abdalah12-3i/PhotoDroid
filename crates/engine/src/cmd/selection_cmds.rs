@@ -675,59 +675,70 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
         "feather" => (0.1, 1000.0),
         _ => (1.0, 500.0),
     };
-    let r = f(p, "radius", 1.0);
-    // Below the dialog's minimum (a negative or zero radius, #993) or above its maximum is
-    // refused: a clamp to 0 left the selection alone (Expand, Contract) or cleared it (Border)
-    // while reporting success.
-    if !(min..=max).contains(&r) {
+    let radius = f(p, "radius", 1.0);
+    if !(min..=max).contains(&radius) {
         return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: format!("radius must be a number in {min}..{max}") });
     }
-    // Photoshop's "Apply effect at canvas bounds": when on, the canvas edge is a selection edge
-    // (Select All then Contract shrinks from the edges); when off, the selection is taken to
-    // continue past the canvas. Border has no such option: its band always follows the canvas edge,
-    // or a Select All would border to nothing.
     let at_bounds = op == "border" || b(p, "applyAtCanvasBounds", false);
-    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
-    // Feather reaches ⌈3σ⌉ (σ = r, as in Photoshop); the others reach at most ceil(r).
-    let reach = if op == "feather" { sel::feather_reach(r) } else { r.ceil() as usize };
-    // Keep both mask conversion and tiled replacement within the affected region. A large photo
-    // with a small active selection is still a valid editing target; bound the actual work window,
-    // not the full canvas dimensions.
-    let area = modify_window::area(doc, reach as f32);
-    if area.size().area() > MAX_MODIFY_PIXELS as u64 {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selected area is too large to modify on this device".into() });
-    }
-    let m = sel::mask_from_surface(doc.selection.as_ref(), area);
-    let (w, h) = (area.width() as usize, area.height() as usize);
-    // A margin past the reach keeps the padded edge out of reach. A selection clear of the
-    // canvas edge needs none: both readings agree there.
-    let pad = if touches_edge(&m, w, h) { reach.saturating_add(2) } else { 0 };
-    let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
-    let (Some(pw), Some(ph)) = (grown(w), grown(h)) else {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    };
-    if pw.checked_mul(ph).is_none_or(|n| n > MAX_MODIFY_PIXELS) {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    }
-    // Unpadded (the usual case) the mask is used as it is: two serial full-canvas copies were
-    // most of a 24 MP Feather or Smooth (#211).
-    let padded = if pad == 0 { m } else { pad_mask(&m, w, h, pad, at_bounds) };
-    let out = match op {
-        "expand" => sel::expand(&padded, pw, ph, r),
-        "contract" => sel::contract(&padded, pw, ph, r),
-        "border" => sel::border(&padded, pw, ph, r),
-        "smooth" => sel::smooth(&padded, pw, ph, r),
-        _ => sel::feather(&padded, pw, ph, r),
-    };
-    let out = if pad == 0 { out } else { crop_mask(&out, pw, pad, w, h) };
-    let label = match op {
+    let label: &'static str = match op {
         "expand" => "Expand Selection",
         "contract" => "Contract Selection",
         "border" => "Border Selection",
         "smooth" => "Smooth Selection",
         _ => "Feather Selection",
     };
-    set_selection(s, label, area, out, SelectionMode::Replace)
+    let op = op.to_owned();
+    let state = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    crate::jobs::run(
+        s,
+        label,
+        true,
+        move |ctx| {
+            ctx.stage(0.0, 1.0, label, |interrupt| {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                // Photoshop's Feather reaches ⌈3σ⌉ (σ = radius); the other operations reach ceil(r).
+                let reach = if op == "feather" { sel::feather_reach(radius) } else { radius.ceil() as usize };
+                let area = modify_window::area(&doc, reach as f32);
+                if area.size().area() > MAX_MODIFY_PIXELS as u64 {
+                    return Err(EngineError::BadParams {
+                        cmd: format!("select.modify.{op}"),
+                        msg: "the selected area is too large to modify on this device".into(),
+                    });
+                }
+                let mask = sel::mask_from_surface(doc.selection.as_ref(), area);
+                let (width, height) = (area.width() as usize, area.height() as usize);
+                // A margin past the reach keeps the padded edge out of reach. A selection clear of
+                // the canvas edge needs none: both readings agree there.
+                let pad = if touches_edge(&mask, width, height) { reach.saturating_add(2) } else { 0 };
+                let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
+                let (Some(padded_width), Some(padded_height)) = (grown(width), grown(height)) else {
+                    return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
+                };
+                if padded_width.checked_mul(padded_height).is_none_or(|count| count > MAX_MODIFY_PIXELS) {
+                    return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
+                }
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(0.15);
+                // Unpadded, the mask is used as-is: two serial full-canvas copies were most of a
+                // 24 MP Feather or Smooth (#211).
+                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds) };
+                let output = match op.as_str() {
+                    "expand" => sel::expand(&padded, padded_width, padded_height, radius),
+                    "contract" => sel::contract(&padded, padded_width, padded_height, radius),
+                    "border" => sel::border(&padded, padded_width, padded_height, radius),
+                    "smooth" => sel::smooth(&padded, padded_width, padded_height, radius),
+                    _ => sel::feather(&padded, padded_width, padded_height, radius),
+                };
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(0.9);
+                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height) };
+                interrupt.progress(1.0);
+                Ok((area, output))
+            })
+        },
+        move |s, (area, output)| set_selection(s, label, area, output, SelectionMode::Replace),
+    )
 }
 
 /// Maximum working mask area for Expand / Contract / Border / Smooth / Feather.
