@@ -38,7 +38,7 @@ use crate::state::Tool;
 /// How far (screen points) from an edge the pointer still grabs it on desktop.
 const HANDLE_PX: f64 = 8.0;
 /// Finger-friendly reach for crop edges and corners on the phone layout.
-const PHONE_HANDLE_PX: f64 = 22.0;
+const PHONE_HANDLE_PX: f64 = crate::mobile::PHONE_CANVAS_HANDLE_RADIUS;
 /// Smallest frame (document px) a gesture may leave behind.
 const MIN_FRAME: f64 = 1.0;
 
