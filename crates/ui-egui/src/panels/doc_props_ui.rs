@@ -147,7 +147,7 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.vertical(|ui| {
-                ui.add_space(14.0);
+                ui.add_space(if crate::mobile::gestures_on(ui.ctx()) { 4.0 } else { 14.0 });
                 if icons::button(ui, if linked { "link" } else { "unlink" }, crate::mobile::touch_control_size(ui.ctx(), 22.0), linked, tl!("Link width and height")).clicked() {
                     ui.data_mut(|d| d.insert_temp(link_key, !linked));
                 }
