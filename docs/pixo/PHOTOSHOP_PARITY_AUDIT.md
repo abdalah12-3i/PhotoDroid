@@ -360,3 +360,13 @@ The 69 declared tools currently break down as follows. These are inventory count
 - Mobile All Tools discovery is improved by broader aliases, but actual use of every tool on the target Android device remains unverified.
 - Brush Settings coverage is source-reviewed at the panel level; each brush algorithm, per-tool options, pressure/tilt, selection/mask behavior, undo, performance and Android ergonomics still require individual review.
 - No build, test, APK or workflow was run. The source changes and assertions have not been compiled or executed.
+
+
+### Airbrush rate control gap fixed — 2026-12-18
+
+A source trace found that the Brush Settings section body already had a Build-up Rate field, but the section list intentionally treats Build-up as a switch-only row (as covered by existing UI tests). That left the rate setting with no reachable control in the Brush options bar.
+
+- Added a Rate numeric field beside the airbrush toggle when the active tool is a brush and airbrush-style Build-up is enabled.
+- The field uses the existing numeric value widget, a bounded range of 1–200 and the `/s` suffix, and edits the same `BrushSettings.build_up_rate` value consumed by the paint engine.
+- Added a UI regression test asserting the current rate is exposed while Build-up is enabled and hidden while disabled.
+- The test was added but **not run**, per the project release gate. Compilation and touch behavior remain unverified.
