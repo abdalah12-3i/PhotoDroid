@@ -517,3 +517,46 @@ This pass extends the earlier Crop / Transform / Pen / Paths review into touch e
 - The new shared hit-radius regression test and existing tests remain unexecuted. Compilation, borrow-checking, runtime layout, scrolling, canvas gesture arbitration, undo/redo, stylus pressure, memory behavior on 32-bit ARM, and Android 11 behavior remain unverified.
 - In particular, the new Select and Mask, Brush Settings, Liquify, Puppet Warp and Perspective Warp phone layouts need a real-device pass in portrait and landscape. The code changes are not evidence that these surfaces are visually final on a Galaxy A02.
 - This is a substantial mobile-usability / reliability pass, **not closure of the editing-tools phase**. Continue the source audit for any incomplete or disconnected tools, commands, selections, painting / retouch workflows, masks / channels, filters, color operations, import/export and recovery paths. Typography and AI remain intentionally out of scope until that editing audit is genuinely complete and the user explicitly authorizes verification builds/tests.
+
+### Extended mobile editing, failure recovery and selection performance pass — 2026-12-18
+
+This pass adds source changes on top of the earlier phone usability work. The release state remains source-reviewed only; it is not a claim of Photoshop parity.
+
+#### Unified canvas reach and phone discovery
+
+- Introduced one shared phone canvas-handle radius of 22 points (44-point diameter). Crop, Free Transform, Perspective / Puppet / other distort controls, Artboard, Frame (including its rotation affordance), Slice, Path / Direct Selection, Gradient, shape bounds, and ruler / measurement / sampler points now use the same phone reach while retaining each tool's existing desktop tolerance.
+- The Curvature Pen and Path Selection canvas hit paths were included in the shared reach. This reduces the number of tool-specific touch constants that can drift apart.
+- The phone options strip enforces a 44-point interaction height. The All Tools search field and close control now have 44-point targets; Artboard Align and Options controls use the same phone-aware size helper.
+- These are geometry changes only. They do not prove the targets are visually separated at every zoom or comfortable on the Galaxy A02; portrait/landscape device review is still required.
+
+#### Failed-command visibility and draft preservation
+
+- Marquee selection, single-row / single-column selection, freehand Lasso, Patch / Content-Aware lasso conversion and Gradient commit now show rejected engine commands in the common status/error UI rather than silently dropping the result.
+- Polygonal Lasso restores its points, mode and owning document if the engine refuses the selection. Magnetic Lasso likewise retains its traced path and reports the actual failure.
+- Ruler, Count, Note, Color Sampler and Measurement Log actions now forward rejected engine operations to the status area. The analysis dialog's command execution also reports errors.
+- Slice creation, move, resize, promote, delete, create-from-guides and Slice Options / Divide dialogs now surface errors. Failed slice promotion reports the engine reason instead of disappearing into an empty optional result.
+- These changes improve recovery and feedback. They do not change the engine's selection mathematics or guarantee that every UI command in the application has been audited.
+
+#### Select Subject performance correction
+
+- The previous Select Subject command ran a 110,000-working-pixel saliency / SLIC / GrabCut pipeline synchronously from the command handler, despite the algorithm already exposing a cancellable `select_subject_with` path.
+- The command now uses the engine's existing background-job manager. It captures the active document snapshot, locks the document while processing, maps job cancellation into the algorithm's `Interrupt`, and publishes the selection and cache only after successful completion. Repeated calls can still reuse the pixel-keyed cache.
+- This is a performance and responsiveness improvement, not an AI implementation. `crates/algo/src/segment/subject.rs` explicitly describes the current method as classical heuristic salient-object detection, not a learned semantic segmenter. It is best suited to a distinct subject against a relatively plain background; nearby clutter and detached subject parts can still confuse it.
+- Object Selection remains a classical GrabCut workflow (160,000 working-pixel rectangle budget; Object Finder uses a smaller working budget). It is not semantic AI object detection.
+
+#### Verified feature limits and remaining performance blockers
+
+- Color Range explicitly refuses `detectFaces: true` because face detection is not available. This must remain labelled unsupported until a real detector is supplied; the UI must not imply otherwise.
+- Focus Area currently uses a 1,000,000-pixel working-resolution heuristic, and Quick Selection / final Select and Mask refinement are still synchronous command paths. In particular, final `select.refineEdge` calls the non-interruptible `matting::refine_surface` wrapper, while the lower-level refinement implementation does expose an interruptible variant. These paths need a deliberate job/cancellation design before being considered ready for large documents on weak ARM32 devices.
+- Select Subject is now cancellable on native sessions, but this does not by itself certify the total memory footprint of image sampling, composite rendering, saliency buffers or full-resolution mask reconstruction on the Galaxy A02.
+- The Remove, Patch and Content-Aware Move paths already impose pixel budgets and use background jobs for their expensive content-aware work; retain their explicit refusal limits rather than silently allowing allocations to grow without bound.
+
+#### Tool-family routing source trace
+
+The current 69-entry tool registry has explicit source routes across the canvas input and specialist handlers: pointer / marquee / Lasso and Gradient in the canvas gesture path; brush-like, stamp and retouch strokes in the stroke engine; Pen / anchor / path tools in Direct Selection and vector handlers; Crop, Perspective Crop, Frame, Slice, Artboard and Puppet / Liquify / Warp in their dedicated tool modules; analysis tools in the measurement handler; and Type variants in the type-tool handler. This confirms that the registry entries are not all merely toolbar labels. It does not prove algorithmic parity, every option's usability, complete keyboard parity, or the correctness of every menu command. The tool-by-tool engine, history, channel, mask and output audit remains open.
+
+#### Verification boundary
+
+- Source reads were repeated after the changes. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
+- The new phone hit-radius source regression test remains unexecuted. The Select Subject background-job change has not been compiled or exercised; native worker behavior, wasm/cooperative behavior, cancellation, selection-history application and cache reuse still require the deferred verification pass.
+- This pass does not close the editing-tools phase. The specific remaining source work includes interruptible/background Focus Area and final Select and Mask refinement, a complete option/engine/history audit for every tool family, command coverage outside the canvas path, and large-document / low-memory review. Typography and AI remain out of scope until those editing gaps are resolved and the project reaches its explicit verification gate.
