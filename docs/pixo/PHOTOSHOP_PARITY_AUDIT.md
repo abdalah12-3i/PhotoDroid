@@ -408,17 +408,16 @@ Source review of `tools/vector_ui/pen.rs`, `vector_ui/shapes.rs`, `vector_ui/pat
 - Pen source supports closing a path on its first anchor, continuing an open path from an endpoint, editing the last anchor's outgoing handle, symmetric handle pulls, Shift 45-degree constraints, Freeform Pen trace fitting with straight-segment breaks, and ownership capture so a draft commits to the document/layer/path target where drawing began. The source also guards stale draft targets before commit.
 - Paths panel rows include saved paths, Work Path and the active shape/vector-mask path. Source exposes row context actions for Make Selection, Fill Path, Stroke Path, Save/Duplicate/Rename and delete workflows; Path Selection moves whole paths or selected components and can pick shape layers by clicking their geometry.
 - Shape tools share fill/stroke paint sources and support gradient paint. Geometry includes Shift-constrained proportions, Alt-from-centre drawing, rounded rectangles, ellipses, triangles, polygons, lines with arrow options and custom-shape presets. Polygon exposes a Sides control.
-- **Confirmed shape-options gap:** Star Tool geometry currently hardcodes five sides and a 0.5 star ratio, and the source comment explicitly notes that the Star Tool's own options are not measured. The options bar has controls for Rectangle radius, Polygon sides, Line weight and Custom Shape picker, but no Star-specific points/ratio controls were found in the reviewed options source. Keep Star Tool marked **Partial — default geometry only** until proper options and tests are implemented.
+- **Star Tool gap identified and subsequently fixed:** the initial review found hardcoded five-point / 0.5-ratio geometry. The follow-up implementation below adds persisted Points and Inner Radius controls, routes the values through preview/commit/Work Path geometry, and edits selected live Star layers. Source regression coverage was added; it remains uncompiled and unrun.
 - Crop source documents a full interactive frame workflow: draw/move/resize/rotate, Shift/Alt constraints, ratio presets, straighten, keyboard nudges, portrait/landscape swap, pending-frame undo/redo, commit and cancel. This is substantial source coverage but still needs touch-specific validation and engine command/undo review.
 - Transform source includes numeric readouts and affine decomposition for scale/rotation/skew, pivot-based edits, warp grid selection, custom mesh handling, reset, commit/cancel and mode switching. The source review did not establish complete parity for every transform mode (including Puppet Warp, Liquify, perspective and content-aware scale); each requires its own pass.
 - Mobile UI uses the shared editor and touch-specific row/gesture handling, but this review did not trace every Pen/Paths/Shape/Crop/Transform option through the phone options sheet. Android reachability and stylus precision remain unverified.
 
 ### Follow-up required from this pass
 
-1. Add real Star Tool options (points/sides and inner-radius/star ratio, with sane bounds) and wire them through preview, commit, saved shape editing where applicable, and tests.
-2. Trace Pen and Paths panel commands through engine validation, history/undo and vector-mask targeting.
-3. Verify mobile access to shape fill/stroke editors, custom-shape picker, crop presets/straighten and transform numeric fields without horizontal clipping.
-4. Continue separate source audits for Perspective Crop, Puppet Warp, Liquify and Content-Aware Scale; do not mark the Transform family complete based on Free Transform/Warp alone.
+1. Verify mobile access to shape fill/stroke editors, custom-shape picker, crop presets/straighten and transform numeric fields without horizontal clipping.
+2. Continue separate source audits for Perspective Crop, Puppet Warp, Liquify and Content-Aware Scale; do not mark the Transform family complete based on Free Transform/Warp alone.
+3. Continue command-level and mobile verification for Pen/Paths after the source-level review below.
 
 No code behavior was changed in this review batch. No build, tests, APK or GitHub Actions workflow was run.
 
@@ -430,3 +429,14 @@ No code behavior was changed in this review batch. No build, tests, APK or GitHu
 - When a live Star shape layer is selected, the Star options bar reads its point count / inner radius and edits those live parameters through `shape.edit`, preserving the shape layer and its editability. Non-star selected shapes are not accidentally converted when changing the next Star Tool's options.
 - Added source regression coverage for point count, inner-radius geometry, live shape persistence across undo/redo, and Work Path geometry. The test was added but **not run**.
 - Status: **Implemented in source — compile, test, mobile layout and device verification pending**. No build, test, APK or GitHub Actions workflow was run.
+
+
+### Pen / Paths command trace and Path Selection feedback fix — 2026-12-18
+
+Source trace of `vector_ui/pen.rs`, `vector_ui/path_ops.rs`, `vector_ui/paths_panel.rs`, `engine/cmd/vector_cmds.rs`, `engine/cmd/vector_cmds/paths.rs`, `shape.rs` and `vector_mask.rs`:
+
+- The Pen commit path routes new shape layers / compound shape edits through `shape.create`, `path.set`, and resumed edits through `shape.edit`; targeted vector-mask subpaths use `layer.vectorMask.edit`. Failed commits retain the draft and surface an error; ending a refused draft attempts to preserve it as a Work Path.
+- The Paths panel exposes saved, Work, shape-layer and vector-mask paths, with context actions for selection, fill, stroke, save, duplicate, rename and delete. Shape paths are deleted with their owning layer; vector masks use their dedicated delete command.
+- Engine path edits, selection conversion, fill/stroke, shape edits and vector-mask changes route through document edit/history transactions. Path parsing / tessellation validation occurs before committing a new or appended path; selection mode and feather inputs are validated before rasterization. Vector-mask edits validate density/feather and distinguish shape-layer paths from ordinary vector masks.
+- Path Selection previously discarded the result of whole-path move commands. A rejected move (for example, an engine-side validation or lock refusal) therefore left no visible reason in the status bar. It now forwards the returned error to the standard UI status/error state, matching the selected-component move path.
+- This is a source-level correction and command trace. No tests were run; compile, undo/redo interaction, mobile hit targets, stylus accuracy and device behavior remain unverified.
