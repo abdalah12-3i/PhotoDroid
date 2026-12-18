@@ -123,6 +123,36 @@ pub(crate) fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool
                 o.polygon_sides = s.round().clamp(3.0, 100.0) as u32;
             }
         }
+        Tool::Star => {
+            crate::widgets::vline(ui, 22.0);
+            let selected_star = target.as_ref().and_then(|s| match s.live.as_ref() {
+                Some(photocraft_doc::LiveShape::Polygon { sides, star_ratio, .. }) if *star_ratio < 1.0 => Some((*sides, *star_ratio)),
+                _ => None,
+            });
+            lbl(ui, tl!("Points:"));
+            let mut points = selected_star.map_or(o.star_points, |(points, _)| points) as f32;
+            if crate::widgets::value_field(ui, &mut points, 3.0..=100.0, "", 48.0).changed() {
+                o.star_points = points.round().clamp(3.0, 100.0) as u32;
+                if selected_star.is_some() {
+                    let mut patch = edit.take().unwrap_or_else(|| json!({}));
+                    patch["sides"] = json!(o.star_points);
+                    patch["coalesce"] = json!(key("star-points"));
+                    edit = Some(patch);
+                }
+            }
+            lbl(ui, tl!("Inner Radius:"));
+            let current_ratio = selected_star.map_or(f64::from(o.star_ratio), |(_, ratio)| ratio);
+            let mut inner_radius = (current_ratio.clamp(0.01, 0.99) * 100.0) as f32;
+            if crate::widgets::value_field(ui, &mut inner_radius, 1.0..=99.0, "%", 58.0).changed() {
+                o.star_ratio = inner_radius.clamp(1.0, 99.0) / 100.0;
+                if selected_star.is_some() {
+                    let mut patch = edit.take().unwrap_or_else(|| json!({}));
+                    patch["starRatio"] = json!(f64::from(o.star_ratio));
+                    patch["coalesce"] = json!(key("star-ratio"));
+                    edit = Some(patch);
+                }
+            }
+        }
         Tool::Line => {
             crate::widgets::vline(ui, 22.0);
             lbl(ui, tl!("Weight:"));
