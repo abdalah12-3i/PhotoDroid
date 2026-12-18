@@ -263,7 +263,11 @@ pub(super) fn matching_anchor(quad: [[f64; 2]; 4], pivot: [f64; 2]) -> Option<us
 /// Toggle Reference Point: the unlabelled check box Photoshop puts before the 3×3 grid (#11098).
 fn reference_point_toggle(ui: &mut egui::Ui, on: &mut bool) -> bool {
     let tk = crate::theme::Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 14.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(14.0, 14.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(14.0, 14.0));
     if resp.clicked() {
         *on = !*on;
     }
@@ -339,7 +343,11 @@ pub(crate) fn set_position(s: &mut TransformSession, relative: bool, xy: [f64; 2
 /// Y (#11679). On, X and Y are the reference point's offset from where the box started.
 fn relative_position_toggle(ui: &mut egui::Ui, on: &mut bool) {
     let tk = crate::theme::Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 18.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(18.0, 18.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(18.0, 18.0));
     if resp.clicked() {
         *on = !*on;
     }
@@ -359,7 +367,11 @@ fn relative_position_toggle(ui: &mut egui::Ui, on: &mut bool) {
 fn anchor_grid_widget(ui: &mut egui::Ui, current_anchor: Option<usize>, enabled: bool) -> Option<usize> {
     let size = egui::vec2(16.0, 16.0);
     // Greyed and inert while Toggle Reference Point is off, as in Photoshop (#11098).
-    let (rect, resp) = ui.allocate_exact_size(size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), size.x);
+    let hit_size = if phone { egui::vec2(target, target) } else { size };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let rect = egui::Rect::from_center_size(hit_rect.center(), size);
     let tk = crate::theme::Tokens::get(ui.ctx());
     let painter = ui.painter();
     painter.rect_stroke(rect, 1.0, egui::Stroke::new(1.0, tk.card_border), egui::StrokeKind::Inside);
@@ -371,8 +383,14 @@ fn anchor_grid_widget(ui: &mut egui::Ui, current_anchor: Option<usize>, enabled:
             let cx = rect.min.x + (col as f32 + 0.5) * (rect.width() / 3.0);
             let cy = rect.min.y + (row as f32 + 0.5) * (rect.height() / 3.0);
             let pt_rect = egui::Rect::from_center_size(egui::pos2(cx, cy), egui::vec2(3.5, 3.5));
-            if resp.clicked() && pointer.is_some_and(|p| (p.x - cx).abs() <= 3.0 && (p.y - cy).abs() <= 3.0) {
-                clicked = Some(idx);
+            if resp.clicked() {
+                if let Some(p) = pointer {
+                    let col_at_pointer = ((p.x - hit_rect.left()) / hit_rect.width().max(1.0) * 3.0).floor().clamp(0.0, 2.0) as usize;
+                    let row_at_pointer = ((p.y - hit_rect.top()) / hit_rect.height().max(1.0) * 3.0).floor().clamp(0.0, 2.0) as usize;
+                    if col_at_pointer == col && row_at_pointer == row {
+                        clicked = Some(idx);
+                    }
+                }
             }
             let color = if current_anchor == Some(idx) { tk.accent } else { tk.text_dim };
             painter.rect_filled(pt_rect, 0.5, if enabled { color } else { color.gamma_multiply(0.4) });
@@ -617,7 +635,11 @@ pub(super) fn warp_grid_id(mesh: &BezierMesh) -> &'static str {
 
 /// One of the three Split icons. `on` is the armed tool: the line then follows the pointer.
 fn split_icon(ui: &mut egui::Ui, kind: &str, tip: &str, on: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let hit_size = if phone { vec2(target, target) } else { vec2(22.0, 22.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), vec2(22.0, 22.0));
     let ink = crate::icons::button_chrome(ui, rect, on, resp.hovered());
     let c = rect.center();
     let stroke = Stroke::new(1.15, ink);
