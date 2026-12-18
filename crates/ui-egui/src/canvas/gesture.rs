@@ -59,13 +59,20 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                     let mut p = stroke_params(app, &d, &app.stylus.stroke_points(&d.points));
                     p["seed"] = json!(mixer.seed);
                     drop(mixer);
-                    let _ = app.run("paint.mixerBrush", p);
+                    if let Err(error) = app.run("paint.mixerBrush", p) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                     return;
                 }
                 match mixer.prepare_commit(&mut app.session) {
                     Ok(p) => {
-                        if app.run("paint.mixerBrush", p).is_ok() {
-                            shown_as_document(app, doc, |k| k == 0 || (key..=key + steps).contains(&k));
+                        match app.run("paint.mixerBrush", p) {
+                            Ok(_) => shown_as_document(app, doc, |k| k == 0 || (key..=key + steps).contains(&k)),
+                            Err(error) => {
+                                app.ui.status = error;
+                                app.ui.status_error = true;
+                            }
                         }
                     }
                     Err(e) => {
@@ -77,7 +84,10 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
         } else {
             // No preview (a tip above its size): render the whole stroke now.
             let p = stroke_params(app, &d, &app.stylus.stroke_points(&d.points));
-            let _ = app.run("paint.mixerBrush", p);
+            if let Err(error) = app.run("paint.mixerBrush", p) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         return;
     }
