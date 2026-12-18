@@ -192,6 +192,7 @@ fn box_line(src: &[f32], dst: &mut [f32], r: usize, interrupt: &Interrupt) {
 /// off and specks drop (measured on Photoshop 27.11, Smooth 8 on a 32 px square: every sampled
 /// pixel 0 or 255, corner cut where the 17×17 average crosses ½). The contrast curve
 /// `(v − ½)·4 + ½` used before left grey, half-selected pixels along every edge.
+#[cfg(test)]
 pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
     smooth_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
 }
@@ -632,6 +633,7 @@ pub(crate) fn feather_reach(radius: f32) -> usize {
 /// σ (measured on Photoshop 27.11; the same mapping the mask feather uses, fitted on the
 /// psd-tools corpus in `photocraft_compose::masks::feather_sigma`). It was `radius / 2`: half
 /// as wide as Photoshop's.
+#[cfg(test)]
 pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
     feather_with_interrupt(m, w, h, radius, &Interrupt::NONE).unwrap_or_default()
 }
