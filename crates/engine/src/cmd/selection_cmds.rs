@@ -612,7 +612,6 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
     let state = s.active().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&state.doc);
     let layer = state.active_layer;
-    let selection = state.doc.selection.clone();
     let label = if contiguous { "Grow" } else { "Similar" };
     crate::jobs::run(
         s,
@@ -685,10 +684,11 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
                         });
                     }
                     #[cfg(target_arch = "wasm32")]
+                    let total = out.len().max(1);
                     for (index, (value, pixel)) in out.iter_mut().zip(&pixels).enumerate() {
                         if index & 8191 == 0 {
                             interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                            interrupt.progress(index as f32 / (out.len().max(1) as f32));
+                            interrupt.progress(index as f32 / total as f32);
                         }
                         if *value == 0.0 && matcher.matches(*pixel) {
                             *value = 1.0;
