@@ -29,6 +29,11 @@ use crate::brushes_tab::{self, Action, ListLayout};
 use crate::theme::Tokens;
 use crate::{PhotocraftApp, icons, widgets};
 
+/// Compact desktop icons become finger-sized when the picker is shown on a phone.
+fn picker_button_size(ui: &egui::Ui, desktop: f32) -> f32 {
+    if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { desktop }
+}
+
 /// Width of the picker's contents.
 pub const WIDTH: f32 = 300.0;
 /// The picker's content size before its grip is dragged, and the smallest it can be dragged to.
@@ -243,7 +248,7 @@ pub fn open_settings(app: &mut PhotocraftApp, ctx: &egui::Context) {
 pub fn settings_toggle(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let on = app.ui.panels.brush_settings;
     let tooltip = "Toggle the Brush Settings panel  (F5)";
-    if named(icons::button(ui, "sliders-horizontal", 24.0, on, tl!(tooltip)), "Toggle the Brush Settings panel").clicked()
+    if named(icons::button(ui, "sliders-horizontal", picker_button_size(ui, 24.0), on, tl!(tooltip)), "Toggle the Brush Settings panel").clicked()
         && let Err(e) = crate::menus::invoke(app, ui.ctx(), "window.panel.brushSettings", json!({}))
     {
         app.ui.status = e;
@@ -342,10 +347,10 @@ pub fn body(
             gear_menu(ui, current, presets, st, &mut picks);
             let new_tip = "Create new brush preset from the current settings";
             let settings_tip = "Brush Settings…  (F5): every option of this brush";
-            if named(icons::button(ui, "square-plus", 24.0, false, tl!(new_tip)), "New Brush Preset").clicked() {
+            if named(icons::button(ui, "square-plus", picker_button_size(ui, 24.0), false, tl!(new_tip)), "New Brush Preset").clicked() {
                 picks.push(Pick::NewPreset);
             }
-            if named(icons::button(ui, "sliders-horizontal", 24.0, false, tl!(settings_tip)), "Brush Settings…").clicked() {
+            if named(icons::button(ui, "sliders-horizontal", picker_button_size(ui, 24.0), false, tl!(settings_tip)), "Brush Settings…").clicked() {
                 picks.push(Pick::OpenSettings);
             }
         });
@@ -528,7 +533,7 @@ pub(crate) const GEAR_MENU: &[Option<Gear>] = &[
 /// The gear: Photoshop's picker menu ([`GEAR_MENU`]). A new preset, rename or delete the current
 /// one, the cards' parts, the search bar and Import Brushes; the entries still to come are greyed.
 fn gear_menu(ui: &mut egui::Ui, current: Option<&str>, presets: &[BrushPreset], st: &mut BrushesPanelState, picks: &mut Vec<Pick>) {
-    let gear = named(icons::button(ui, "settings", 24.0, false, tl!("Brush Preset Options")), "Brush Preset Options");
+    let gear = named(icons::button(ui, "settings", picker_button_size(ui, 24.0), false, tl!("Brush Preset Options")), "Brush Preset Options");
     // The menu hangs 30 pt right of the gear, off the button's own edge; the align fallbacks still
     // keep it on screen near the window's edge.
     let anchor = match egui::PopupAnchor::from(&gear) {
