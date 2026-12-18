@@ -358,30 +358,33 @@ impl Kernel {
     }
 
     /// Convolves one line (zero outside it) into `dst`.
-    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>) {
+    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>, interrupt: &Interrupt) {
         let n = src.len().min(dst.len());
         match self {
             Kernel::Direct(taps) => {
                 let r = taps.len() / 2;
                 dst[..n].fill(0.0);
                 for (i, k) in taps.iter().enumerate() {
+                    if interrupt.cancelled() { break; }
                     // Output x reads src[x + i - r].
                     let (d0, s0) = if i >= r { (0, i - r) } else { (r - i, 0) };
                     if d0 >= n || s0 >= n {
                         continue;
                     }
                     let len = (n - d0).min(n - s0);
-                    for (d, s) in dst[d0..d0 + len].iter_mut().zip(&src[s0..s0 + len]) {
+                    for (index, (d, s)) in dst[d0..d0 + len].iter_mut().zip(&src[s0..s0 + len]).enumerate() {
+                        if index & 4095 == 0 && interrupt.cancelled() { break; }
                         *d += k * s;
                     }
+                    if interrupt.cancelled() { break; }
                 }
             }
-            Kernel::Cos(k) => k.line(&src[..n], &mut dst[..n], runs),
+            Kernel::Cos(k) => k.line(&src[..n], &mut dst[..n], runs, interrupt),
         }
     }
 
     /// The vertical pass over columns `c0..c0 + sw` (zero outside the window).
-    fn strip(&self, rows: &Rows, c0: usize, sw: usize) -> Vec<f32> {
+    fn strip(&self, rows: &Rows, c0: usize, sw: usize, interrupt: &Interrupt) -> Vec<f32> {
         match self {
             Kernel::Direct(taps) => {
                 let r = taps.len() / 2;
@@ -390,29 +393,33 @@ impl Kernel {
                     return out;
                 }
                 for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+                    if interrupt.cancelled() { break; }
                     for (i, k) in taps.iter().enumerate() {
+                        if i & 31 == 0 && interrupt.cancelled() { break; }
                         let Some(src) = (yy + i).checked_sub(r).and_then(|y| rows.get(y, c0, sw)) else { continue };
-                        for (d, s) in dst.iter_mut().zip(src) {
+                        for (index, (d, s)) in dst.iter_mut().zip(src).enumerate() {
+                            if index & 4095 == 0 && interrupt.cancelled() { break; }
                             *d += k * s;
                         }
                     }
                 }
                 out
             }
-            Kernel::Cos(k) => k.strip(rows, c0, sw),
+            Kernel::Cos(k) => k.strip(rows, c0, sw, interrupt),
         }
     }
 }
 
 impl CosKernel {
     #[allow(clippy::needless_range_loop)] // `x` and `k` index several arrays in lockstep
-    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>) {
+    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>, interrupt: &Interrupt) {
         let n = src.len();
         let r = self.r;
         // runs[i]: end (exclusive) of the constant run containing i.
         runs.clear();
         runs.resize(n, n);
         for i in (0..n.saturating_sub(1)).rev() {
+            if i & 4095 == 0 && interrupt.cancelled() { return; }
             runs[i] = if src[i] == src[i + 1] { runs[i + 1] } else { i + 1 };
         }
         let at = |i: usize| f64::from(src.get(i).copied().unwrap_or(0.0));
@@ -421,6 +428,7 @@ impl CosKernel {
         let mut sb = 0.0f64;
         let mut s = [(0.0f64, 0.0f64); TERMS];
         for x in 0..n {
+            if x & 4095 == 0 && interrupt.cancelled() { break; }
             let lo = x.saturating_sub(r);
             let hi = (x + r + 1).min(n);
             let c = src[lo];
@@ -450,6 +458,7 @@ impl CosKernel {
                 sb = 0.0;
                 s = [(0.0, 0.0); TERMS];
                 for (i, v) in src.iter().enumerate().take(hi).skip(lo) {
+                    if i & 4095 == 0 && interrupt.cancelled() { break; }
                     let v = f64::from(*v);
                     if v == 0.0 {
                         continue;
@@ -472,7 +481,7 @@ impl CosKernel {
 impl CosKernel {
     /// [`CosKernel::line`] down columns `c0..c0 + sw`, all columns of a row at once.
     #[allow(clippy::needless_range_loop)] // `k` indexes several term arrays in lockstep
-    fn strip(&self, rows: &Rows, c0: usize, sw: usize) -> Vec<f32> {
+    fn strip(&self, rows: &Rows, c0: usize, sw: usize, interrupt: &Interrupt) -> Vec<f32> {
         let gh = rows.gh;
         let r = self.r;
         let mut out = vec![0.0f32; gh * sw];
@@ -481,16 +490,20 @@ impl CosKernel {
         }
         // Rows whose strip segment is one value, and the runs of equal such rows.
         let flag: Vec<Option<f32>> = (0..gh)
-            .map(|yy| match rows.get(yy, c0, sw) {
+            .map(|yy| {
+                if interrupt.cancelled() { return None; }
+                match rows.get(yy, c0, sw) {
                 None => Some(0.0),
                 Some(s) => {
                     let c = s.first().copied().unwrap_or(0.0);
                     s.iter().all(|v| *v == c).then_some(c)
                 }
+                }
             })
             .collect();
         let mut runs = vec![gh; gh];
         for i in (0..gh.saturating_sub(1)).rev() {
+            if i & 4095 == 0 && interrupt.cancelled() { break; }
             runs[i] = match (flag[i], flag[i + 1]) {
                 (Some(a), Some(b)) if a == b => runs[i + 1],
                 _ => i + 1,
@@ -503,6 +516,7 @@ impl CosKernel {
         let mut acc = vec![0.0f64; sw];
         let mut have = false;
         for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+            if interrupt.cancelled() { break; }
             let lo = yy.saturating_sub(r);
             let hi = (yy + r + 1).min(gh);
             // The whole window is one value (zero rows may run off the window; others may not).
@@ -546,6 +560,7 @@ impl CosKernel {
                     im[k].fill(0.0);
                 }
                 for i in lo..hi {
+                    if i & 4095 == 0 && interrupt.cancelled() { break; }
                     let Some(row) = rows.get(i, c0, sw) else { continue };
                     let j = i as f64 - yy as f64;
                     add_row(&mut sb, rows, i, c0, 1.0);
