@@ -17,6 +17,8 @@
 //! lying entirely in a constant run (inside or outside the selection) are written without
 //! arithmetic.
 
+use photocraft_raster::{Cancelled, Interrupt};
+
 use crate::photo_util::{par_map, par_rows};
 
 /// Cosine terms in the wide-kernel series (5 gives ≈ 0.1/255 per pass; see the module docs).
@@ -51,15 +53,19 @@ impl Win {
 }
 
 /// Bounding box of the non-zero samples (NaN counts as non-zero), or `None` when all are 0.
-fn nonzero_bounds(m: &[f32], w: usize, h: usize) -> Option<Win> {
+fn nonzero_bounds(m: &[f32], w: usize, h: usize, interrupt: &Interrupt) -> Result<Option<Win>, Cancelled> {
+    interrupt.check()?;
     let rows: Vec<Option<(usize, usize)>> = par_map(h, |y| {
+        if interrupt.cancelled() { return None; }
         let row = m.get(y * w..(y + 1) * w)?;
         let first = row.iter().position(|v| *v != 0.0)?;
         let last = row.iter().rposition(|v| *v != 0.0)?;
         Some((first, last + 1))
     });
+    interrupt.check()?;
     let mut b: Option<Win> = None;
     for (y, r) in rows.into_iter().enumerate() {
+        if y & 4095 == 0 { interrupt.check()?; }
         if let Some((a, z)) = r {
             b = Some(match b {
                 None => Win { x0: a, x1: z, y0: y, y1: y + 1 },
@@ -67,7 +73,7 @@ fn nonzero_bounds(m: &[f32], w: usize, h: usize) -> Option<Win> {
             });
         }
     }
-    b
+    Ok(b)
 }
 
 /// `b` grown by `g` on every side, clamped to `w × h`.
@@ -103,15 +109,26 @@ fn strips(gw: usize, f: impl Fn(usize, usize) -> Vec<f32> + Sync + Send) -> Vec<
 }
 
 /// Writes the strips into a fresh `w × h` mask through `f`; outside the window it is `outside`.
-fn assemble(strips: &[Vec<f32>], win: Win, w: usize, h: usize, outside: f32, f: impl Fn(f32) -> f32 + Sync + Send) -> Vec<f32> {
+fn assemble(
+    strips: &[Vec<f32>],
+    win: Win,
+    w: usize,
+    h: usize,
+    outside: f32,
+    f: impl Fn(f32) -> f32 + Sync + Send,
+    interrupt: &Interrupt,
+) -> Vec<f32> {
     let mut out = vec![outside; w * h];
     par_rows(&mut out, w, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let Some(yy) = y.checked_sub(win.y0).filter(|_| y < win.y1) else { return };
         for (s, strip) in strips.iter().enumerate() {
+            if s & 63 == 0 && interrupt.cancelled() { return; }
             let c0 = s * STRIP;
             let sw = STRIP.min(win.w().saturating_sub(c0));
             if let (Some(src), Some(dst)) = (strip.get(yy * sw..(yy + 1) * sw), row.get_mut(win.x0 + c0..win.x0 + c0 + sw)) {
-                for (d, v) in dst.iter_mut().zip(src) {
+                for (index, (d, v)) in dst.iter_mut().zip(src).enumerate() {
+                    if index & 4095 == 0 && interrupt.cancelled() { return; }
                     *d = f(*v);
                 }
             }
@@ -135,7 +152,7 @@ fn add_row(acc: &mut [f64], rows: &Rows, yy: usize, c0: usize, k: f64) {
 // ---- Smooth: box average, edges replicated -------------------------------------------------
 
 /// Running-sum box average of one line (radius `r`, edges replicated) into `dst`.
-fn box_line(src: &[f32], dst: &mut [f32], r: usize) {
+fn box_line(src: &[f32], dst: &mut [f32], r: usize, interrupt: &Interrupt) {
     let n = src.len().min(dst.len());
     let (Some(&first), Some(&last)) = (src.first(), src.get(n.wrapping_sub(1))) else { return };
     if r == 0 {
@@ -149,6 +166,7 @@ fn box_line(src: &[f32], dst: &mut [f32], r: usize) {
     let norm = 1.0 / (2 * r + 1) as f64;
     let ri = r as i64;
     for (x, d) in dst[..n].iter_mut().enumerate() {
+        if x & 4095 == 0 && interrupt.cancelled() { break; }
         *d = (acc * norm) as f32;
         let x = x as i64;
         acc += at(x + ri + 1) - at(x - ri);
@@ -196,7 +214,7 @@ pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
 }
 
 /// The vertical box pass over columns `c0..c0 + sw` (edges replicated).
-fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize) -> Vec<f32> {
+fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize, interrupt: &Interrupt) -> Vec<f32> {
     let gh = rows.gh;
     let mut out = vec![0.0f32; gh * sw];
     if gh == 0 || sw == 0 {
@@ -212,6 +230,7 @@ fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize) -> Vec<f32> {
     add_row(&mut acc, rows, gh - 1, c0, (r - inside) as f64);
     let norm = 1.0 / (2 * r + 1) as f64;
     for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+        if interrupt.cancelled() { break; }
         for (d, a) in dst.iter_mut().zip(&acc) {
             *d = (a * norm) as f32;
         }
