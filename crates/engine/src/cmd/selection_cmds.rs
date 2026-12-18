@@ -592,10 +592,10 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
             if area.is_empty() {
                 return Ok((area, None));
             }
-            let mask = ctx.stage(0.0, 0.9, "Color Range", |interrupt| {
+            let selection = ctx.stage(0.0, 1.0, "Color Range", |interrupt| {
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
                 let all_layers = b(&params, "sampleAllLayers", true);
-                let mask = match preset.as_str() {
+                let mut mask = match preset.as_str() {
                     "sampledColors" => {
                         let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
                         let query = ColorRangeSamples::new_for_doc(&doc, layer, foreground, &params)?;
@@ -642,24 +642,19 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
                 };
                 if invert {
                     let total = mask.len().max(1);
-                    let mut mask = mask;
                     for (index, value) in mask.iter_mut().enumerate() {
                         if index & 16_383 == 0 {
                             interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                            interrupt.progress(0.9 + 0.04 * index as f32 / total as f32);
+                            interrupt.progress(0.85 + 0.05 * index as f32 / total as f32);
                         }
                         *value = 1.0 - *value;
                     }
-                    Ok(mask)
-                } else {
-                    Ok(mask)
                 }
+                scope_color_range_with_interrupt(&mut mask, &doc, area, selection_mode, interrupt)
+                    .map_err(|_| EngineError::Cancelled)?;
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                Ok(sel::combine(doc.selection.as_ref(), &mask, area, selection_mode))
             })?;
-            ctx.check()?;
-            let mut mask = mask;
-            scope_color_range_with_interrupt(&mut mask, &doc, area, selection_mode, &ctx.inline_interrupt())
-                .map_err(|_| EngineError::Cancelled)?;
-            let selection = sel::combine(doc.selection.as_ref(), &mask, area, selection_mode);
             Ok((area, selection))
         },
         move |s, (_area, selection)| {
