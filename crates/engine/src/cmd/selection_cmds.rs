@@ -94,7 +94,10 @@ fn set_selection(s: &mut Session, label: &str, area: Rect, mask: Vec<f32>, m: Se
 
 fn current_mask(doc: &Document) -> (Rect, Vec<f32>) {
     let area = doc.bounds();
-    (area, sel::mask_from_surface(doc.selection.as_ref(),/// Read one grayscale surface as opaque RGBA8, with the engine's allocation guard.
+    (area, sel::mask_from_surface(doc.selection.as_ref(), area))
+}
+
+/// Read one grayscale surface as opaque RGBA8, with the engine's allocation guard.
 fn gray_surface_rgba8(surface: &Surface, area: Rect) -> Result<Vec<[u8; 4]>> {
     let w = area.width() as usize;
     let h = area.height() as usize;
