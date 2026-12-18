@@ -1502,6 +1502,9 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                         });
                 });
         });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
     ctx.data_mut(|d| d.insert_temp(all_tools_query_id(), query));
     if close || picked.is_some() {
         set_flag(ctx, all_tools_open_id(), false);
