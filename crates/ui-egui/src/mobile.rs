@@ -1475,7 +1475,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     let query_lower = query.trim().to_lowercase();
                     let matching_tool_count = crate::state::Tool::ALL
                         .iter()
-                        .filter(|tool| query_lower.is_empty() || tool.label().to_lowercase().contains(&query_lower))
+                         .filter(|tool| all_tools_search_matches(**tool, &query_lower))
                         .count();
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(format!("{matching_tool_count} tools")).small().color(t.text_faint));
@@ -1495,7 +1495,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                                 let tools: Vec<crate::state::Tool> = section.iter()
                                     .flat_map(|(_, slot)| slot.iter().copied())
                                     .filter(|tool| query_lower.is_empty()
-                                        || tool.label().to_lowercase().contains(&query_lower))
+                                        || all_tools_search_matches(*tool, &query_lower))
                                     .collect();
                                 if tools.is_empty() { continue; }
                                 if section_index > 0 { ui.separator(); }
@@ -1645,6 +1645,55 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
     if let Some(g) = pick {
         ctx.data_mut(|d| d.insert_temp(sheet_group_id(), g));
     }
+}
+
+/// Match the phone's All Tools search against the visible name and common English aliases.
+/// Keep aliases additive: the actual tool label remains the canonical UI name.
+fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() || tool.label().to_lowercase().contains(&query) {
+        return true;
+    }
+    let aliases: &[&str] = match tool {
+        crate::state::Tool::CloneStamp => &["clone", "copy brush", "stamp"],
+        crate::state::Tool::PatternStamp => &["pattern", "texture stamp"],
+        crate::state::Tool::Healing => &["healing brush", "repair brush"],
+        crate::state::Tool::SpotHealing => &["spot heal", "spot repair"],
+        crate::state::Tool::Patch => &["patch selection", "repair selection"],
+        crate::state::Tool::Remove => &["object removal", "content aware remove"],
+        crate::state::Tool::MagicWand => &["wand", "color selection", "colour selection"],
+        crate::state::Tool::QuickSelection => &["quick select", "selection brush"],
+        crate::state::Tool::ObjectSelection => &["object select", "subject select"],
+        crate::state::Tool::RectMarquee | crate::state::Tool::EllipseMarquee
+        | crate::state::Tool::SingleRowMarquee | crate::state::Tool::SingleColumnMarquee => {
+            &["marquee", "selection", "select"]
+        }
+        crate::state::Tool::Lasso | crate::state::Tool::PolygonLasso
+        | crate::state::Tool::MagneticLasso => &["lasso", "freehand selection"],
+        crate::state::Tool::Eyedropper => &["eye dropper", "color picker", "colour picker", "sample color"],
+        crate::state::Tool::PaintBucket => &["bucket", "fill", "flood fill"],
+        crate::state::Tool::Gradient => &["gradient fill"],
+        crate::state::Tool::Eraser | crate::state::Tool::BackgroundEraser
+        | crate::state::Tool::MagicEraser => &["erase", "delete pixels"],
+        crate::state::Tool::Pen | crate::state::Tool::FreeformPen
+        | crate::state::Tool::CurvaturePen => &["path", "bezier", "bezier curve"],
+        crate::state::Tool::HorizontalType | crate::state::Tool::VerticalType
+        | crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => {
+            &["text", "font", "typography", "lettering"]
+        }
+        crate::state::Tool::Move => &["move layer", "pointer"],
+        crate::state::Tool::Crop | crate::state::Tool::PerspectiveCrop => &["trim", "cut canvas"],
+        crate::state::Tool::Zoom => &["magnify", "magnifier"],
+        crate::state::Tool::Hand => &["pan", "pan canvas"],
+        crate::state::Tool::Blur => &["soften"],
+        crate::state::Tool::Sharpen => &["detail"],
+        crate::state::Tool::Smudge => &["finger paint", "blend pixels"],
+        crate::state::Tool::Dodge => &["lighten"],
+        crate::state::Tool::Burn => &["darken"],
+        crate::state::Tool::Sponge => &["saturation", "desaturate"],
+        _ => &[],
+    };
+    aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
 }
 
 /// Number of columns in the phone's All Tools grid, sized for readable touch targets.
@@ -2708,6 +2757,19 @@ mod tests {
         let typed: Vec<String> =
             h.state().virtual_input.queued().iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.clone()) } else { None }).collect();
         assert_eq!(typed, ["q"]);
+    }
+
+    #[test]
+    fn all_tools_search_finds_common_tool_aliases() {
+        use crate::state::Tool;
+        assert!(all_tools_search_matches(Tool::CloneStamp, "clone"));
+        assert!(all_tools_search_matches(Tool::CloneStamp, "copy brush"));
+        assert!(all_tools_search_matches(Tool::MagicWand, "wand"));
+        assert!(all_tools_search_matches(Tool::RectMarquee, "selection"));
+        assert!(all_tools_search_matches(Tool::Eyedropper, "color picker"));
+        assert!(all_tools_search_matches(Tool::HorizontalType, "typography"));
+        assert!(!all_tools_search_matches(Tool::Brush, "clone"));
+        assert!(all_tools_search_matches(Tool::Brush, ""));
     }
 
     #[test]
