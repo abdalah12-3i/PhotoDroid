@@ -608,7 +608,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 }
                 let g = &m.count_groups[gi];
                 let eye = if g.visible { "eye" } else { "eye-off" };
-                if crate::icons::button(ui, eye, 22.0, false, tl!("Toggle count group visibility")).clicked() {
+                if crate::icons::button(ui, eye, crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Toggle count group visibility")).clicked() {
                     let _ = app.run("count.setGroup", json!({"group": gi, "visible": !g.visible}));
                 }
                 let rgb = g.color.to_rgb();
@@ -622,11 +622,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                         json!({"group": gi}),
                     );
                 }
-                if crate::icons::button(ui, "trash", 22.0, false, tl!("Delete count group")).clicked() {
+                if crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete count group")).clicked() {
                     let _ = app.run("count.deleteGroup", json!({"group": gi}));
                 }
             }
-            if crate::icons::button(ui, "folder-plus", 22.0, false, tl!("Create a new count group")).clicked() {
+            if crate::icons::button(ui, "folder-plus", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Create a new count group")).clicked() {
                 let _ = app.run("count.newGroup", json!({}));
             }
             if crate::widgets::secondary_button(ui, tl!("Clear"), 0.0).clicked() && m.count_total() > 0 {
@@ -658,7 +658,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 let _ = app.run("notes.delete", json!({"all": true}));
                 app.ui.analysis.note_selected = None;
             }
-            if crate::icons::button(ui, "message-square", 22.0, app.ui.analysis.notes, tl!("Show or hide the Notes panel")).clicked() {
+            if crate::icons::button(ui, "message-square", crate::mobile::touch_control_size(ui.ctx(), 22.0), app.ui.analysis.notes, tl!("Show or hide the Notes panel")).clicked() {
                 app.ui.analysis.notes = !app.ui.analysis.notes;
             }
             true
@@ -711,7 +711,7 @@ pub(crate) fn title_row(ui: &mut egui::Ui, title: &str) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(tl!(&title)).color(t.text).size(12.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "x", 20.0, false, tl!("Close")).clicked() {
+            if crate::icons::button(ui, "x", crate::mobile::touch_control_size(ui.ctx(), 20.0), false, tl!("Close")).clicked() {
                 close = true;
             }
         });
@@ -771,10 +771,10 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     sel.clear();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::icons::button(ui, "trash", 22.0, false, tl!("Delete selected measurements")).clicked() && !sel.is_empty() {
+                    if crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete selected measurements")).clicked() && !sel.is_empty() {
                         act = Some(("measurementLog.delete", json!({"rows": sel.clone()})));
                     }
-                    if crate::icons::button(ui, "file", 22.0, false, tl!("Export selected measurements (CSV)")).clicked() {
+                    if crate::icons::button(ui, "file", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Export selected measurements (CSV)")).clicked() {
                         act = Some(("export", json!(sel.clone())));
                     }
                 });
@@ -878,11 +878,11 @@ fn notes_panel(app: &mut PhotocraftApp, ctx: &egui::Context) {
         }
         crate::widgets::hairline(ui);
         ui.horizontal(|ui| {
-            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-left", 22.0, false, tl!("Previous note"))).inner.clicked() {
+            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-left", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Previous note"))).inner.clicked() {
                 sel = sel.map(|i| (i + n - 1) % n);
                 navigated = true;
             }
-            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-right", 22.0, false, tl!("Next note"))).inner.clicked() {
+            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-right", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Next note"))).inner.clicked() {
                 sel = sel.map(|i| (i + 1) % n);
                 navigated = true;
             }
@@ -890,7 +890,7 @@ fn notes_panel(app: &mut PhotocraftApp, ctx: &egui::Context) {
             let position = crate::i18n::fmt(tl!(template), &[("index", &sel.map_or(0, |i| i + 1).to_string()), ("total", &n.to_string())]);
             ui.label(RichText::new(position).color(t.text_dim).size(11.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled_ui(sel.is_some(), |ui| crate::icons::button(ui, "trash", 22.0, false, tl!("Delete note"))).inner.clicked() {
+                if ui.add_enabled_ui(sel.is_some(), |ui| crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete note"))).inner.clicked() {
                     delete = true;
                 }
             });
