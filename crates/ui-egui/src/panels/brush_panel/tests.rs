@@ -2046,7 +2046,7 @@ fn tip_geometry_edits_and_arrow_drag_route_only_changed_fields_through_the_brush
 fn rejected_brush_commit_reports_an_error_and_does_not_complete_the_gesture() {
     let mut app = app();
     let before = app.session.tools.brush.clone();
-    let after = BrushSettings { size: f32::NAN, ..before.clone() };
+    let after = BrushSettings { size: -1.0, ..before.clone() };
 
     assert!(!super::send(&mut app, &before, &after, Some("brush-ui:failed".into())));
     assert!(app.ui.status_error);
