@@ -1439,44 +1439,54 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
     if !is_set(ctx, all_tools_open_id()) {
         return;
     }
+    // Use almost the whole phone display: tools flow across every available column,
+    // then continue vertically in a single scroll area.
     let screen = ctx.content_rect();
     let t = Tokens::get(ctx);
     let mut query = ctx.data(|d| d.get_temp::<String>(all_tools_query_id())).unwrap_or_default();
     let mut picked = None;
     let mut close = false;
+    let margin = 6.0;
+    let panel_size = (screen.size() - vec2(margin * 2.0, margin * 2.0)).max(vec2(260.0, 280.0));
     egui::Area::new(egui::Id::unique("phone-all-tools-dialog"))
         .order(egui::Order::Foreground)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .fixed_pos(screen.center())
+        .fixed_pos(screen.min + vec2(margin, margin))
         .show(ctx, |ui| {
             Frame::popup(ui.style())
                 .fill(t.dock)
                 .stroke(Stroke::new(1.0, t.separator))
-                .inner_margin(Margin::same(12))
+                .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
-                    ui.set_min_width(screen.width().min(340.0).max(240.0));
-                    ui.set_max_width(screen.width().min(420.0).max(240.0));
+                    ui.set_min_size(panel_size);
+                    ui.set_max_size(panel_size);
                     ui.horizontal(|ui| {
                         ui.heading("All Tools");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            close = icons::button(ui, "x", 36.0, false, "Close").clicked();
+                            close = icons::button(ui, "x", 40.0, false, "Close").clicked();
                         });
                     });
-                    ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut query)
                             .hint_text("Search tools…")
                             .desired_width(f32::INFINITY),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
+
                     egui::ScrollArea::vertical()
-                        .max_height((screen.height() * 0.62).clamp(180.0, 460.0))
+                        .id_salt("phone-all-tools-scroll")
+                        .max_height((panel_size.y - 94.0).max(150.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            let hidden = &app.session.prefs().toolbar.hidden;
-                            for (section_index, section) in panels::visible_sections(hidden).iter().enumerate() {
-                                let tools: Vec<crate::state::Tool> = section.iter().flat_map(|(_, slot)| slot.iter().copied())
-                                    .filter(|tool| query.trim().is_empty() || tool.label().to_lowercase().contains(&query.trim().to_lowercase()))
+                            // Ignore the toolbar's hidden list here: All Tools means every
+                            // supported editor tool, even when the compact strip is customized.
+                            let all_tools: &[String] = &[];
+                            let available_width = ui.available_width().max(200.0);
+                            let columns = ((available_width + 8.0) / 112.0).floor().max(2.0) as usize;
+                            for (section_index, section) in panels::visible_sections(all_tools).iter().enumerate() {
+                                let tools: Vec<crate::state::Tool> = section.iter()
+                                    .flat_map(|(_, slot)| slot.iter().copied())
+                                    .filter(|tool| query.trim().is_empty()
+                                        || tool.label().to_lowercase().contains(&query.trim().to_lowercase()))
                                     .collect();
                                 if tools.is_empty() { continue; }
                                 if section_index > 0 { ui.separator(); }
@@ -1488,16 +1498,19 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                                     _ => "View",
                                 }).strong().color(t.text_faint));
                                 ui.add_space(3.0);
-                                for tool in tools {
-                                    let label = tool.label();
-                                    let selected = app.ui.tool == tool;
-                                    let response = ui.add_sized(
-                                        [ui.available_width(), 40.0],
-                                        egui::Button::new(label)
-                                            .selected(selected),
-                                    );
-                                    if response.clicked() { picked = Some(tool); }
-                                }
+                                ui.columns(columns, |column_uis| {
+                                    for (index, tool) in tools.iter().copied().enumerate() {
+                                        let column = &mut column_uis[index % columns];
+                                        let label = tool.label();
+                                        let selected = app.ui.tool == tool;
+                                        let response = column.add_sized(
+                                            [column.available_width(), 48.0],
+                                            egui::Button::new(RichText::new(label).size(12.0))
+                                                .selected(selected),
+                                        );
+                                        if response.clicked() { picked = Some(tool); }
+                                    }
+                                });
                             }
                         });
                 });
