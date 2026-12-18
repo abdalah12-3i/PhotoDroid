@@ -983,7 +983,13 @@ pub fn gamut_mask_with_interrupt(
         let y1 = y.saturating_add(ROWS_PER_CHUNK).min(area.y1);
         let strip = photocraft_geom::Rect::new(area.x0, y, area.x1, y1);
         let rendered = photocraft_compose::render(doc, strip);
-        let row_offset = usize::try_from(y - area.y0).unwrap_or(0).saturating_mul(width);
+        let rows = usize::try_from(y1 - y).map_err(|_| EngineError::Other("invalid gamut chunk height".into()))?;
+        let expected = width.checked_mul(rows).ok_or_else(|| EngineError::Other("gamut chunk dimensions overflow".into()))?;
+        if rendered.px.len() != expected {
+            return Err(EngineError::Other("compositor returned an incomplete gamut-analysis strip".into()));
+        }
+        let row_offset = usize::try_from(y - area.y0).map_err(|_| EngineError::Other("invalid gamut mask offset".into()))?.checked_mul(width)
+            .ok_or_else(|| EngineError::Other("gamut mask offset overflow".into()))?;
         for (index, pixel) in rendered.px.iter().enumerate() {
             if index % CHECK_INTERVAL == 0 {
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
