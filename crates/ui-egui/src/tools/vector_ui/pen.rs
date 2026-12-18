@@ -28,7 +28,7 @@ fn on_closing_anchor(pen: &PenPath, x: f64, y: f64, tol: f64) -> bool {
 pub fn closes_path_at(app: &PhotocraftApp, tool: Tool, x: f64, y: f64) -> bool {
     let Some(pen) = app.ui.pen.as_ref().filter(|p| !p.dragging && p.moving.is_none()) else { return false };
     match tool {
-        Tool::Pen => !pen.curvature && on_closing_anchor(pen, x, y, 6.0 / app.point_zoom().max(0.01) as f64),
+        Tool::Pen => !pen.curvature && on_closing_anchor(pen, x, y, crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / app.point_zoom().max(0.01) as f64),
         Tool::CurvaturePen => pen.curvature && pen.knots.len() >= 3 && curvature_hit(app, x, y) == Some(0),
         _ => false,
     }
@@ -37,7 +37,7 @@ pub fn closes_path_at(app: &PhotocraftApp, tool: Tool, x: f64, y: f64) -> bool {
 /// Would a Pen click at `(x, y)` carry on an open path from its endpoint there (#6593)? The canvas
 /// shows the continue-path pointer there (#9356), as the endpoints look like any anchor.
 pub fn continues_path_at(app: &PhotocraftApp, tool: Tool, x: f64, y: f64) -> bool {
-    tool == Tool::Pen && app.ui.pen.as_ref().is_none_or(|p| p.knots.is_empty()) && resume_at(app, x, y, 6.0 / app.point_zoom().max(0.01) as f64).is_some()
+    tool == Tool::Pen && app.ui.pen.as_ref().is_none_or(|p| p.knots.is_empty()) && resume_at(app, x, y, crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / app.point_zoom().max(0.01) as f64).is_some()
 }
 
 /// Pen press: close on the first anchor, reshape the last anchor's outgoing handle,
@@ -47,7 +47,7 @@ pub fn pen_down(app: &mut PhotocraftApp, x: f64, y: f64, shift: bool) {
     if !cancel_stale(app) {
         return;
     }
-    let tol = 6.0 / app.point_zoom().max(0.01) as f64;
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / app.point_zoom().max(0.01) as f64;
     if app.ui.pen.is_none() {
         app.ui.pen_doc = app.session.active().map(|st| st.doc.id);
     }
@@ -225,7 +225,7 @@ pub fn pen_break_handle(app: &mut PhotocraftApp) {
 /// drag turns it and the other handle stays put (#3306, #6077). False when the press misses both.
 pub fn pen_grab_handle(app: &mut PhotocraftApp, x: f64, y: f64) -> bool {
     cancel_stale_pen(app);
-    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
     let Some(pen) = app.ui.pen.as_mut() else { return false };
     let Some((i, k)) = pen.knots.len().checked_sub(1).zip(pen.knots.last()) else { return false };
     let dist = |p: [f64; 2]| (p[0] - x).hypot(p[1] - y);
@@ -783,7 +783,7 @@ pub(crate) fn freeform_finish_owned(app: &mut PhotocraftApp, points: &[[f64; 3]]
     }
     let trace: Vec<[f64; 2]> = points.iter().map(|p| [p[0], p[1]]).collect();
     let (Some(first), Some(last)) = (trace.first(), trace.last()) else { return };
-    let tol = 6.0 / app.point_zoom().max(0.01) as f64;
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / app.point_zoom().max(0.01) as f64;
     let length: f64 = trace.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
     let closed = (first[0] - last[0]).hypot(first[1] - last[1]) < tol && length > 4.0 * tol;
     let fit = f64::from(app.ui.tool_options.curve_fit);
