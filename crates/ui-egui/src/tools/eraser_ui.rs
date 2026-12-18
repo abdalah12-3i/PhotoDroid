@@ -135,6 +135,9 @@ const ANGLE_TYPED_MAX: f32 = 1.0e6;
 
 /// Options bar for the Magic Eraser and Background Eraser. Returns false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let o = &mut app.ui.tool_options;
     match tool {
         Tool::MagicEraser => {
