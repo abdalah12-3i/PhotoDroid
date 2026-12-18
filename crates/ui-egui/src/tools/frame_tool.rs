@@ -662,7 +662,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         } else {
             &app.ui.frame_tool.shape
         };
-        if crate::icons::button(ui, icon, 24., current == shape, label).clicked() {
+        if crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), current == shape, label).clicked() {
             app.ui.frame_tool.shape = shape.into();
             app.ui.frame_tool.ellipse = shape == "ellipse";
         }
