@@ -574,7 +574,9 @@ pub fn set_source(app: &mut PhotocraftApp, x: f64, y: f64) {
     let source = [x.round(), y.round()];
     // The engine is authoritative: don't show a successful source marker or clear the aligned
     // offset until the command has actually accepted the new source.
-    if app.run("cloneSource.set", json!({"source": source})).is_err() {
+    if let Err(error) = app.run("cloneSource.set", json!({"source": source})) {
+        app.ui.status = error;
+        app.ui.status_error = true;
         return;
     }
     app.ui.clone_source = Some(source);
