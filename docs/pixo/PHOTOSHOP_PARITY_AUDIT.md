@@ -455,3 +455,10 @@ Source trace of `vector_ui/pen.rs`, `vector_ui/path_ops.rs`, `vector_ui/paths_pa
 - Perspective Crop already keeps its pending four-corner frame when the engine refuses a commit, allowing the user to correct the quad or size values.
 - The commit handler previously ignored the error result, so the frame remained without reliably displaying the engine's rejection reason. It now writes the returned reason to the shared status bar and marks it as an error while retaining the pending frame.
 - Source-level correction only; perspective math, command undo/history and touch interactions still require runtime/device verification. No tests/builds/APKs/GitHub Actions were run.
+
+
+### Phone transform action hit targets — 2026-12-18
+
+The phone options strip already keeps the transform action cluster reachable: it measures the options content, gives the horizontal row at least that width, and uses the same drag-aware scroll state as the tool strip. The transform bar pins Commit/Cancel (and Warp Reset/mode controls) at the far end of that content row, so scrolling to the end exposes the actions without moving them off the row.
+
+A separate touch-target issue was found: the transform action icons were still allocated at the desktop size (26 pt), even though the phone options row is 44 pt tall and the phone toolbar uses 44 pt targets. The transform bar now allocates 44 pt hit areas when the phone layout is active, retaining 26 pt controls on desktop. Its reserved action width scales with the target size so the pinned controls remain inside the scrollable content. This is a source change only; no build, test, APK or device run was performed. Galaxy A02 touch behavior remains unverified.
