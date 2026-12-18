@@ -772,7 +772,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             crate::widgets::checkbox(ui, &mut m.clean_after_stroke, tl!("Clean After Stroke"));
             crate::widgets::checkbox(ui, &mut m.load_after_stroke, tl!("Load After Stroke"));
         }
-        crate::brush_panel::commit_gesture(app, ui.ctx(), &before, &app.session.tools.brush);
+        let after = app.session.tools.brush.clone();
+        crate::brush_panel::commit_gesture(app, ui.ctx(), &before, &after);
         crate::widgets::vline(ui, 22.0);
         if crate::widgets::secondary_button(ui, tl!("Load Brush"), 0.0).clicked() {
             if let Err(e) = app.run("brush.mixer.load", json!({})) {
