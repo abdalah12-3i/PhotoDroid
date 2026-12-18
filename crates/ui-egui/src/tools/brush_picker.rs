@@ -31,7 +31,7 @@ use crate::{PhotocraftApp, icons, widgets};
 
 /// Compact desktop icons become finger-sized when the picker is shown on a phone.
 fn picker_button_size(ui: &egui::Ui, desktop: f32) -> f32 {
-    if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { desktop }
+    if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { desktop }
 }
 
 /// Width of the picker's contents.
