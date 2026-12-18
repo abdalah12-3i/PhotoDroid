@@ -290,23 +290,48 @@ fn object_at_point(s: &mut Session, p: &Value, (x, y): (f32, f32)) -> Result<Val
     let d = s.active().ok_or(EngineError::NoDocument)?;
     check_sampled_pixels(&d.doc, d.active_layer, all_layers, Rect::from_xywh(x.floor() as i32, y.floor() as i32, 1, 1))?;
     let target = sampled_target(&d.doc, d.active_layer, all_layers);
-    let region = match s.object_finder.lookup(&d.doc, target, x, y) {
-        Some(r) => Some(r),
-        None => {
-            let doc = std::sync::Arc::clone(&d.doc);
-            let found = find_object(&doc, d.active_layer, all_layers, x, y).map(std::sync::Arc::new);
-            if let Some(r) = &found {
-                s.object_finder.insert(&doc, target, std::sync::Arc::clone(r));
-            }
-            found
+    let selection_mode = mode(p, "replace");
+    if let Some(region) = s.object_finder.lookup(&d.doc, target, x, y) {
+        let out = apply(s, "Object Selection", Some(&region), selection_mode)?;
+        if let Some(active) = s.active() {
+            let doc = std::sync::Arc::clone(&active.doc);
+            s.object_finder.follow(&doc);
         }
-    };
-    let out = apply(s, "Object Selection", region.as_deref(), mode(p, "replace"))?;
-    if let Some(d) = s.active() {
-        let doc = std::sync::Arc::clone(&d.doc);
-        s.object_finder.follow(&doc);
+        return Ok(out);
     }
-    Ok(out)
+
+    // A cache miss can require repeated, finer GrabCut passes over a large document.
+    // Run it as a cancellable job so a tap does not freeze the UI on older phones.
+    let doc = std::sync::Arc::clone(&d.doc);
+    let layer = d.active_layer;
+    crate::jobs::run(
+        s,
+        "Object Selection",
+        true,
+        move |ctx| {
+            let found = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
+                ctx.stage(0.0, 1.0, "Object Selection", |interrupt| {
+                    grabcut::object_at_with(sampler, source.bounds(), x, y, grabcut::OBJECT_AT_WORK_PX, interrupt)
+                        .map_err(|_| EngineError::Cancelled)
+                })
+            })?;
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            Ok(found.map(std::sync::Arc::new))
+        },
+        move |s, region| {
+            if let Some(region) = &region {
+                s.object_finder.insert(&doc, target, std::sync::Arc::clone(region));
+            }
+            let out = apply(s, "Object Selection", region.as_deref(), selection_mode)?;
+            if let Some(active) = s.active() {
+                let updated = std::sync::Arc::clone(&active.doc);
+                s.object_finder.follow(&updated);
+            }
+            Ok(out)
+        },
+    )
 }
 
 fn object_selection(s: &mut Session, p: &Value) -> Result<Value> {
