@@ -34,15 +34,18 @@ pub fn properties_window(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let shown = egui::Area::new(card_id).order(egui::Order::Middle).fixed_pos(pos + offset).show(ctx, |ui| {
         frame.show(ui, |ui| {
             ui.set_width(width - 28.0);
+            if crate::mobile::gestures_on(ui.ctx()) { ui.spacing_mut().interact_size.y = 44.0; }
             // Properties | Adjustments, as on the docked group (#7265).
             let group = crate::dock::Group::Properties;
             let visible = app.ui.dock.visible_tabs(group, false);
             let indices: Vec<usize> = visible.iter().map(|(i, _)| *i).collect();
             let tabs: Vec<&str> = visible.iter().map(|(_, name)| *name).collect();
             let mut sel = indices.iter().position(|i| *i == app.ui.dock_tabs.properties).unwrap_or(0);
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-            let hide = Rect::from_min_max(pos2(row.right() - 22.0, row.top() + 1.0), pos2(row.right(), row.bottom() - 1.0));
-            if icons::button(&mut ui.new_child(egui::UiBuilder::new().max_rect(hide)), "minus", 22.0, false, tl!("Hide Properties")).clicked() {
+            let row_h = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
+            let hide_w = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+            let hide = Rect::from_min_max(pos2(row.right() - hide_w, row.top()), pos2(row.right(), row.bottom()));
+            if icons::button(&mut ui.new_child(egui::UiBuilder::new().max_rect(hide)), "minus", row_h.min(hide_w), false, tl!("Hide Properties")).clicked() {
                 app.ui.panels.properties = false;
             }
             // The title bar drags the card; registered before the tabs so they keep their clicks.
@@ -89,7 +92,10 @@ fn adjustment_controls(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: LayerId, 
     if let Some(mut clip) = app.session.active().and_then(|s| s.doc.layer(id).map(|l| l.clipped))
         && widgets::toggle(ui, &mut clip, tl!("Clip to layer below")).changed()
     {
-        let _ = app.run("layer.setProps", json!({"layer": id.0, "clipped": clip}));
+        if let Err(error) = app.run("layer.setProps", json!({"layer": id.0, "clipped": clip})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     ui.add_space(6.0);
     crate::adjust_editors::layer_editor(app, ui, id, adj);
@@ -97,15 +103,22 @@ fn adjustment_controls(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: LayerId, 
     if let Some(mut vis) = app.session.active().and_then(|s| s.doc.layer(id).map(|l| l.visible))
         && widgets::toggle(ui, &mut vis, tl!("Adjustment visible")).changed()
     {
-        let _ = app.run("layer.setProps", json!({"layer": id.0, "visible": vis}));
+        if let Err(error) = app.run("layer.setProps", json!({"layer": id.0, "visible": vis})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     ui.add_space(6.0);
     if widgets::secondary_button(ui, tl!("Reset to defaults"), ui.available_width()).clicked() {
         let doc = app.session.active().map_or(0, |s| s.doc.id.0);
         // Photoshop's two-step Reset where measured (Color Balance), else the defaults.
         let params = crate::adjust_editors::properties_reset(ui.ctx(), doc, id, adj).unwrap_or_else(|| json!({"layer": id.0}));
-        let _ = app.run("layer.setAdjustment", params);
-        app.live_adjust = None;
+        if let Err(error) = app.run("layer.setAdjustment", params) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        } else {
+            app.live_adjust = None;
+        }
     }
 }
 
@@ -251,14 +264,18 @@ pub(super) fn adjustments_grid(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for (kind, icon, tip) in items {
-            if icons::button(ui, icon, 30.0, false, tip).clicked() {
+            if icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 30.0), false, tip).clicked() {
                 run = Some(format!("layer.newAdjustmentLayer.{kind}"));
             }
         }
     });
     if let Some(id) = run {
-        let _ = app.run(&id, json!({}));
-        app.ui.dock_tabs.properties = 0;
+        if let Err(error) = app.run(&id, json!({})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        } else {
+            app.ui.dock_tabs.properties = 0;
+        }
     }
 }
 
@@ -268,7 +285,10 @@ pub(super) fn select_and_mask_button(app: &mut PhotocraftApp, ui: &mut egui::Ui)
     let enabled = crate::menus::is_enabled(app, "select.selectAndMask");
     let clicked = ui.add_enabled_ui(enabled, |ui| widgets::secondary_button(ui, tl!("Select and Mask…"), 0.0).clicked()).inner;
     if clicked {
-        let _ = crate::menus::invoke(app, ui.ctx(), "select.selectAndMask", json!({}));
+        if let Err(error) = crate::menus::invoke(app, ui.ctx(), "select.selectAndMask", json!({})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
 }
 
@@ -285,7 +305,7 @@ pub(crate) fn selection_mode_buttons(mode: &mut u8, ui: &mut egui::Ui) {
     .iter()
     .enumerate()
     {
-        if icons::button(ui, icon, 24.0, *mode == i as u8, tip).clicked() {
+        if icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), *mode == i as u8, tip).clicked() {
             *mode = i as u8;
         }
     }
