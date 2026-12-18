@@ -169,7 +169,7 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -
                 app.ui.slices.drag = Some(SliceDrag::New { start: [x, y], cur: [x, y] });
             } else {
                 // A handle of the selected user slice resizes it (#7863).
-                let reach = crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_REACH, 20.0)
+                let reach = crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_REACH, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS)
         / f64::from(app.point_zoom().max(0.01));
                 let grabbed = app.ui.slices.selected.filter(|_| !locked).and_then(|n| {
                     let r = slices::resolve(&doc).into_iter().find(|r| r.number == n && r.origin == SliceOrigin::User)?;
