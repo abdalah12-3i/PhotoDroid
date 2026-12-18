@@ -113,13 +113,19 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
             // Exactly what the drag showed (`marquee_preview_px`); a click deselects.
             let Some([x0, y0, x1, y1]) = marquee_preview_px(&app.ui.tool_options, &d, app.point_zoom()) else {
                 if app.session.is_enabled("select.deselect") {
-                    let _ = app.run("select.deselect", json!({}));
+                    if let Err(error) = app.run("select.deselect", json!({})) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                 }
                 return;
             };
             let mode = selection_mode(app, d.modifiers);
             let (aa, feather) = (app.ui.tool_options.anti_alias, app.ui.tool_options.feather);
-            let _ = app.run("select.rect", json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "ellipse": d.tool == Tool::EllipseMarquee, "antiAlias": aa, "feather": feather}));
+            if let Err(error) = app.run("select.rect", json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "ellipse": d.tool == Tool::EllipseMarquee, "antiAlias": aa, "feather": feather})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         // A click (or the end of a drag) selects the line under the pointer, never deselects.
         Tool::SingleRowMarquee | Tool::SingleColumnMarquee => {
@@ -128,10 +134,13 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
             let feather = app.ui.tool_options.feather;
             // `line` names the History step after the tool (Single Row / Single Column Marquee).
             let line = if d.tool == Tool::SingleRowMarquee { "row" } else { "column" };
-            let _ = app.run(
+            if let Err(error) = app.run(
                 "select.rect",
                 json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "line": line, "antiAlias": false, "feather": feather}),
-            );
+            ) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         Tool::Patch if crate::retouch_ui::patch_drags_selection(app, d.start, d.modifiers) => {
             crate::retouch_ui::finish_patch(app, d.start, crate::retouch_ui::patch_end(&d, [end[0], end[1]]))
@@ -156,20 +165,29 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                     params["historyName"] = json!("Patch Tool");
                 }
                 let made = app.run("select.lasso", params);
-                // The lasso only outlines the patch; say that it is dragged next (#1715).
-                if made.is_ok() && d.tool != Tool::Lasso {
+                if let Err(error) = made {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                } else if d.tool != Tool::Lasso {
+                    // The lasso only outlines the patch; say that it is dragged next (#1715).
                     crate::retouch_ui::patch_hint(app);
                 }
             } else if app.session.is_enabled("select.deselect") {
-                let _ = app.run("select.deselect", json!({}));
+                if let Err(error) = app.run("select.deselect", json!({})) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                }
             }
         }
         Tool::Gradient if (end[0] - d.start[0]).abs() + (end[1] - d.start[1]).abs() >= 2.0 => {
             let o = app.ui.tool_options.clone();
-            let _ = app.run(
+            if let Err(error) = app.run(
                 "paint.gradient",
                 json!({"from": [d.start[0], d.start[1]], "to": [end[0], end[1]], "style": o.gradient_style, "reverse": o.gradient_reverse, "dither": o.gradient_dither, "opacity": o.fill_opacity, "mode": o.gradient_blend_mode.label(), "target": paint_target(app)}),
-            );
+            ) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         Tool::Move => {
             let (dx, dy) = ((end[0] - d.start[0]).round(), (end[1] - d.start[1]).round());
