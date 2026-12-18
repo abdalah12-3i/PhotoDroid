@@ -413,7 +413,7 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
         return;
     }
     let Some((target, path)) = target_path(app) else { return };
-    let _ = match target {
+    let result = match target {
         PathTarget::Shape(id) => app.run("shape.edit", json!({"layer": id, "move": [dx, dy]})),
         PathTarget::VectorMask(id) => {
             let moved = path.transform(&Affine::translate(dx, dy));
@@ -428,4 +428,8 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
             app.run("path.set", json!({"name": name, "path": photocraft_engine::vector_cmds::path_json(&moved)}))
         }
     };
+    if let Err(e) = result {
+        app.ui.status = e;
+        app.ui.status_error = true;
+    }
 }
