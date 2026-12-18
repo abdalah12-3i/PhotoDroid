@@ -1028,8 +1028,11 @@ fn pattern_stamp_options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::widgets::value_field(ui, &mut o.pattern_stamp_scale, 1.0..=1000.0, "%", 58.0);
     opt(ui, tl!("Angle:"));
     crate::widgets::value_field(ui, &mut o.pattern_stamp_angle, -180.0..=180.0, "°", 58.0);
-    if picked {
-        let _ = app.run("pattern.presets.select", json!({"pattern": pat}));
+    if picked
+        && let Err(error) = app.run("pattern.presets.select", json!({"pattern": pat}))
+    {
+        app.ui.status = error;
+        app.ui.status_error = true;
     }
 }
 
