@@ -492,86 +492,112 @@ fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
     if decontaminate && matches!(output.as_str(), "selection" | "layerMask") {
         output = "newLayerWithMask".into();
     }
+    if output != "selection" && active.is_none() {
+        return Err(EngineError::Other("Select and Mask output needs an active layer".into()));
+    }
+    if matches!(output.as_str(), "newLayer" | "newLayerWithMask" | "newDocument" | "newDocumentWithMask")
+        && active.and_then(|id| d.doc.layer(id)).and_then(Layer::surface).is_none()
+    {
+        return Err(EngineError::Other("Select and Mask layer output needs an active pixel layer".into()));
+    }
+
     let edits = select_mask_edits::parse(p)?;
     // Before anything is painted: a thin stroke across a huge canvas paints few pixels but many tiles.
     select_mask_edits::check_size(&edits, d.doc.bounds())?;
     select_mask_edits::check_strokes(&strokes, d.doc.bounds())?;
-    let region = with_sampler(s, b(p, "sampleAllLayers", false), |smp, doc| {
-        let mask_surf = active.and_then(|id| doc.layer(id)).and_then(|l| l.mask.as_ref()).map(|m| &m.surface);
-        let target_mask = p.get("target").and_then(Value::as_str) == Some("mask");
-        let start = if target_mask { mask_surf.or(doc.selection.as_ref()) } else { doc.selection.as_ref().or(mask_surf) };
-        // The workspace's tool edits change the selection before its edge is refined.
-        let edited = if edits.is_empty() { None } else { select_mask_edits::apply(doc, active, start.cloned(), &edits) };
-        let Some(sel) = (if edits.is_empty() { start } else { edited.as_ref() }) else { return Ok(None) };
-        let brush = matting::EdgeBrush::new(&strokes, doc.bounds());
-        matting::refine_surface(smp, sel, doc.bounds(), &params, brush.as_ref()).map_err(|e| EngineError::Other(e.to_string()))
-    })??;
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let active = d.active_layer.filter(|id| d.doc.layer(*id).is_some());
-    match output.as_str() {
-        "selection" => {
-            let selected = s.edit("Select and Mask", |doc, _| {
-                doc.selection = region.clone();
-                Ok(doc.selection.is_some())
+
+    let source_doc = std::sync::Arc::clone(&d.doc);
+    let worker_doc = std::sync::Arc::clone(&source_doc);
+    let all_layers = b(p, "sampleAllLayers", false);
+    let target_mask = p.get("target").and_then(Value::as_str) == Some("mask");
+    let refine_radius = params.radius;
+    crate::jobs::run(
+        s,
+        "Select and Mask",
+        true,
+        move |ctx| {
+            let result = with_doc_sampler(&worker_doc, active, all_layers, |sampler, doc| {
+                let mask_surface = active.and_then(|id| doc.layer(id)).and_then(|l| l.mask.as_ref()).map(|m| &m.surface);
+                let start = if target_mask { mask_surface.or(doc.selection.as_ref()) } else { doc.selection.as_ref().or(mask_surface) };
+                // The workspace's tool edits change the selection before its edge is refined.
+                let edited = if edits.is_empty() { None } else { select_mask_edits::apply(doc, active, start.cloned(), &edits) };
+                let Some(selection) = (if edits.is_empty() { start } else { edited.as_ref() }) else { return Ok(None) };
+                let brush = matting::EdgeBrush::new(&strokes, doc.bounds());
+                ctx.stage(0.0, 1.0, "Select and Mask", |interrupt| {
+                    matting::refine_surface_with_interrupt(sampler, selection, doc.bounds(), &params, brush.as_ref(), interrupt)
+                        .map_err(|error| EngineError::Other(error.to_string()))
+                })
             })?;
-            Ok(json!({ "output": output, "selected": selected }))
-        }
-        "layerMask" => {
-            let id = active.ok_or_else(|| EngineError::Other("no active layer".into()))?;
-            s.edit("Select and Mask", |doc, _| {
-                let surface = region.clone().unwrap_or_else(|| photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8));
-                crate::extra_cmds::background_to_layer_for_mask(doc, id);
-                let existing = doc.layer(id).and_then(|l| l.mask.as_ref()).cloned().unwrap_or_else(LayerMask::reveal_all);
-                doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?.mask = Some(LayerMask { surface, ..existing });
-                doc.selection = None;
-                Ok(())
-            })?;
-            Ok(json!({ "output": output, "layer": id.0, "selected": false }))
-        }
-        _ => {
-            let id = active.ok_or_else(|| EngineError::Other("no active layer".into()))?;
-            let src_layer = d.doc.layer(id).ok_or(EngineError::NoLayer(id))?;
-            let src = src_layer.surface().ok_or_else(|| {
-                EngineError::Other(format!("the active layer is {} {} layer without pixels", src_layer.content.article(), src_layer.content.kind_name()))
-            })?;
-            let name = d.doc.copy_name(&src_layer.name);
-            let empty = photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8);
-            let reg = region.as_ref().unwrap_or(&empty);
-            let pixels = if decontaminate { matting::decontaminate_surface(src, reg, params.radius, amount) } else { src.clone() };
-            let with_mask = matches!(output.as_str(), "newLayerWithMask" | "newDocumentWithMask");
-            let (content, mask) = if with_mask {
-                (pixels, Some(LayerMask { surface: reg.clone(), ..LayerMask::reveal_all() }))
-            } else {
-                (matting::masked_copy_surface(&pixels, reg, reg.content_bounds()), None)
-            };
-            if output.starts_with("newDocument") {
-                // Same canvas, colour mode, depth and profile, so the pixels need no conversion.
-                let mut doc = Document::new("Untitled", d.doc.size, d.doc.mode, d.doc.depth);
-                doc.resolution_dpi = d.doc.resolution_dpi;
-                doc.icc_profile = d.doc.icc_profile.clone();
-                doc.color_table = d.doc.color_table.clone();
-                doc.duotone = d.doc.duotone.clone();
-                let mut layer = Layer::new(src_layer.name.clone(), LayerContent::Raster(content));
-                layer.mask = mask;
-                let layer_id = layer.id;
-                doc.layers.push(layer);
-                let i = s.add_document(doc, None);
-                return Ok(json!({ "output": output, "document": i, "layer": layer_id.0, "selected": false }));
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
             }
-            let new_id = s.edit("Select and Mask", |doc, act| {
-                let mut layer = Layer::new(name, LayerContent::Raster(content));
-                layer.mask = mask;
-                let nid = doc.insert_above(Some(id), layer);
-                if let Some(l) = doc.layer_mut(id) {
-                    l.visible = false;
+            result
+        },
+        move |s, region| match output.as_str() {
+            "selection" => {
+                let selected = s.edit("Select and Mask", |doc, _| {
+                    doc.selection = region.clone();
+                    Ok(doc.selection.is_some())
+                })?;
+                Ok(json!({ "output": output, "selected": selected }))
+            }
+            "layerMask" => {
+                let id = active.ok_or_else(|| EngineError::Other("no active layer".into()))?;
+                s.edit("Select and Mask", |doc, _| {
+                    let surface = region.clone().unwrap_or_else(|| photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8));
+                    crate::extra_cmds::background_to_layer_for_mask(doc, id);
+                    let existing = doc.layer(id).and_then(|l| l.mask.as_ref()).cloned().unwrap_or_else(LayerMask::reveal_all);
+                    doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?.mask = Some(LayerMask { surface, ..existing });
+                    doc.selection = None;
+                    Ok(())
+                })?;
+                Ok(json!({ "output": output, "layer": id.0, "selected": false }))
+            }
+            _ => {
+                let id = active.ok_or_else(|| EngineError::Other("no active layer".into()))?;
+                let src_layer = source_doc.layer(id).ok_or(EngineError::NoLayer(id))?;
+                let src = src_layer.surface().ok_or_else(|| {
+                    EngineError::Other(format!("the active layer is {} {} layer without pixels", src_layer.content.article(), src_layer.content.kind_name()))
+                })?;
+                let name = source_doc.copy_name(&src_layer.name);
+                let empty = photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8);
+                let selected_region = region.as_ref().unwrap_or(&empty);
+                let pixels = if decontaminate { matting::decontaminate_surface(src, selected_region, refine_radius, amount) } else { src.clone() };
+                let with_mask = matches!(output.as_str(), "newLayerWithMask" | "newDocumentWithMask");
+                let (content, mask) = if with_mask {
+                    (pixels, Some(LayerMask { surface: selected_region.clone(), ..LayerMask::reveal_all() }))
+                } else {
+                    (matting::masked_copy_surface(&pixels, selected_region, selected_region.content_bounds()), None)
+                };
+                if output.starts_with("newDocument") {
+                    // Same canvas, colour mode, depth and profile, so the pixels need no conversion.
+                    let mut document = Document::new("Untitled", source_doc.size, source_doc.mode, source_doc.depth);
+                    document.resolution_dpi = source_doc.resolution_dpi;
+                    document.icc_profile = source_doc.icc_profile.clone();
+                    document.color_table = source_doc.color_table.clone();
+                    document.duotone = source_doc.duotone.clone();
+                    let mut layer = Layer::new(src_layer.name.clone(), LayerContent::Raster(content));
+                    layer.mask = mask;
+                    let layer_id = layer.id;
+                    document.layers.push(layer);
+                    let index = s.add_document(document, None);
+                    return Ok(json!({ "output": output, "document": index, "layer": layer_id.0, "selected": false }));
                 }
-                doc.selection = None;
-                *act = Some(nid);
-                Ok(nid)
-            })?;
-            Ok(json!({ "output": output, "layer": new_id.0, "selected": false }))
-        }
-    }
+                let new_id = s.edit("Select and Mask", |doc, active_layer| {
+                    let mut layer = Layer::new(name, LayerContent::Raster(content));
+                    layer.mask = mask;
+                    let new_id = doc.insert_above(Some(id), layer);
+                    if let Some(layer) = doc.layer_mut(id) {
+                        layer.visible = false;
+                    }
+                    doc.selection = None;
+                    *active_layer = Some(new_id);
+                    Ok(new_id)
+                })?;
+                Ok(json!({ "output": output, "layer": new_id.0, "selected": false }))
+            }
+        },
+    )
 }
 
 macro_rules! spec {
