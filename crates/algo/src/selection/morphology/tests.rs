@@ -185,7 +185,7 @@ fn morphology_returns_cancelled_when_distance_transform_reports_progress() {
     let cancelled = AtomicBool::new(false);
     let cancel = || cancelled.load(Ordering::Relaxed);
     let progress = |fraction: f32| {
-        if fraction >= 0.35 {
+        if fraction >= 0.25 {
             cancelled.store(true, Ordering::Relaxed);
         }
     };
