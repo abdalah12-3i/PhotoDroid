@@ -2041,3 +2041,16 @@ fn tip_geometry_edits_and_arrow_drag_route_only_changed_fields_through_the_brush
     assert_eq!(last_journal(h.state()).unwrap().1["brush"], json!({"angle": 90.0_f32}));
     assert_eq!(h.state().session.journal.len(), journal + 3, "one command per field edit and arrow gesture");
 }
+
+#[test]
+fn rejected_brush_commit_reports_an_error_and_does_not_complete_the_gesture() {
+    let mut app = app();
+    let before = app.session.tools.brush.clone();
+    let after = BrushSettings { size: f32::NAN, ..before.clone() };
+
+    assert!(!super::send(&mut app, &before, &after, Some("brush-ui:failed".into())));
+    assert!(app.ui.status_error);
+    assert!(!app.ui.status.is_empty());
+    assert_eq!(app.session.tools.brush, before);
+    assert!(app.session.journal.is_empty(), "a rejected edit must not be journaled");
+}
