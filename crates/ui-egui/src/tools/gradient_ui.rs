@@ -42,6 +42,14 @@ const TEAR_OFF: f32 = 36.0;
 /// Seconds between two clicks of a double-click.
 const DOUBLE_CLICK: f64 = 0.45;
 
+/// Surface rejected live-gradient edits instead of leaving the preview silently unchanged.
+fn report_command(app: &mut PhotocraftApp, result: Result<Value, String>) {
+    if let Err(error) = result {
+        app.ui.status = error;
+        app.ui.status_error = true;
+    }
+}
+
 /// What a pointer press grabbed on the widget.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
@@ -310,16 +318,17 @@ fn finish(app: &mut PhotocraftApp) {
             if dist(from, to) * zoom < 2.0 {
                 return;
             }
-            let _ = match redraw {
+            let result = match redraw {
                 Some(id) => app.run(cmds::SET, json!({"layer": id.0, "from": from, "to": to})),
                 None => {
                     let p = create_params(app, from, to);
                     app.run(cmds::CREATE, p)
                 }
             };
+            report_command(app, result);
         }
         Drag::Edit { commit: Some((cmd, p)), moved: true, .. } => {
-            let _ = app.run(cmd, p);
+            report_command(app, app.run(cmd, p));
         }
         Drag::Edit { layer, grab, moved: false, .. } => click(app, layer, grab),
         Drag::Edit { .. } => {}
@@ -334,7 +343,7 @@ fn click(app: &mut PhotocraftApp, layer: LayerId, grab: Grab) {
     app.gradient.last_click = Some((grab, now));
     match grab {
         Grab::Line(t) => {
-            let _ = app.run(cmds::STOP, json!({"layer": layer.0, "action": "add", "location": t}));
+            report_command(app, app.run(cmds::STOP, json!({"layer": layer.0, "action": "add", "location": t})));
         }
         Grab::Stop(i) if double => edit_stop_color(app, layer, i),
         Grab::Start | Grab::End if double => {
@@ -649,7 +658,7 @@ pub fn editor_window(app: &mut PhotocraftApp, ctx: &egui::Context) {
                         .on_hover_text(tl!("Adds the current gradient to the Gradients panel"))
                         .clicked()
                     {
-                        let _ = app.run("gradient.presets.new", json!({}));
+                        report_command(app, app.run("gradient.presets.new", json!({})));
                     }
                     show_panel = widgets::secondary_button(ui, tl!("Gradients"), 0.0).clicked();
                 });
@@ -672,7 +681,7 @@ pub fn options_changed(app: &mut PhotocraftApp, before: &crate::state::ToolOptio
     }
     let Some((l, ..)) = active_gradient(app) else { return };
     if o.gradient_blend_mode != before.gradient_blend_mode {
-        let _ = app.run("layer.setProps", json!({"layer": l.id.0, "blend": o.gradient_blend_mode.label()}));
+        report_command(app, app.run("layer.setProps", json!({"layer": l.id.0, "blend": o.gradient_blend_mode.label()})));
     }
     if o.gradient_style == before.gradient_style && o.gradient_reverse == before.gradient_reverse && o.gradient_dither == before.gradient_dither {
         return;
@@ -687,7 +696,7 @@ pub fn options_changed(app: &mut PhotocraftApp, before: &crate::state::ToolOptio
     if o.gradient_dither != before.gradient_dither {
         p["dither"] = json!(o.gradient_dither);
     }
-    let _ = app.run(cmds::SET, p);
+    report_command(app, app.run(cmds::SET, p));
 }
 
 /// Live mode: the options bar's Opacity sets a selected gradient fill layer's opacity, as a
@@ -705,7 +714,7 @@ pub fn opacity_changed(app: &mut PhotocraftApp, drag: Option<u64>) {
         if let Some(n) = drag {
             p["coalesce"] = json!(format!("gradient-tool-opacity:{n}"));
         }
-        let _ = app.run("layer.setProps", p);
+        report_command(app, app.run("layer.setProps", p));
     }
 }
 
@@ -839,10 +848,16 @@ fn stops_editor_for(app: &mut PhotocraftApp, ui: &mut egui::Ui, sink: Sink, f: F
             }
             let selected = ui.data(|d| d.get_temp::<Marker>(selection_key));
             let selection = selection_after_edit(&f, &p, selected);
-            if app.run(sink.cmd(), sink.params(p)).is_ok()
-                && let Some(marker) = selection
-            {
-                ui.data_mut(|d| d.insert_temp(selection_key, marker));
+            match app.run(sink.cmd(), sink.params(p)) {
+                Ok(_) => {
+                    if let Some(marker) = selection {
+                        ui.data_mut(|d| d.insert_temp(selection_key, marker));
+                    }
+                }
+                Err(error) => {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                }
             }
         }
         Some(StopAction::Color(i)) => match sink {
