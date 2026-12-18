@@ -394,14 +394,20 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
     let Some([dx, dy]) = path_selection_offset(start, end) else {
         let Some(st) = app.session.active() else { return };
         if let Some(id) = pick_shape_at(&st.doc, start, tol) {
-            let _ = app.run("layer.select", json!({"layer": id.0}));
+            if let Err(error) = app.run("layer.select", json!({"layer": id.0})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         return;
     };
     if target_path(app).is_none() {
         let Some(st) = app.session.active() else { return };
         if let Some(id) = pick_shape_at(&st.doc, start, tol) {
-            let _ = app.run("layer.select", json!({"layer": id.0}));
+            if let Err(error) = app.run("layer.select", json!({"layer": id.0})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
     }
     // Selected components move on their own (`path_components`); with none, the whole path.
