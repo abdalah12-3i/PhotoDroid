@@ -99,7 +99,7 @@ pub(super) fn modify_with_interrupt(
     interrupt.progress(0.10);
     for pass in 0..passes {
         interrupt.check()?;
-        let pass_start = 0.10 + 0.80 * pass as f32 / passes as f32;
+        let pass_start = 0.15 + 0.80 * pass as f32 / passes as f32;
         let pass_span = 0.80 / passes as f32;
         let cancelled = || interrupt.cancelled();
         let distance_progress = |fraction: f32| interrupt.progress(pass_start + pass_span * 0.65 * fraction);
