@@ -1719,7 +1719,6 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::SliceSelect => &["select slice", "edit slice", "slice selector"],
         crate::state::Tool::Frame => &["image frame", "placeholder frame", "frame mask"],
         crate::state::Tool::RotateView => &["rotate canvas view", "canvas rotation"],
-        crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => &["text selection", "type selection", "glyph selection"],
         _ => &[],
     };
     aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
