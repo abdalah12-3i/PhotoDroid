@@ -2,6 +2,29 @@
 
 > Product direction: a mobile-first, professional raster/vector image editor — a practical Photoshop-class workspace redesigned for touch. Manga cleaning, whitening, redraw and lettering are first-class workflows, not the app's only purpose.
 
+
+
+## 0. Interface language and multilingual typography (release requirement)
+
+- Android application chrome, menus, tool names, dialogs, onboarding and settings are English-only. Android must not auto-switch the editor UI based on the device locale.
+- Text objects must preserve Unicode logical text and support paragraph direction per text object (LTR/RTL), not by mirroring the entire application chrome.
+- Arabic typography must use a shaping-capable text path with correct joining, ligatures where appropriate, diacritics, line breaking and glyph fallback. Bidirectional text must correctly mix Arabic, Latin, numerals, punctuation and Japanese in one paragraph.
+- RTL text alignment and writing direction are independent controls. Changing a text object's direction must not move toolbars, panels, menus or canvas controls.
+- Required regression strings include Arabic-only, Arabic + Latin + digits, Arabic punctuation/brackets, Arabic with Japanese, diacritics, and multi-line paragraphs. Verify both editing caret movement and exported raster output.
+
+## 0.1 Mobile tool discoverability
+
+- Every engine tool exposed in the Android build must be reachable from an explicit, discoverable All Tools browser; no feature may depend solely on a hidden long-press gesture.
+- The browser must group tools by category, provide search, show the current tool, and expose each tool's options. Keep the compact strip as a quick-access/favorites row, not the only tool navigator.
+- Brush Settings and Brushes must be reachable from the mobile workspace without requiring a desktop-only menu or keyboard shortcut.
+
+## 0.2 AI implementation gate
+
+- AI tasks in scope: background removal, subject selection/masking, object removal/inpainting, upscaling and denoise/deblur assistance.
+- Each task requires a real, redistributable model, recorded license/source/checksum, model download and storage management, a real Android inference backend, cancellation/progress, memory limits, tiled inference where appropriate, and non-destructive output to a new layer/mask with preview and undo.
+- Do not label the existing orchestration primitives as working AI. A task stays marked Planned/Unavailable until its model and Android inference path are integrated and tested on both 32-bit Medium and 64-bit Strong builds.
+- No paid API, cloud account, tracking or bundled large model weights. Model downloads are opt-in and occur only when the user selects an AI task.
+
 ## 1. Product principles
 
 - **Editor first:** the canvas, layers, selections, masks, typography and export must be useful without AI, sign-in, cloud services or network access.
