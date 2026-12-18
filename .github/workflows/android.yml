@@ -1,8 +1,9 @@
 name: Android
 
 on:
-  # Builds are intentionally manual during PIXO 1.0 development.
-  # Restore push/pull_request triggers only after the release scope is complete.
+  # PR updates only schedule a no-op workflow so older in-flight runs are cancelled.
+  # All jobs remain disabled until PIXO 1.0 is complete.
+  pull_request:
   workflow_dispatch:
 
 permissions:
