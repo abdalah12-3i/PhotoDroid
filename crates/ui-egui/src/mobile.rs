@@ -1677,7 +1677,7 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         | crate::state::Tool::MagicEraser => &["erase", "delete pixels"],
         crate::state::Tool::Pen | crate::state::Tool::FreeformPen
         | crate::state::Tool::CurvaturePen => &["path", "bezier", "bezier curve"],
-        crate::state::Tool::HorizontalType | crate::state::Tool::VerticalType
+        crate::state::Tool::Type | crate::state::Tool::VerticalType
         | crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => {
             &["text", "font", "typography", "lettering"]
         }
@@ -2767,7 +2767,7 @@ mod tests {
         assert!(all_tools_search_matches(Tool::MagicWand, "wand"));
         assert!(all_tools_search_matches(Tool::RectMarquee, "selection"));
         assert!(all_tools_search_matches(Tool::Eyedropper, "color picker"));
-        assert!(all_tools_search_matches(Tool::HorizontalType, "typography"));
+        assert!(all_tools_search_matches(Tool::Type, "typography"));
         assert!(!all_tools_search_matches(Tool::Brush, "clone"));
         assert!(all_tools_search_matches(Tool::Brush, ""));
     }
