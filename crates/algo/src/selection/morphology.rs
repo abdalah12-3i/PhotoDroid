@@ -21,6 +21,7 @@ struct Window {
     y1: usize,
 }
 
+#[cfg(test)]
 fn window(m: &[f32], w: usize, h: usize, r: f32) -> Option<Window> {
     window_with_interrupt(m, w, h, r, &Interrupt::NONE).ok().flatten()
 }
@@ -54,6 +55,7 @@ fn window_with_interrupt(
     }))
 }
 
+#[cfg(test)]
 pub(super) fn modify(m: &[f32], w: usize, h: usize, r: f32, kind: Kind) -> Vec<f32> {
     modify_with_interrupt(m, w, h, r, kind, &Interrupt::NONE).unwrap_or_default()
 }
