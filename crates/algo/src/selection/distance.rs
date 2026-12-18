@@ -68,7 +68,12 @@ pub(super) fn edt_bounded_with_interrupt(
     for_chunks(&mut out, w, |y, dst| {
         if interrupt.cancelled() { return; }
         let Some(row) = vertical.get(y * w..(y + 1) * w) else { return };
-        if row.iter().all(|d| *d == cap) { return; }
+        let mut has_seed = false;
+        for (x, value) in row.iter().enumerate() {
+            if x & 4095 == 0 && interrupt.cancelled() { return; }
+            if *value != cap { has_seed = true; break; }
+        }
+        if !has_seed { return; }
         for (x, d) in dst.iter_mut().enumerate() {
             if x & 4095 == 0 && interrupt.cancelled() { return; }
             if row.get(x) == Some(&0) {
@@ -190,6 +195,7 @@ fn row_distance(
         let fq = f64::from(distance).powi(2);
         let mut start = f64::NEG_INFINITY;
         while count > 0 {
+            if count & 4095 == 0 { interrupt.check()?; }
             let Some(&p) = sites.get(count - 1) else { return Ok(()) };
             let Some(&dp) = costs.get(p) else { return Ok(()) };
             // (q² - p²)/(2(q-p)) = (q+p)/2. This avoids subtracting large rounded
@@ -231,3 +237,31 @@ fn row_distance(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod interrupt_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn transform_stops_after_a_progress_callback_requests_cancellation() {
+        let cancelled = AtomicBool::new(false);
+        let cancel = || cancelled.load(Ordering::Relaxed);
+        let progress = |fraction: f32| {
+            if fraction >= 0.35 {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        };
+        let interrupt = Interrupt::new(&cancel, &progress);
+        let (w, h) = (257, 193);
+        let mask: Vec<bool> = (0..w * h).map(|i| i % 17 == 0).collect();
+        assert!(matches!(edt_with_interrupt(&mask, w, h, &interrupt), Err(Cancelled)));
+    }
+
+    #[test]
+    fn already_cancelled_bounded_transform_returns_cancelled() {
+        let cancel = || true;
+        let interrupt = Interrupt::cancel_only(&cancel);
+        assert!(matches!(edt_bounded_with_interrupt(&[true; 64], 8, 8, 3.0, &interrupt), Err(Cancelled)));
+    }
+}
