@@ -578,7 +578,8 @@ This follow-up moves several high-cost selection operations away from the immedi
 #### Failure recovery and mobile memory limits
 
 - Crop gesture commits now restore the retained crop state and show the engine rejection reason when the crop command fails.
-- Clone-source setup and Mixer Brush commit failures now reach the common status/error UI instead of being silently ignored.
+- Clone-source setup, Mixer Brush commits, Pen Work Path fallback saves, Path Selection layer activation and stroke render commits now report the engine failure instead of silently swallowing it.
+- Magic Eraser now samples the visible composite and runs the colour-region search as a cancellable background job. The final edit is applied only after a successful worker result, and the canvas area is capped at 1 million pixels on ARM32 / 8 million on 64-bit builds to bound temporary image and flood-fill buffers.
 - Expand / Contract / Border / Smooth / Feather now cap the actual affected work window rather than rejecting a large photograph just because its full canvas is large. The working mask cap is 4 million pixels on 32-bit builds and 32 million pixels on 64-bit builds; the existing padded-window cap is still applied before the filter runs. This avoids multi-gigabyte temporary masks on older ARM32 phones while allowing a small selection on a larger photo to be edited.
 
 #### Remaining non-parity and performance blockers
@@ -588,6 +589,7 @@ This follow-up moves several high-cost selection operations away from the immedi
 - Select and Mask's edge-refinement computation is asynchronous, but the final output stage (decontamination, masked-pixel copy, layer/document construction) still performs substantial work after refinement and needs a separate memory / latency review.
 - The new Magic Wand and Grow / Similar worker paths still allocate full-resolution sampling and mask buffers. Allocation guards exist at sampling boundaries, but peak concurrent memory has not been measured on a 32-bit handset.
 - Color Range's hard work-area ceiling is a safety bound, not a proof of a stable peak-memory footprint. Its composite rendering, selected-area mask conversion, and output surface still need memory profiling on a 32-bit handset.
+- Magic Eraser's cap bounds the sampled raster, but the composite render plus RGBA8 image, flood-fill marks and returned mask still need peak-memory measurement on target ARM32 hardware.
 - Tool options, menu-command coverage, live keyboard parity, selection/channel/mask interactions, undo/redo, export and recovery workflows still need a systematic source audit. A tool being registered, listed or routed to a handler does not establish that its full Photoshop-equivalent behavior is complete.
 
 #### Verification boundary
