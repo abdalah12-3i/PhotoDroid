@@ -94,29 +94,6 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
     }
     match d.tool {
         Tool::ObjectSelection => crate::retouch_ui::finish_object_selection(app, d.start, [end[0], end[1]], d.modifiers),
-        Tool::QuickSelection => {
-            // Quick Selection is a brush-driven selection, not a paint stroke. Keep the
-            // sampled path in document coordinates and let the engine expand it to image edges.
-            let points: Vec<[f64; 2]> = d.points.iter().map(|p| [p[0], p[1]]).collect();
-            if !points.is_empty() {
-                let mode = crate::tool_feedback::document_selection_mode(app, Tool::QuickSelection, d.modifiers);
-                let mode = match mode {
-                    "subtract" => "subtract",
-                    "intersect" => "intersect",
-                    "add" => "add",
-                    _ => "replace",
-                };
-                let brush_size = app.session.tools.brush.size.clamp(1.0, 5000.0);
-                let sample_all = app.ui.tool_options.sample_all.quick_selection;
-                let _ = app.run("select.quick", json!({
-                    "points": points,
-                    "size": brush_size,
-                    "mode": mode,
-                    "sampleAllLayers": sample_all,
-                    "enhanceEdge": false
-                }));
-            }
-        }
         Tool::FreeformPen => {
             if let Some(owner) = d.pen_owner {
                 crate::vector_ui::freeform_finish_owned(app, &d.points, d.lasso.as_ref().map_or(&[], |l| l.straight()), owner);
