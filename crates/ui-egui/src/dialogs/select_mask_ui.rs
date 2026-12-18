@@ -1907,7 +1907,6 @@ fn show_mobile_workspace(
     ctx: &egui::Context,
     app: &mut PhotocraftApp,
     full: ERect,
-    title: &str,
     t: &Tokens,
     properties_open: &mut bool,
     action: &mut Option<&'static str>,
@@ -1970,8 +1969,6 @@ fn show_mobile_workspace(
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(&mut strip, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Select and Mask").small().color(t.text_faint));
-                ui.separator();
                 for slot in [SmTool::Quick, SmTool::RefineEdge, SmTool::Brush, SmTool::Object, w.l_tool, SmTool::Hand, SmTool::Zoom] {
                     let response = crate::icons::button(ui, slot.icon(), 40.0, w.tool == slot, &slot.tip());
                     if response.clicked() {
@@ -2020,6 +2017,12 @@ fn show_mobile_workspace(
                 w.center = [w.center[0] + before[0] - after[0], w.center[1] + before[1] - after[1]];
             }
         }
+    }
+    if response.hovered()
+        && !ctx.text_edit_focused()
+        && let Some(focus) = ctx.memory(|memory| memory.focused())
+    {
+        ctx.memory_mut(|memory| memory.surrender_focus(focus));
     }
     let view = View { area, zoom: w.zoom, center: w.center };
     paint_canvas(ui, ctx, w, t, &painter, &response, area);
@@ -2112,7 +2115,6 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
                 ctx,
                 app,
                 full,
-                title.as_deref().unwrap_or(""),
                 &t,
                 &mut show_mobile_properties,
                 &mut action,
