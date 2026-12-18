@@ -370,3 +370,19 @@ A source trace found that the Brush Settings section body already had a Build-up
 - The field uses the existing numeric value widget, a bounded range of 1–200 and the `/s` suffix, and edits the same `BrushSettings.build_up_rate` value consumed by the paint engine.
 - Added a UI regression test asserting the current rate is exposed while Build-up is enabled and hidden while disabled.
 - The test was added but **not run**, per the project release gate. Compilation and touch behavior remain unverified.
+
+### Mobile panel-tab access and channel/mask source review — 2026-12-18
+
+A touch-navigation gap was found in the phone's panel sheet: it selected the group's current dock tab and rendered its body, but did not draw the sibling tab controls. This meant the phone sheet could open the Layers group but could not switch from Layers to Channels or Paths (and had the same issue for other multi-tab groups).
+
+- Added a horizontally scrollable, 44-point-high tab strip to the mobile panel sheet. It reads the existing Group::tabs definitions, highlights the current tab, and writes selection back to app.ui.dock_tabs.
+- This exposes Layers / Channels / Paths, History / Actions / Layer Comps, Color / Swatches / Gradients / Patterns, Navigator / Histogram / Info, and other sibling tabs through touch controls. The tab body still uses its existing shared renderer and scrolling behavior.
+- Source review of channels_panel.rs confirms rows for composite, color components, alpha/spot channels, Quick Mask and the selected layer mask; row interactions route to channel target/visibility, load-as-selection, duplicate/delete/rename/options and related engine commands. Drag-to-footer workflows are also documented in the panel source.
+- Source review of mask_props_ui.rs confirms non-destructive pixel-mask and vector-mask Density / Feather controls plus Select and Mask, Color Range and Invert actions. layers.rs separately contains layer blend/opacity/fill/lock controls and layer list interactions.
+- Mobile tab navigation is now implemented in source, not device verified. Channel/mask algorithms and every interaction still require engine/undo/touch/performance review; no claim of full parity is made.
+
+### Mobile tool-search precision fix — 2026-12-18
+
+- Alias matching now requires at least two query characters, preventing a one-character fragment inside a long alias from surfacing unrelated tools. Canonical visible tool names retain their normal substring matching.
+- Added a regression assertion for a one-character alias false positive. Test not run.
+- No build, test, APK or GitHub Actions workflow was run.
