@@ -194,6 +194,8 @@ pub(super) fn layer_row(
     // view, what carries the target brackets, and what spaces the mask's chain from the triangle.
     let compact = l.artboard().is_some() && l.mask.is_none() && l.vector_mask.is_none();
     let (base, row_h) = if compact { (0.0, row_h.min(ARTBOARD_ROW_H)) } else { (base, row_h) };
+    // Layers remain comfortable to tap even with thumbnails disabled or compact Artboard rows.
+    let row_h = if crate::mobile::gestures_on(ctx) { row_h.max(44.0) } else { row_h };
     // A finger on a row swipes the list instead (mobile.rs), so the row takes only clicks then.
     let row_sense = crate::mobile::row_sense(ctx);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), row_sense);
