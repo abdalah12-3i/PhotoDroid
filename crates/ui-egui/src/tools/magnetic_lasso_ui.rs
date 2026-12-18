@@ -358,10 +358,12 @@ fn commit(app: &mut PhotocraftApp) {
     let o = &app.ui.tool_options;
     let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode };
     let p = json!({"points": m.path.clone(), "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
-    if app.run("select.magneticLasso", p).is_err() {
+    if let Err(error) = app.run("select.magneticLasso", p) {
         // Keep the user's carefully traced outline available for correction or another commit.
         // The edge source is lazily rebuilt on the next pointer event.
         app.ui.magnetic = m;
+        app.ui.status = error;
+        app.ui.status_error = true;
     }
 }
 
