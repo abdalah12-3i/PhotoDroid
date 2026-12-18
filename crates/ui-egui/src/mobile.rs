@@ -43,7 +43,7 @@ pub(crate) fn canvas_hit_radius(phone_layout: bool, desktop_points: f64, phone_p
 /// A common finger-sized target for controls whose desktop hit box is smaller than a phone row.
 #[inline]
 pub(crate) fn touch_control_size(ctx: &egui::Context, desktop_points: f32) -> f32 {
-    if gestures_on(ctx) { 40.0 } else { desktop_points }
+    if gestures_on(ctx) { TOUCH } else { desktop_points }
 }
 /// The top bar's height.
 pub(crate) const TOP_BAR: f32 = 48.0;
