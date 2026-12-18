@@ -119,7 +119,7 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         let can_delete = can_click || can_drop;
         let can_new = app.session.is_enabled("history.newDocument");
         widgets::panel_footer(ui, |ui| {
-            let trash = ui.add_enabled_ui(can_delete, |ui| icons::button(ui, "trash", 26.0, false, tl!("Delete current state"))).inner;
+            let trash = ui.add_enabled_ui(can_delete, |ui| icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Delete current state"))).inner;
             if trash.clicked() {
                 footer_cmd = Some(match selected_snap {
                     Some(id) => ("history.deleteSnapshot", json!({"snapshot": id})),
@@ -139,14 +139,14 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // ⌥-click opens New Snapshot (name, From) instead, as in Photoshop; with History
             // Options › Show New Snapshot Dialog by Default a plain click does too.
             let dialog_by_default = photocraft_engine::history_options_cmds::show_new_snapshot_dialog(&app.session);
-            if ui.add_enabled_ui(can_snap, |ui| icons::button(ui, "scan", 26.0, false, tl!("Create new snapshot"))).inner.clicked() {
+            if ui.add_enabled_ui(can_snap, |ui| icons::button(ui, "scan", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Create new snapshot"))).inner.clicked() {
                 if dialog_by_default || ui.input(|i| i.modifiers.alt) {
                     snapshot_dialog = true;
                 } else {
                     footer_cmd = Some(("history.newSnapshot", json!({})));
                 }
             }
-            if ui.add_enabled_ui(can_new, |ui| icons::button(ui, "file-plus", 26.0, false, tl!("Create new document from current state"))).inner.clicked() {
+            if ui.add_enabled_ui(can_new, |ui| icons::button(ui, "file-plus", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Create new document from current state"))).inner.clicked() {
                 footer_cmd = Some(("history.newDocument", json!({})));
             }
         });
