@@ -171,6 +171,7 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     menu(app, ui.ctx());
     donate_dialog(app, ui.ctx());
+    all_tools_dialog(app, ui.ctx());
 }
 
 /// Sanitizes raw touch and pointer events on the phone before `egui::Context::begin_pass` runs:
@@ -316,7 +317,7 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (mouse_on, keys_on, lens_on) = (app.virtual_mouse.is_on(), app.virtual_input.keyboard_on(), app.virtual_mouse.magnifier_on());
     let can_undo = menus::is_enabled(app, "edit.undo");
     let can_redo = menus::is_enabled(app, "edit.redo");
-    let (mut toggle_menu, mut toggle_sheet) = (false, false);
+    let (mut toggle_menu, mut toggle_sheet, mut toggle_all_tools) = (false, false, false);
     let (mut toggle_mouse, mut toggle_keys, mut toggle_lens) = (false, false, false);
     let mut run: Option<&str> = None;
     egui::Panel::top("phone-top")
@@ -328,7 +329,7 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 // Eight controls fit even on a narrow phone, without removing any existing action.
-                let button_size = ((ui.available_width() - 14.0) / 8.0).min(TOUCH).max(0.0);
+                let button_size = ((ui.available_width() - 16.0) / 9.0).min(TOUCH).max(0.0);
                 toggle_menu = icons::button(ui, "align-justify", button_size, menu_open, tl!("Menu")).clicked();
                 let settings = icons::button(ui, "settings", button_size, false, tl!("Phone settings"));
                 egui::Popup::menu(&settings).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -359,6 +360,7 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 // The magnifier works with a finger too: a loupe in a corner shows what is under it.
                 toggle_lens = toggle_button_sized(ui, "search", button_size, lens_on, tl!("Magnifier"));
                 toggle_keys = toggle_button_sized(ui, "keyboard", button_size, keys_on, tl!("Virtual keyboard"));
+                toggle_all_tools = icons::button(ui, "grid-3x3", button_size, is_set(&ctx, all_tools_open_id()), "All Tools").clicked();
                 toggle_sheet = icons::button(ui, "layers", button_size, sheet_open, tl!("Panels")).clicked();
             });
         });
@@ -383,6 +385,14 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     if toggle_keys {
         app.virtual_input.toggle_keyboard();
+    }
+    if toggle_all_tools {
+        let open = is_set(&ctx, all_tools_open_id());
+        set_flag(&ctx, all_tools_open_id(), !open);
+        if open {
+            ctx.data_mut(|d| d.remove::<String>(all_tools_query_id()));
+        }
+        ctx.request_repaint();
     }
     if let Some(id) = run {
         let _ = app.run(id, json!({}));
@@ -1415,6 +1425,93 @@ fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 scroll_out.state.unclamped_offset().x,
             );
         });
+}
+
+
+fn all_tools_open_id() -> egui::Id {
+    egui::Id::unique("phone-all-tools-open")
+}
+
+fn all_tools_query_id() -> egui::Id {
+    egui::Id::unique("phone-all-tools-query")
+}
+
+/// Searchable catalogue of all visible tools on a phone; flyout long-press remains optional.
+fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    if !is_set(ctx, all_tools_open_id()) {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let t = Tokens::get(ctx);
+    let mut query = ctx.data(|d| d.get_temp::<String>(all_tools_query_id())).unwrap_or_default();
+    let mut picked = None;
+    let mut close = false;
+    egui::Area::new(egui::Id::unique("phone-all-tools-dialog"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .fixed_pos(screen.center())
+        .show(ctx, |ui| {
+            Frame::popup(ui.style())
+                .fill(t.dock)
+                .stroke(Stroke::new(1.0, t.separator))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_min_width(screen.width().min(340.0).max(240.0));
+                    ui.set_max_width(screen.width().min(420.0).max(240.0));
+                    ui.horizontal(|ui| {
+                        ui.heading("All Tools");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            close = icons::button(ui, "x", 36.0, false, "Close").clicked();
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text("Search tools…")
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .max_height((screen.height() * 0.62).clamp(180.0, 460.0))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let hidden = &app.session.prefs().toolbar.hidden;
+                            for (section_index, section) in panels::visible_sections(hidden).iter().enumerate() {
+                                let tools: Vec<crate::Tool> = section.iter().flat_map(|(_, slot)| slot.iter().copied())
+                                    .filter(|tool| query.trim().is_empty() || tool.label().to_lowercase().contains(&query.trim().to_lowercase()))
+                                    .collect();
+                                if tools.is_empty() { continue; }
+                                if section_index > 0 { ui.separator(); }
+                                ui.label(RichText::new(match section_index {
+                                    0 => "Navigation",
+                                    1 => "Selection & Crop",
+                                    2 => "Retouch & Paint",
+                                    3 => "Vector & Type",
+                                    _ => "View",
+                                }).strong().color(t.muted));
+                                ui.add_space(3.0);
+                                for tool in tools {
+                                    let label = tool.label();
+                                    let selected = app.ui.tool == tool;
+                                    let response = ui.add_sized(
+                                        [ui.available_width(), 40.0],
+                                        egui::Button::new(format!("{}  {}", icons::tool_icon(tool), label))
+                                            .selected(selected),
+                                    );
+                                    if response.clicked() { picked = Some(tool); }
+                                }
+                            }
+                        });
+                });
+        });
+    ctx.data_mut(|d| d.insert_temp(all_tools_query_id(), query));
+    if close || picked.is_some() {
+        set_flag(ctx, all_tools_open_id(), false);
+    }
+    if let Some(tool) = picked {
+        crate::tool_memory::select(app, tool);
+        ctx.request_repaint();
+    }
 }
 
 /// The panels sheet: one dock group at a time, chosen with the icons along its top.
