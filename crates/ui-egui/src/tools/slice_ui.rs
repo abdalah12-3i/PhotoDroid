@@ -350,7 +350,14 @@ fn selected_id(app: &mut PhotocraftApp, promote: bool) -> Option<u32> {
     let r = slices::resolve(&doc).into_iter().find(|r| r.number == n)?;
     match r.id {
         Some(id) => Some(id),
-        None if promote => app.run("slice.promote", json!({"number": n})).ok()?.get("slice")?.as_u64().map(|v| v as u32),
+        None if promote => match app.run("slice.promote", json!({"number": n})) {
+            Ok(value) => value.get("slice").and_then(Value::as_u64).map(|v| v as u32),
+            Err(error) => {
+                app.ui.status = error;
+                app.ui.status_error = true;
+                None
+            }
+        },
         None => None,
     }
 }
