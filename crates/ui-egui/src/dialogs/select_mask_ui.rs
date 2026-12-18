@@ -1530,13 +1530,14 @@ fn section(ui: &mut egui::Ui, id: &str, title: &str, body: impl FnOnce(&mut egui
 /// The options bar of the current tool.
 fn options_bar(ui: &mut egui::Ui, w: &mut SelectMaskWorkspace) -> Option<Value> {
     let mut edit = None;
-    crate::icons::button(ui, w.tool.icon(), 26.0, false, &w.tool.tip());
+    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { 26.0 };
+    crate::icons::button(ui, w.tool.icon(), hit_size, false, &w.tool.tip());
     ui.add_space(6.0);
     if w.tool.edits() {
-        if crate::icons::button(ui, "plus", 26.0, w.add, tl!("Add")).clicked() {
+        if crate::icons::button(ui, "plus", hit_size, w.add, tl!("Add")).clicked() {
             w.add = true;
         }
-        if crate::icons::button(ui, "minus", 26.0, !w.add, tl!("Subtract")).clicked() {
+        if crate::icons::button(ui, "minus", hit_size, !w.add, tl!("Subtract")).clicked() {
             w.add = false;
         }
         ui.add_space(8.0);
