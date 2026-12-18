@@ -242,7 +242,7 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
         ToolEvent::Down { x, y, .. } => {
             let p = [x as f32, y as f32];
             let active = active_gradient(app);
-            let grab_radius = crate::mobile::canvas_hit_radius(app.phone_layout, f64::from(GRAB), 20.0) as f32;
+            let grab_radius = crate::mobile::canvas_hit_radius(app.phone_layout, f64::from(GRAB), crate::mobile::PHONE_CANVAS_HANDLE_RADIUS) as f32;
             let grab = active.as_ref().and_then(|(l, frame, _)| Widget::new(fill_of(l)?, *frame)?.hit(p, grab_radius / zoom));
             app.gradient.drag = Some(match (grab, active) {
                 (Some(grab), Some((l, ..))) => Drag::Edit { layer: l.id, grab, down: p, moved: false, commit: None },
