@@ -113,28 +113,56 @@ fn quick_selection(s: &mut Session, p: &Value) -> Result<Value> {
         _ => SelectionMode::Add,
     };
     let enhance = b(p, "enhanceEdge", false);
-    let region = with_sampler(s, b(p, "sampleAllLayers", false), |smp, doc| {
-        let canvas = doc.bounds();
-        let Some(r) = quick::quick_select(smp, canvas, &pts, size) else { return Ok(None) };
-        let surface = matting::region_surface(&r);
-        if enhance { matting::refine_surface(smp, &surface, canvas, &ENHANCE, None).map_err(|e| EngineError::Other(e.to_string())) } else { Ok(Some(surface)) }
-    })??;
-    let Some(region) = region else { return apply(s, "Quick Selection", None, m) };
-    let bounds = region.content_bounds();
-    let selected = s.edit("Quick Selection", |doc, _| {
-        let empty = photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8);
-        let old = doc.selection.as_ref().unwrap_or(&empty);
-        let area = old.content_bounds().union(&bounds).intersect(&doc.bounds());
-        let out = match m {
-            SelectionMode::Replace => region.clone(),
-            SelectionMode::Add => photocraft_algo::selection::combine_sparse(old, &region, area, f32::max),
-            SelectionMode::Subtract => photocraft_algo::selection::combine_sparse(old, &region, area, |a, b| (a - b).max(0.0)),
-            SelectionMode::Intersect => photocraft_algo::selection::combine_surfaces(old, &region, area, f32::min),
-        };
-        doc.selection = (!out.content_bounds().is_empty()).then_some(out);
-        Ok(doc.selection.is_some())
-    })?;
-    Ok(json!({"selected": selected, "changed": true, "bounds": [bounds.x0, bounds.y0, bounds.width(), bounds.height()]}))
+    let all_layers = b(p, "sampleAllLayers", false);
+    let d = s.active().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&d.doc);
+    let layer = d.active_layer;
+    crate::jobs::run(
+        s,
+        "Quick Selection",
+        true,
+        move |ctx| {
+            let region = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
+                let canvas = source.bounds();
+                let Some(found) = ctx.stage(0.0, if enhance { 0.78 } else { 1.0 }, "Quick Selection", |interrupt| {
+                    quick::quick_select_with_interrupt(sampler, canvas, &pts, size, interrupt).map_err(|_| EngineError::Cancelled)
+                })? else {
+                    return Ok(None);
+                };
+                let surface = matting::region_surface(&found);
+                if enhance {
+                    ctx.stage(0.78, 1.0, "Refining selection edge", |interrupt| {
+                        matting::refine_surface_with_interrupt(sampler, &surface, canvas, &ENHANCE, None, interrupt)
+                            .map_err(|error| EngineError::Other(error.to_string()))
+                    })
+                } else {
+                    Ok(Some(surface))
+                }
+            })?;
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            Ok(region)
+        },
+        move |s, region| {
+            let Some(region) = region else { return apply(s, "Quick Selection", None, m) };
+            let bounds = region.content_bounds();
+            let selected = s.edit("Quick Selection", |doc, _| {
+                let empty = photocraft_raster::Surface::new(photocraft_color::PixelFormat::GRAY8);
+                let old = doc.selection.as_ref().unwrap_or(&empty);
+                let area = old.content_bounds().union(&bounds).intersect(&doc.bounds());
+                let out = match m {
+                    SelectionMode::Replace => region.clone(),
+                    SelectionMode::Add => photocraft_algo::selection::combine_sparse(old, &region, area, f32::max),
+                    SelectionMode::Subtract => photocraft_algo::selection::combine_sparse(old, &region, area, |a, b| (a - b).max(0.0)),
+                    SelectionMode::Intersect => photocraft_algo::selection::combine_surfaces(old, &region, area, f32::min),
+                };
+                doc.selection = (!out.content_bounds().is_empty()).then_some(out);
+                Ok(doc.selection.is_some())
+            })?;
+            Ok(json!({"selected": selected, "changed": true, "bounds": [bounds.x0, bounds.y0, bounds.width(), bounds.height()]}))
+        },
+    )
 }
 
 fn rect_param(p: &Value) -> Option<Rect> {
