@@ -12,7 +12,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
     if !(is_shape_tool(tool)
         || matches!(
             tool,
-            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::PathSelection | Tool::DirectSelection
+            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::ConvertPoint | Tool::PathSelection | Tool::DirectSelection
         ))
     {
         return false;
@@ -40,6 +40,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             &crate::i18n::fmt(
                 tl!("Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath"),
                 &[("shift", &shift), ("alt", &alt)],
+            ),
+        );
+        return true;
+    }
+    if tool == Tool::ConvertPoint {
+        let shift = crate::shortcuts::pretty("Alt");
+        lbl(
+            ui,
+            &crate::i18n::fmt(
+                tl!("Click an anchor to switch between corner and smooth · Drag a handle to reshape it · {alt} keeps handle movement independent"),
+                &[("alt", &shift)],
             ),
         );
         return true;
