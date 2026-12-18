@@ -405,6 +405,10 @@ pub fn draw(s: &PuppetSession, painter: &egui::Painter, xf: &ViewXform) {
 }
 
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 40.0;
+    }
     let Some(s) = app.distort.puppet.as_mut() else { return };
     // Pin depth, rotation and Remove All Pins are undoable pin edits too.
     let pins_before = s.warp.pins.clone();
@@ -444,11 +448,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::widgets::vline(ui, 22.0);
     if let Some(i) = s.selected.filter(|i| *i < s.warp.pins.len()) {
         ui.label(tl!("Pin Depth:"));
-        if ui.small_button("+").on_hover_text(tl!("Bring the selected pin forward")).clicked() {
+        if if phone { ui.button("+") } else { ui.small_button("+") }.on_hover_text(tl!("Bring the selected pin forward")).clicked() {
             s.warp.pins[i].depth += 1;
             resolve = true;
         }
-        if ui.small_button("−").on_hover_text(tl!("Send the selected pin backward")).clicked() {
+        if if phone { ui.button("−") } else { ui.small_button("−") }.on_hover_text(tl!("Send the selected pin backward")).clicked() {
             s.warp.pins[i].depth -= 1;
             resolve = true;
         }
@@ -484,7 +488,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         s.solve();
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if crate::widgets::primary_button(ui, "✓", 32.0)
+        if crate::widgets::primary_button(ui, "✓", if phone { 40.0 } else { 32.0 })
             .on_hover_text(crate::i18n::fmt(tl!("Commit Puppet Warp ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
             .clicked()
         {
@@ -492,7 +496,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 app.ui.status = e;
                 app.ui.status_error = true;
             }
-        } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
+        } else if crate::widgets::secondary_button(ui, "⊘", if phone { 40.0 } else { 32.0 }).on_hover_text(tl!("Cancel (Esc)")).clicked() {
             app.distort.puppet = None;
         }
     });
