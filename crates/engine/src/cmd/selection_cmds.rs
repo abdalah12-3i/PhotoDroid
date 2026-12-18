@@ -201,9 +201,6 @@ fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
         },
     )
 }
-cted }))
-}
-
 fn parse_color(p: &Value) -> [f32; 3] {
     match p.get("color") {
         Some(Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0) as f32),
