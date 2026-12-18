@@ -90,6 +90,7 @@ fn magic_eraser(s: &mut Session, p: &Value) -> Result<Value> {
     let tolerance = number(p, CMD, "tolerance", 32.0, 0.0..=255.0)? as f32;
     let opacity = number(p, CMD, "opacity", 100.0, 1.0..=100.0)? as f32 / 100.0;
     let (anti_alias, contiguous) = (flag(p, "antiAlias", true), flag(p, "contiguous", true));
+    let all_layers = flag(p, "sampleAllLayers", false);
     let id = active_pixel_layer(s, p, CMD)?;
     let active = s.active().ok_or(EngineError::NoDocument)?;
     if let Some(error) = active.doc.layer(id).and_then(|layer| pixels_locked(&active.doc, layer)) {
@@ -114,8 +115,9 @@ fn magic_eraser(s: &mut Session, p: &Value) -> Result<Value> {
         "Magic Eraser",
         true,
         move |ctx| {
-            // Preserve the existing Magic Eraser behavior: sample the visible composite.
-            let (area, image) = crate::selection_cmds::sample_rgba8_doc(&doc, Some(id), true)?;
+            // Match the options bar: sample the visible composite only when Sample All Layers is on.
+            // Otherwise use the active pixel layer, while still erasing that same active layer.
+            let (area, image) = crate::selection_cmds::sample_rgba8_doc(&doc, Some(id), all_layers)?;
             let region = ctx.stage(0.0, 1.0, "Magic Eraser", |interrupt| {
                 sel::wand_region_by_with_interrupt(
                     &image,
