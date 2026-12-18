@@ -626,3 +626,42 @@ This pass continues the selection-performance work. All changes are source-only 
 - Source was re-read after the edits. No build, cargo check, test suite, APK, GitHub Actions workflow or physical-device session was run.
 - The Select and Mask output-worker change and Out of Gamut strip renderer remain uncompiled and unexecuted. Worker result types, command history behavior, cancellation races, output parity, ICC/gamut parity and memory peaks still require the deferred verification pass.
 - The editing-tools phase remains open. Next after the selection-kernel work is a systematic tool-by-tool options and engine-behavior audit, followed by menu-command, layer/channel/mask, color/filter, file I/O and recovery coverage. Typography and AI remain deferred.
+
+### Selection kernel cancellation completed in source — 2026-12-18
+
+This pass implements the previously listed cancellation gap for Expand, Contract, Border, Smooth and Feather. It remains source-reviewed only; no build or test was run.
+
+#### Interruptible distance and morphology
+
+- Added interrupt-aware bounded and general Euclidean distance transforms. Cancellation is checked during seed scans, both vertical sweeps, parallel column/band work, row-envelope construction and output evaluation. Existing synchronous distance APIs remain as wrappers over the same arithmetic, and native parallel chunk processing is retained.
+- Expand / Contract / Border now use those interruptible distance transforms. Their affected-window scan, seed-mask construction, uniform-mask fast path, output application and Border complement pass check cancellation.
+- Border's two distance passes map their progress into separate ranges rather than reporting completion after the first pass.
+
+#### Interruptible Smooth and Feather
+
+- Smooth's nonzero-bounds scan, horizontal running-sum pass, vertical strip pass and output assembly now check cancellation while preserving the same running-sum formulas and native row/strip parallelism.
+- Feather's direct and cosine-series horizontal/vertical kernels now check cancellation through row, strip, line and scan loops. The same kernel selection, cosine fit, direct fallback and pixel arithmetic are retained.
+- The legacy synchronous wrappers call the same algorithms with a never-cancel interrupt; the public selection APIs now expose interrupt-aware variants for the engine job path.
+
+#### Command preparation and job integration
+
+- The selection-modification engine command now calls the interrupt-aware APIs and maps cancellation into the engine's normal Cancelled result.
+- Canvas-edge inspection, padded-mask preparation and padded-output cropping also accept the job interrupt, so cancellation is not deferred solely to the numerical kernels.
+- Existing working-area limits remain in place: 4 MP for ARM32 and 32 MP for 64-bit builds. This is a bounded working-mask area, not a measured peak-memory guarantee.
+
+#### Source regression coverage added (not executed)
+
+- Added cancellation tests for the general and bounded distance transforms, morphology, and Smooth / Feather. Some tests request cancellation from the progress callback after an intermediate stage to verify that partial results are discarded.
+- Existing oracle and worker-count tests remain in the source. None of the old or new tests were executed under the verification gate.
+
+#### Remaining caveats
+
+- mask_from_surface, modify_window::area, and the allocation of full working/output vectors still contain bounded setup work outside the finer-grained row/loop checks. The current 4 MP / 32 MP limits constrain this work, but target-device peak memory has not been profiled.
+- touches_edge, padding and cropping now check cancellation by row/chunk; their output-buffer allocations themselves are not interruptible.
+- Native and wasm/cooperative execution, Rust compilation, worker cancellation races, undo/history application, numerical parity against the existing oracle tests, and Galaxy A02 ARM32 performance remain unverified.
+
+#### Verification boundary and next audit
+
+- All changes remain on pixo-dev. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
+- This closes the source implementation task for interruptible selection morphology / blur; it does not close the editing-tools phase.
+- The next source pass is the systematic tool-by-tool options and engine-behavior audit: confirm each registered tool's options, command mapping, history/error handling, selection/layer/mask interaction and mobile reach. Then continue through menu commands, file I/O, export and recovery. Typography and AI remain deferred until those editing gaps are resolved.
