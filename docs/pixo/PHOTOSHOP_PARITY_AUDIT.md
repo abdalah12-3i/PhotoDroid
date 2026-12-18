@@ -421,3 +421,12 @@ Source review of `tools/vector_ui/pen.rs`, `vector_ui/shapes.rs`, `vector_ui/pat
 4. Continue separate source audits for Perspective Crop, Puppet Warp, Liquify and Content-Aware Scale; do not mark the Transform family complete based on Free Transform/Warp alone.
 
 No code behavior was changed in this review batch. No build, tests, APK or GitHub Actions workflow was run.
+
+
+### Star Tool options implemented — 2026-12-18
+
+- Added persisted per-tool `star_points` and `star_ratio` options, defaulting to five points and a 50% inner radius. The point count is bounded to 3–100; the UI exposes Inner Radius as a bounded percentage.
+- Shape-mode creation and Work Path mode now pass the same options into the shared live-shape geometry path, so drag preview and commit stay aligned.
+- When a live Star shape layer is selected, the Star options bar reads its point count / inner radius and edits those live parameters through `shape.edit`, preserving the shape layer and its editability. Non-star selected shapes are not accidentally converted when changing the next Star Tool's options.
+- Added source regression coverage for point count, inner-radius geometry, live shape persistence across undo/redo, and Work Path geometry. The test was added but **not run**.
+- Status: **Implemented in source — compile, test, mobile layout and device verification pending**. No build, test, APK or GitHub Actions workflow was run.
