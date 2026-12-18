@@ -548,6 +548,22 @@ fn brush_and_eraser_size_fields_keep_sizes_above_2500_px() {
 }
 
 #[test]
+fn airbrush_build_up_rate_is_exposed_only_when_airbrush_is_enabled() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let mut h = options_bar_harness(crate::state::Tool::Brush);
+    h.state_mut().run("tools.setBrush", json!({"brush": {"buildUp": true, "buildUpRate": 55.0}})).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Rate").is_some());
+    assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(55.0)));
+
+    h.state_mut().run("tools.setBrush", json!({"brush": {"buildUp": false}})).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Rate").is_none());
+}
+
+#[test]
 fn airbrush_smoothing_options_and_symmetry_buttons_work() {
     // #1177: in the default (Photoshop) theme these options-bar buttons did nothing.
     use egui_kittest::kittest::Queryable;
