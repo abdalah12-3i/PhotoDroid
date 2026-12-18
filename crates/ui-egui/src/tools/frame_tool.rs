@@ -170,15 +170,15 @@ fn handles(f: &Frame) -> [(Point, i8, i8); 8] {
         .map(|(x, y, hx, hy)| (f.transform.apply(Point::new(x, y)), hx, hy))
 }
 fn handle_tolerance(app: &PhotocraftApp) -> f64 {
-    crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_PX, 20.0)
+    crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS)
 }
 
-fn control_hit(f: &Frame, p: [f64; 2], zoom: f64, handle_px: f64) -> Option<EditMode> {
+fn control_hit(f: &Frame, p: [f64; 2], zoom: f64, handle_px: f64, rotate_px: f64) -> Option<EditMode> {
     if let Some((_, hx, hy)) = handles(f).into_iter().find(|(q, _, _)| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= handle_px) {
         return Some(EditMode::Resize(hx, hy));
     }
     let local = f.transform.inverse()?.apply(Point::new(p[0], p[1]));
-    if (!(0.0..=1.0).contains(&local.x) || !(0.0..=1.0).contains(&local.y)) && f.corners().iter().any(|q| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= 20.0) {
+    if (!(0.0..=1.0).contains(&local.x) || !(0.0..=1.0).contains(&local.y)) && f.corners().iter().any(|q| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= rotate_px) {
         return Some(EditMode::Rotate);
     }
     None
@@ -377,7 +377,7 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
             let zoom = f64::from(app.point_zoom());
             let active = selected(app).map(|l| (l.id, l.frame.clone(), target(app, l)));
             let selected_control =
-                active.as_ref().and_then(|(id, f, t)| (*t == Target::Frame).then(|| Some((*id, control_hit(f.as_ref()?, p, zoom, handle_tolerance(app))?))).flatten());
+                active.as_ref().and_then(|(id, f, t)| (*t == Target::Frame).then(|| Some((*id, control_hit(f.as_ref()?, p, zoom, handle_tolerance(app), crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS))?))).flatten());
             let content_control = active.as_ref().is_some_and(|(id, _, t)| {
                 if *t != Target::Content {
                     return false;
@@ -586,7 +586,7 @@ pub fn cursor(app: &PhotocraftApp, p: [f64; 2]) -> Option<CursorIcon> {
     if let Some(l) = selected(app)
         && let Some(f) = &l.frame
         && target(app, l) == Target::Frame
-        && let Some(hit) = control_hit(f, p, zoom, handle_tolerance(app))
+        && let Some(hit) = control_hit(f, p, zoom, handle_tolerance(app), crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS))
     {
         return Some(match hit {
             EditMode::Resize(0, _) => CursorIcon::ResizeVertical,
