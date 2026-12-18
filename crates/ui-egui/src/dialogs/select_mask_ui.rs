@@ -1992,13 +1992,16 @@ fn show_mobile_workspace(
     let footer = ERect::from_min_size(pos2(full.left(), full.bottom() - PHONE_FOOTER), vec2(full.width(), PHONE_FOOTER));
     let work_bottom = footer.top();
     let panel_height = if *properties_open {
-        (full.height() * 0.48).clamp(220.0, 360.0).min((work_bottom - tool_bar.bottom() - 90.0).max(140.0))
+        let available = (work_bottom - tool_bar.bottom() - 90.0).max(0.0);
+        (full.height() * 0.48).clamp(140.0, 360.0).min(available)
     } else {
         0.0
     };
     let panel = ERect::from_min_size(pos2(full.left(), work_bottom - panel_height), vec2(full.width(), panel_height));
     let canvas_bottom = if *properties_open { panel.top() } else { work_bottom };
-    let area = ERect::from_min_max(pos2(full.left(), tool_bar.bottom()), pos2(full.right(), canvas_bottom.max(tool_bar.bottom() + 80.0)));
+    // Never let the canvas hit area extend underneath the Properties sheet on unusually short
+    // landscape windows; the sheet and footer own their own pointer regions.
+    let area = ERect::from_min_max(pos2(full.left(), tool_bar.bottom()), pos2(full.right(), canvas_bottom.max(tool_bar.bottom())));
     painter.rect_filled(area, 0.0, t.canvas);
 
     let (cw, ch) = (w.canvas.width() as f32, w.canvas.height() as f32);
