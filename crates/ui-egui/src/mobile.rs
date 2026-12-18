@@ -1488,7 +1488,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                                     2 => "Retouch & Paint",
                                     3 => "Vector & Type",
                                     _ => "View",
-                                }).strong().color(t.muted));
+                                }).strong().color(t.text_faint));
                                 ui.add_space(3.0);
                                 for tool in tools {
                                     let label = tool.label();
