@@ -334,17 +334,17 @@ impl ColorRangeSamples {
         let order: Vec<bool> = match p.get("order") {
             None => std::iter::repeat_n(true, plus.len()).chain(std::iter::repeat_n(false, minus.len())).collect(),
             Some(o) => {
-                let o = o.as_array().ok_or_else(|| bad("`order` must be a list of "+" and "-"".into()))?;
+                let o = o.as_array().ok_or_else(|| bad(r#"`order` must be a list of "+" and "-""#.into()))?;
                 let order = o
                     .iter()
                     .map(|v| match v.as_str() {
                         Some("+") => Ok(true),
                         Some("-") => Ok(false),
-                        _ => Err(bad(format!("bad entry {v} in `order` (want "+" or "-")"))),
+                        _ => Err(bad(format!(r#"bad entry {v} in `order` (want "+" or "-")"#))),
                     })
                     .collect::<Result<Vec<bool>>>()?;
                 if order.iter().filter(|x| **x).count() != plus.len() || order.iter().filter(|x| !**x).count() != minus.len() {
-                    return Err(bad("`order` must list each of `points` ("+") and `subtractPoints` ("-") once".into()));
+                    return Err(bad(r#"`order` must list each of `points` ("+") and `subtractPoints` ("-") once"#.into()));
                 }
                 order
             }
