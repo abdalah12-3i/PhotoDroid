@@ -722,7 +722,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 let (width, height) = (area.width() as usize, area.height() as usize);
                 // A margin past the reach keeps the padded edge out of reach. A selection clear of
                 // the canvas edge needs none: both readings agree there.
-                let pad = if touches_edge(&mask, width, height) { reach.saturating_add(2) } else { 0 };
+                let pad = if touches_edge(&mask, width, height, interrupt)? { reach.saturating_add(2) } else { 0 };
                 let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
                 let (Some(padded_width), Some(padded_height)) = (grown(width), grown(height)) else {
                     return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
@@ -734,7 +734,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 interrupt.progress(0.15);
                 // Unpadded, the mask is used as-is: two serial full-canvas copies were most of a
                 // 24 MP Feather or Smooth (#211).
-                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds) };
+                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds, interrupt)? };
                 let output = match op.as_str() {
                     "expand" => sel::expand_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
                     "contract" => sel::contract_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
@@ -744,7 +744,7 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 }
                 .map_err(|_| EngineError::Cancelled)?;
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height) };
+                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height, interrupt)? };
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
                 interrupt.progress(1.0);
                 Ok((area, output))
@@ -765,43 +765,84 @@ const MAX_MODIFY_PIXELS: usize = if cfg!(target_pointer_width = "32") {
 };
 
 /// Whether any pixel on the outermost rows or columns of `m` (`w`×`h`) is selected.
-fn touches_edge(m: &[f32], w: usize, h: usize) -> bool {
-    let sel = |x: usize, y: usize| m.get(y * w + x).is_some_and(|v| *v > 0.0);
-    (0..w).any(|x| sel(x, 0) || sel(x, h.saturating_sub(1))) || (0..h).any(|y| sel(0, y) || sel(w.saturating_sub(1), y))
+fn touches_edge(m: &[f32], w: usize, h: usize, interrupt: &Interrupt) -> std::result::Result<bool, photocraft_raster::Cancelled> {
+    if w == 0 || h == 0 { return Ok(false); }
+    let row_selected = |y: usize| -> std::result::Result<bool, photocraft_raster::Cancelled> {
+        let start = y.saturating_mul(w);
+        let Some(row) = m.get(start..start.saturating_add(w)) else { return Ok(false) };
+        for (x, value) in row.iter().enumerate() {
+            if x & 4095 == 0 { interrupt.check().map_err(|_| photocraft_raster::Cancelled)?; }
+            if *value > 0.0 { return Ok(true); }
+        }
+        Ok(false)
+    };
+    if row_selected(0)? || row_selected(h - 1)? { return Ok(true); }
+    for y in 0..h {
+        if y & 4095 == 0 { interrupt.check().map_err(|_| photocraft_raster::Cancelled)?; }
+        if m.get(y * w).is_some_and(|value| *value > 0.0)
+            || m.get(y * w + (w - 1)).is_some_and(|value| *value > 0.0)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `m` (`w`×`h`) with a `pad`-pixel margin: unselected when `outside_empty`, else the nearest
 /// edge pixel repeated (the selection continues past the canvas).
-fn pad_mask(m: &[f32], w: usize, h: usize, pad: usize, outside_empty: bool) -> Vec<f32> {
+fn pad_mask(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    pad: usize,
+    outside_empty: bool,
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+    interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
     let pw = w + 2 * pad;
     let mut out = vec![0.0f32; pw * (h + 2 * pad)];
     if w == 0 || h == 0 {
-        return out;
+        return Ok(out);
     }
-    // Row by row (a copy and two fills), not sample by sample (#211).
     for (py, row) in out.chunks_exact_mut(pw).enumerate() {
-        if outside_empty && !(pad..pad + h).contains(&py) {
-            continue;
-        }
+        interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+        if outside_empty && !(pad..pad + h).contains(&py) { continue; }
         let y = py.saturating_sub(pad).min(h - 1);
         let (Some(src), Some((left, rest))) = (m.get(y * w..(y + 1) * w), row.split_at_mut_checked(pad)) else { continue };
         let Some((mid, right)) = rest.split_at_mut_checked(w) else { continue };
-        mid.copy_from_slice(src);
+        for (index, destination) in mid.chunks_mut(4096).enumerate() {
+            interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+            let start = index * 4096;
+            let Some(source) = src.get(start..start + destination.len()) else { continue };
+            destination.copy_from_slice(source);
+        }
         if !outside_empty {
             left.fill(src.first().copied().unwrap_or(0.0));
             right.fill(src.last().copied().unwrap_or(0.0));
         }
     }
-    out
+    Ok(out)
 }
 
 /// The `w`×`h` centre of a mask padded by `pad_mask`.
-fn crop_mask(m: &[f32], pw: usize, pad: usize, w: usize, h: usize) -> Vec<f32> {
+fn crop_mask(
+    m: &[f32],
+    pw: usize,
+    pad: usize,
+    w: usize,
+    h: usize,
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
     let mut out = Vec::with_capacity(w.saturating_mul(h));
     for row in m.chunks_exact(pw.max(1)).skip(pad).take(h) {
-        out.extend_from_slice(row.get(pad..pad + w).unwrap_or_default());
+        interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+        let Some(source) = row.get(pad..pad + w) else { continue };
+        for chunk in source.chunks(4096) {
+            interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+            out.extend_from_slice(chunk);
+        }
     }
-    out
+    Ok(out)
 }
 
 /// Pushes a pixel onto the grow frontier, reporting an allocation failure instead of aborting.
