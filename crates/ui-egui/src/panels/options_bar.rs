@@ -516,7 +516,7 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
                 if icons::button(
                     ui,
                     "check",
-                    26.0,
+                    option_icon_hit_size(ui, 26.0),
                     false,
                     &crate::i18n::fmt(tl!("Commit current crop operation  ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]),
                 )
