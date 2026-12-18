@@ -62,7 +62,7 @@ pub(crate) fn curvature_anchor_at(app: &PhotocraftApp, x: f64, y: f64) -> Option
 
 /// The Curvature Pen's anchor within a few screen pixels of (x, y).
 pub(super) fn curvature_hit(app: &PhotocraftApp, x: f64, y: f64) -> Option<usize> {
-    let tol = 6.0 / app.point_zoom().max(0.01) as f64;
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / app.point_zoom().max(0.01) as f64;
     let pen = app.ui.pen.as_ref().filter(|p| p.curvature)?;
     pen.knots
         .iter()
