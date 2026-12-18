@@ -436,7 +436,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         ui.add_enabled_ui(o.slice_style != "normal", |ui| {
             crate::panels::opt_label(ui, tl!("Width"));
             field(ui, &mut o.slice_width);
-            if crate::icons::button(ui, "arrow-left-right", 22.0, false, tl!("Swaps height and width")).clicked() {
+            if crate::icons::button(ui, "arrow-left-right", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Swaps height and width")).clicked() {
                 std::mem::swap(&mut o.slice_width, &mut o.slice_height);
             }
             crate::panels::opt_label(ui, tl!("Height"));
