@@ -215,3 +215,20 @@ This is an evidence log, not a completion claim. It records what the source revi
 3. Audit the phone All Tools dialog and tool options for discoverability and touch usability, rather than assuming desktop UI parity.
 4. Add regression tests for confirmed gaps before marking any additional tool source-reviewed.
 5. Do not start typography, AI or export work until the Phase 1 tool audit and fixes are complete.
+
+
+### Canvas input-dispatch review
+
+Reviewed `crates/ui-egui/src/canvas/tool_input.rs` and the related retouch/paint paths. The following interactions have explicit input routing in source (algorithmic correctness and device verification are separate gates):
+
+- Magic Wand dispatches to `select.magicWand` with tolerance, contiguous, anti-alias, sample-all-layers and selection mode.
+- Magic Eraser dispatches through its dedicated click handler.
+- Paint Bucket dispatches to `paint.bucket` with foreground/pattern content, tolerance, contiguous, anti-alias, sample scope, opacity, blend/clear mode and active paint target.
+- Red Eye dispatches to `paint.redEye` with pupil-size, darkening and active target parameters.
+- Polygonal Lasso uses a dedicated click/point workflow.
+- Pen and Curvature Pen have dedicated vector pointer handlers; Path Selection resolves vector components and starts component dragging.
+- Type, Vertical Type and both Type Mask tools route through the type tool's pointer handler before generic painting.
+- Clone Stamp and Healing Brush use Alt/Option-click to set a source point; their strokes then use the retouch command path.
+- Brush-like tools share stroke input plumbing, but their release path branches into tool-specific commands in `retouch_ui.rs`. Shared pointer plumbing is not evidence that all brush-like algorithms are equivalent.
+
+This pass did not establish complete coverage for every tool. In particular, continue tracing the marquee variants, lasso variants, crop/frame/slice family, object selection, shapes, measurement tools, navigation tools and the remaining erasers/brushes through their engine commands and Android controls.
