@@ -2099,13 +2099,32 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let mut mods = egui::Modifiers::NONE;
     let mut edit: Option<Value> = None;
     let mut do_reset = false;
+    let phone_layout = app.phone_layout && crate::mobile::fits_phone(screen.size());
+    let properties_id = egui::Id::unique("select-mask-phone-properties-open");
+    let mut show_mobile_properties = ctx.data(|d| d.get_temp::<bool>(properties_id)).unwrap_or(false);
     egui::Area::new(egui::Id::unique("select-mask-workspace")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-        let Some(w) = app.distort.select_mask.as_mut() else { return };
-        let before = (w.opts.clone(), w.sample_all);
-        w.texture_limit = ctx.input(|i| i.max_texture_side);
         let (full, _) = ui.allocate_exact_size(screen.size(), Sense::hover());
         let painter = ui.painter().clone();
         painter.rect_filled(full, 0.0, t.chrome);
+        if phone_layout {
+            show_mobile_workspace(
+                ui,
+                ctx,
+                app,
+                full,
+                title.as_deref().unwrap_or(""),
+                &t,
+                &mut show_mobile_properties,
+                &mut action,
+                &mut events,
+                &mut mods,
+                &mut edit,
+                &mut do_reset,
+            );
+        } else {
+            let Some(w) = app.distort.select_mask.as_mut() else { return };
+            let before = (w.opts.clone(), w.sample_all);
+            w.texture_limit = ctx.input(|i| i.max_texture_side);
         // The options bar across the top, as Photoshop's.
         let bar = ERect::from_min_size(full.min, vec2(full.width(), BAR_H));
         painter.rect_filled(bar, 0.0, t.dock);
@@ -2218,7 +2237,11 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         if (w.opts.clone(), w.sample_all) != before {
             w.stale();
         }
+        }
     });
+    if phone_layout {
+        ctx.data_mut(|d| d.insert_temp(properties_id, show_mobile_properties));
+    }
     for ev in events {
         pointer(app, ev, mods);
     }
