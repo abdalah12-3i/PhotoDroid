@@ -112,6 +112,13 @@ fn brush_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: Tokens,
                 if crate::brush_picker::named(airbrush, "Enable airbrush-style build-up effects").clicked() {
                     b.build_up = !b.build_up;
                 }
+                if brush && b.build_up {
+                    opt_label(ui, tl!("Rate"));
+                    tip(
+                        widgets::value_field(ui, &mut b.build_up_rate, 1.0..=200.0, "/s", 54.0),
+                        tl!("Set the airbrush paint build-up rate"),
+                    );
+                }
             });
             opt_label(ui, tl!("Smoothing"));
             if brush {
