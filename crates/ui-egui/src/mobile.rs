@@ -1666,7 +1666,7 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::ObjectSelection => &["object select", "subject select"],
         crate::state::Tool::RectMarquee | crate::state::Tool::EllipseMarquee
         | crate::state::Tool::SingleRowMarquee | crate::state::Tool::SingleColumnMarquee => {
-            &["marquee", "selection", "select"]
+            &["marquee", "selection", "select", "horizontal pixel selection", "one pixel row", "vertical pixel selection", "one pixel column"]
         }
         crate::state::Tool::Lasso | crate::state::Tool::PolygonLasso
         | crate::state::Tool::MagneticLasso => &["lasso", "freehand selection"],
@@ -1674,12 +1674,12 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::PaintBucket => &["bucket", "fill", "flood fill"],
         crate::state::Tool::Gradient => &["gradient fill"],
         crate::state::Tool::Eraser | crate::state::Tool::BackgroundEraser
-        | crate::state::Tool::MagicEraser => &["erase", "delete pixels"],
+        | crate::state::Tool::MagicEraser => &["erase", "delete pixels", "remove background color", "background removal brush", "magic delete", "contiguous color erase"],
         crate::state::Tool::Pen | crate::state::Tool::FreeformPen
         | crate::state::Tool::CurvaturePen => &["path", "bezier", "bezier curve"],
         crate::state::Tool::Type | crate::state::Tool::VerticalType
         | crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => {
-            &["text", "font", "typography", "lettering"]
+            &["text", "font", "typography", "lettering", "text selection", "type selection", "glyph selection"]
         }
         crate::state::Tool::Move => &["move layer", "pointer"],
         crate::state::Tool::Crop | crate::state::Tool::PerspectiveCrop => &["trim", "cut canvas"],
@@ -1720,10 +1720,6 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::Frame => &["image frame", "placeholder frame", "frame mask"],
         crate::state::Tool::RotateView => &["rotate canvas view", "canvas rotation"],
         crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => &["text selection", "type selection", "glyph selection"],
-        crate::state::Tool::SingleRowMarquee => &["horizontal pixel selection", "one pixel row"],
-        crate::state::Tool::SingleColumnMarquee => &["vertical pixel selection", "one pixel column"],
-        crate::state::Tool::BackgroundEraser => &["remove background color", "background removal brush"],
-        crate::state::Tool::MagicEraser => &["magic delete", "contiguous color erase"],
         _ => &[],
     };
     aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
