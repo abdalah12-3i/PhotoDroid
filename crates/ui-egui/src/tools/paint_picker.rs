@@ -34,7 +34,7 @@ const TYPE_BUTTON: f32 = 26.0;
 /// Hit size for the paint popover: retain compact desktop swatches, but let a finger
 /// select every type, recent colour and library colour comfortably.
 fn touch_hit_side(ui: &egui::Ui, desktop: f32) -> f32 {
-    if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { desktop }
+    if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { desktop }
 }
 
 /// The popover's paint types, in Photoshop's order.
