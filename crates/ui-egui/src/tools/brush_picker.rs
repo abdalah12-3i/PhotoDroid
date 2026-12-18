@@ -280,6 +280,9 @@ pub fn body(
 ) -> Vec<Pick> {
     let t = Tokens::get(ui.ctx());
     let mut picks = Vec::new();
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 40.0;
+    }
     // The picker is its dragged (or remembered) size: at least that tall even when every group
     // is closed, so reopening one has the room to show it.
     ui.set_width(size.x);
