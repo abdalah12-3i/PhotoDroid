@@ -142,7 +142,11 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
         app.ui.timeline.last_time = ctx.input(|i| i.time);
     }
     if let Some((cmd, p)) = act {
-        let _ = app.run(cmd, p);
+        if let Err(error) = app.run(cmd, p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+            app.ui.timeline.playing = false;
+        }
     }
     // Playback: auto-advance the playhead at the frame rate (loops).
     if app.ui.timeline.playing {
@@ -152,7 +156,11 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
             if now - app.ui.timeline.last_time >= period {
                 app.ui.timeline.last_time = now;
                 let next = (t.current + 1) % t.duration.max(1);
-                let _ = app.run("timeline.setFrame", json!({ "frame": next as u64 }));
+                if let Err(error) = app.run("timeline.setFrame", json!({ "frame": next as u64 })) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                    app.ui.timeline.playing = false;
+                }
             }
             ctx.request_repaint();
         } else {
