@@ -58,9 +58,15 @@ fn nonzero_bounds(m: &[f32], w: usize, h: usize, interrupt: &Interrupt) -> Resul
     let rows: Vec<Option<(usize, usize)>> = par_map(h, |y| {
         if interrupt.cancelled() { return None; }
         let row = m.get(y * w..(y + 1) * w)?;
-        let first = row.iter().position(|v| *v != 0.0)?;
-        let last = row.iter().rposition(|v| *v != 0.0)?;
-        Some((first, last + 1))
+        let (mut first, mut last) = (None, None);
+        for (x, value) in row.iter().enumerate() {
+            if x & 4095 == 0 && interrupt.cancelled() { return None; }
+            if *value != 0.0 {
+                first.get_or_insert(x);
+                last = Some(x);
+            }
+        }
+        Some((first?, last? + 1))
     });
     interrupt.check()?;
     let mut b: Option<Win> = None;
@@ -156,13 +162,21 @@ fn box_line(src: &[f32], dst: &mut [f32], r: usize, interrupt: &Interrupt) {
     let n = src.len().min(dst.len());
     let (Some(&first), Some(&last)) = (src.first(), src.get(n.wrapping_sub(1))) else { return };
     if r == 0 {
-        dst[..n].copy_from_slice(&src[..n]);
+        for (destination, source) in dst[..n].chunks_mut(4096).zip(src[..n].chunks(4096)) {
+            if interrupt.cancelled() { break; }
+            destination.copy_from_slice(source);
+        }
         return;
     }
     let at = |i: i64| -> f64 { f64::from(src.get(i.clamp(0, n as i64 - 1) as usize).copied().unwrap_or(0.0)) };
     // Window at x = 0: r copies of the first sample, then src[0..=r], then copies of the last.
     let inside = r.min(n - 1);
-    let mut acc = r as f64 * f64::from(first) + src[..=inside].iter().map(|v| f64::from(*v)).sum::<f64>() + (r - inside) as f64 * f64::from(last);
+    let mut initial = 0.0f64;
+    for (index, value) in src[..=inside].iter().enumerate() {
+        if index & 4095 == 0 && interrupt.cancelled() { return; }
+        initial += f64::from(*value);
+    }
+    let mut acc = r as f64 * f64::from(first) + initial + (r - inside) as f64 * f64::from(last);
     let norm = 1.0 / (2 * r + 1) as f64;
     let ri = r as i64;
     for (x, d) in dst[..n].iter_mut().enumerate() {
@@ -363,7 +377,10 @@ impl Kernel {
         match self {
             Kernel::Direct(taps) => {
                 let r = taps.len() / 2;
-                dst[..n].fill(0.0);
+                for chunk in dst[..n].chunks_mut(4096) {
+                    if interrupt.cancelled() { return; }
+                    chunk.fill(0.0);
+                }
                 for (i, k) in taps.iter().enumerate() {
                     if interrupt.cancelled() { break; }
                     // Output x reads src[x + i - r].
