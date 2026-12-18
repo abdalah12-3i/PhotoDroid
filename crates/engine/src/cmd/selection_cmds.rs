@@ -52,9 +52,8 @@ fn scope_color_range(mask: &mut [f32], doc: &Document, area: Rect, m: SelectionM
 }
 
 /// RGBA pixels the tools sample: the composite, or the active layer.
-fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let area = window.map_or(d.doc.bounds(), |r| r.intersect(&d.doc.bounds()));
+fn sample_pixels_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
+    let area = window.map_or(doc.bounds(), |r| r.intersect(&doc.bounds()));
     // Match the decoders' raster budget before either the layer or composite path allocates.
     let len = area.size().area();
     let max_bytes: u64 = if cfg!(target_pointer_width = "64") { 8 << 30 } else { 2 << 30 };
@@ -64,20 +63,25 @@ fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<
     if area.is_empty() {
         return Ok((area, Vec::new()));
     }
-    let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
+    let layer = active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface());
     match (all_layers, layer) {
-        (false, Some(surf)) => {
+        (false, Some(surface)) => {
             let len = usize::try_from(len).map_err(|_| EngineError::Other("the canvas is too large to sample for a selection".into()))?;
-            let mut px = crate::allocation::filled(len, [0.0f32; 4], "sampling pixels for a selection")?;
-            surf.read_rgba_into(area, &mut px);
-            Ok((area, px))
+            let mut pixels = crate::allocation::filled(len, [0.0f32; 4], "sampling pixels for a selection")?;
+            surface.read_rgba_into(area, &mut pixels);
+            Ok((area, pixels))
         }
         _ => {
             // The composite allocates inside compose; report a failure at its boundary.
             crate::allocation::checkpoint("sampling pixels for a selection")?;
-            Ok((area, photocraft_compose::render(&d.doc, area).into_px()))
+            Ok((area, photocraft_compose::render(doc, area).into_px()))
         }
     }
+}
+
+fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
+    let state = s.active().ok_or(EngineError::NoDocument)?;
+    sample_pixels_doc(&state.doc, state.active_layer, all_layers, window)
 }
 
 fn set_selection(s: &mut Session, label: &str, area: Rect, mask: Vec<f32>, m: SelectionMode) -> Result<Value> {
@@ -603,64 +607,101 @@ fn try_push(stack: &mut Vec<usize>, i: usize) -> Result<()> {
 /// Grow (contiguous) / Similar (anywhere): pixels whose colour lies within
 /// tolerance of any selected pixel (indexed via ColorMatcher BVH).
 fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
-    let tol = f(p, "tolerance", 32.0) / 255.0;
-    let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", false), None)?;
-    let (_, m) = current_mask(&s.active().ok_or(EngineError::NoDocument)?.doc);
-    let matcher =
-        sel::ColorMatcher::new(px.iter().zip(&m).filter_map(|(q, v)| (*v >= 0.5).then_some(*q)), tol).map_err(|message| EngineError::Other(message.into()))?;
-    if matcher.is_empty() {
-        return Err(EngineError::Other("selection is empty".into()));
-    }
-    let (w, h) = (area.width() as usize, area.height() as usize);
-    let mut out = crate::allocation::filled(m.len(), 0.0f32, "growing a selection")?;
-    for (o, v) in out.iter_mut().zip(&m) {
-        *o = if *v >= 0.5 { 1.0 } else { 0.0 };
-    }
-    if contiguous {
-        // Frontier stack: only push selected pixels adjacent to at least one unselected pixel.
-        // Every push goes through `try_push` so a canvas-sized stack fails instead of aborting.
-        let mut stack: Vec<usize> = Vec::new();
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
-                if out[i] == 0.0 {
-                    continue;
+    let tolerance = f(p, "tolerance", 32.0) / 255.0;
+    let all_layers = b(p, "sampleAllLayers", false);
+    let state = s.active().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    let layer = state.active_layer;
+    let selection = state.doc.selection.clone();
+    let label = if contiguous { "Grow" } else { "Similar" };
+    crate::jobs::run(
+        s,
+        label,
+        true,
+        move |ctx| {
+            ctx.stage(0.0, 1.0, label, |interrupt| {
+                let (area, pixels) = sample_pixels_doc(&doc, layer, all_layers, None)?;
+                let (_, selected_mask) = current_mask(&doc);
+                let matcher = sel::ColorMatcher::new(
+                    pixels.iter().zip(&selected_mask).filter_map(|(pixel, coverage)| (*coverage >= 0.5).then_some(*pixel)),
+                    tolerance,
+                )
+                .map_err(|message| EngineError::Other(message.into()))?;
+                if matcher.is_empty() {
+                    return Err(EngineError::Other("selection is empty".into()));
                 }
-                let has_unselected_neighbor =
-                    (x > 0 && out[i - 1] == 0.0) || (x + 1 < w && out[i + 1] == 0.0) || (y > 0 && out[i - w] == 0.0) || (y + 1 < h && out[i + w] == 0.0);
-                if has_unselected_neighbor {
-                    try_push(&mut stack, i)?;
+                let (width, height) = (area.width() as usize, area.height() as usize);
+                let mut out = crate::allocation::filled(selected_mask.len(), 0.0f32, "growing a selection")?;
+                for (value, selected) in out.iter_mut().zip(&selected_mask) {
+                    *value = if *selected >= 0.5 { 1.0 } else { 0.0 };
                 }
-            }
-        }
-        while let Some(i) = stack.pop() {
-            let (x, y) = (i % w, i / w);
-            let n = [(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)];
-            for j in n.into_iter().flatten() {
-                if out[j] == 0.0 && matcher.matches(px[j]) {
-                    out[j] = 1.0;
-                    try_push(&mut stack, j)?;
+                if contiguous {
+                    // Frontier stack: only push selected pixels adjacent to at least one unselected pixel.
+                    let mut stack: Vec<usize> = Vec::new();
+                    let mut visited = 0usize;
+                    for y in 0..height {
+                        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                        for x in 0..width {
+                            let i = y * width + x;
+                            if out[i] == 0.0 {
+                                continue;
+                            }
+                            let has_unselected_neighbor =
+                                (x > 0 && out[i - 1] == 0.0) || (x + 1 < width && out[i + 1] == 0.0) || (y > 0 && out[i - width] == 0.0) || (y + 1 < height && out[i + width] == 0.0);
+                            if has_unselected_neighbor {
+                                try_push(&mut stack, i)?;
+                            }
+                            visited += 1;
+                            if visited & 8191 == 0 {
+                                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                                interrupt.progress(0.15 * visited as f32 / (width.saturating_mul(height).max(1) as f32));
+                            }
+                        }
+                    }
+                    let mut expanded = 0usize;
+                    while let Some(i) = stack.pop() {
+                        if expanded & 1023 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(0.15 + 0.8 * expanded as f32 / (width.saturating_mul(height).max(1) as f32));
+                        }
+                        expanded += 1;
+                        let (x, y) = (i % width, i / width);
+                        let neighbors = [(x > 0).then(|| i - 1), (x + 1 < width).then(|| i + 1), (y > 0).then(|| i - width), (y + 1 < height).then(|| i + width)];
+                        for j in neighbors.into_iter().flatten() {
+                            if out[j] == 0.0 && matcher.matches(pixels[j]) {
+                                out[j] = 1.0;
+                                try_push(&mut stack, j)?;
+                            }
+                        }
+                    }
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        use rayon::prelude::*;
+                        out.par_iter_mut().zip(pixels.par_iter()).for_each(|(value, pixel)| {
+                            if !interrupt.cancelled() && *value == 0.0 && matcher.matches(*pixel) {
+                                *value = 1.0;
+                            }
+                        });
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    for (index, (value, pixel)) in out.iter_mut().zip(&pixels).enumerate() {
+                        if index & 8191 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(index as f32 / (out.len().max(1) as f32));
+                        }
+                        if *value == 0.0 && matcher.matches(*pixel) {
+                            *value = 1.0;
+                        }
+                    }
                 }
-            }
-        }
-    } else {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            use rayon::prelude::*;
-            out.par_iter_mut().zip(px.par_iter()).for_each(|(o, q)| {
-                if *o == 0.0 && matcher.matches(*q) {
-                    *o = 1.0;
-                }
-            });
-        }
-        #[cfg(target_arch = "wasm32")]
-        for (o, q) in out.iter_mut().zip(&px) {
-            if *o == 0.0 && matcher.matches(*q) {
-                *o = 1.0;
-            }
-        }
-    }
-    set_selection(s, if contiguous { "Grow" } else { "Similar" }, area, out, SelectionMode::Replace)
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(1.0);
+                Ok((area, out))
+            })
+        },
+        move |s, (area, mask)| set_selection(s, label, area, mask, SelectionMode::Replace),
+    )
 }
 
 fn lasso(s: &mut Session, p: &Value) -> Result<Value> {
