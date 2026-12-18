@@ -546,7 +546,10 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             crate::channel_options_ui::open(app, &p);
             continue;
         }
-        let _ = app.run(&id, p);
+        if let Err(error) = app.run(&id, p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     if let Some(on) = mask_click {
         app.ui.mask_target = on;
