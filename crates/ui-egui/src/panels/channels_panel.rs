@@ -303,6 +303,9 @@ fn row_presentation(row: Row, context: &RowPresentationContext<'_>, mask_visible
 }
 
 pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 40.0;
+    }
     // Greyed in the rows' menu as in the panel menu and the command palette.
     let merge_enabled = crate::menus::is_enabled(app, "channel.merge");
     let t = Tokens::get(ui.ctx());
