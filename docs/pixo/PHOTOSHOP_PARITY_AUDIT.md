@@ -386,3 +386,16 @@ A touch-navigation gap was found in the phone's panel sheet: it selected the gro
 - Alias matching now requires at least two query characters, preventing a one-character fragment inside a long alias from surfacing unrelated tools. Canonical visible tool names retain their normal substring matching.
 - Added a regression assertion for a one-character alias false positive. Test not run.
 - No build, test, APK or GitHub Actions workflow was run.
+
+### Eraser, retouch and layer-mask command-path review — 2026-12-18
+
+Source review of `tools/eraser_ui.rs`, `engine/cmd/eraser_cmds.rs`, `tools/retouch_ui.rs`, `panels/layers.rs` and `panels/mask_props_ui.rs`:
+
+- Magic Eraser UI forwards click coordinates, tolerance, anti-alias, contiguous mode, Sample All Layers and opacity to `paint.magicEraser`. The engine validates finite coordinates, requires an active raster layer, respects the current selection and pixel locks, samples either the active layer or the composite, and records one edit. Clicking outside document bounds is a no-op.
+- Background Eraser UI forwards sampling (Continuous / Once / Background Swatch), limits (Discontiguous / Contiguous / Find Edges), tolerance and Protect Foreground Color. The engine resolves the brush, validates stroke coordinates, checks pixel locks, respects selection, converts Background to a normal layer when transparency is required, and has a separate live-preview path using the same settings.
+- When a color-channel target is active, Background Eraser uses a channel-aware effect that preserves unselected channels and alpha. For an opaque source it calculates temporary erase coverage without changing the real layer format. These are source-level observations; image-difference, undo and color-depth tests remain necessary.
+- The retouch UI has shared parameter builders for Clone Stamp / Healing Brush, History Brush, Blur / Sharpen / Smudge / Dodge / Burn / Sponge, Color Replacement and Pattern Stamp. Live preview and commit intentionally share parameter construction for several stroke families. This does not prove every engine algorithm or panel workflow is complete.
+- Layers source includes blend mode, opacity, locks, fill, row selection/reordering and lock behavior for Background layers. Mask Properties exposes non-destructive pixel-mask and vector-mask Density / Feather; pixel masks also expose Select and Mask, Color Range and Invert actions.
+- Remaining verification gaps: per-tool engine registration and target routing; undo/redo and live-preview parity; selection and channel interactions; 8/16/32-bit and color-mode behavior; large-canvas performance; touch/stylus ergonomics; and tests on both target Android profiles. No tool in this batch is marked device-verified or fully complete.
+
+No code behavior was changed in this source-review batch. No build, test, APK or GitHub Actions workflow was run.
