@@ -398,12 +398,23 @@ pub fn pen_end(app: &mut PhotocraftApp) {
         curvature_refresh(&mut pen, false);
     }
     let refused = std::mem::take(&mut app.ui.status);
-    let kept = app.run("path.set", json!({"name": "work", "op": "combine", "path": pen_to_json(&pen, false)})).is_ok();
+    let (kept, fallback_error) = match app.run("path.set", json!({"name": "work", "op": "combine", "path": pen_to_json(&pen, false)})) {
+        Ok(_) => (true, None),
+        Err(error) => (false, Some(error)),
+    };
     if kept {
         app.ui.selected_path = Some("work".into());
     }
     let outcome = if kept { tl!("The path was kept as the Work Path") } else { tl!("The path was discarded") };
-    app.ui.status = format!("{refused} ({outcome})");
+    let mut messages = Vec::new();
+    if !refused.trim().is_empty() {
+        messages.push(refused);
+    }
+    if let Some(error) = fallback_error {
+        messages.push(format!("Work Path fallback failed: {error}"));
+    }
+    messages.push(outcome.to_owned());
+    app.ui.status = messages.join(" — ");
     app.ui.status_error = true;
 }
 
