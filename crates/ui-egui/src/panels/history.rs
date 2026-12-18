@@ -49,7 +49,8 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // Past states can be dragged onto the trash; the oldest one can't be deleted. With
             // Allow Non-Linear History a later (dimmed) state can be deleted too.
             let sense = if (is_redo && !non_linear) || i == 0 { Sense::click() } else { Sense::click_and_drag() };
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense);
+            let row_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), sense);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &e));
             if resp.drag_started() {
                 ui.ctx().data_mut(|d| d.insert_temp(history_drag_key(), HistoryDrag::State(i)));
@@ -282,7 +283,8 @@ fn snapshot_rows(app: &mut PhotocraftApp, ui: &mut egui::Ui, selected: Option<u6
     let mut cmd = None;
     let ctx = ui.ctx().clone();
     for snap in &snaps {
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click_and_drag());
+        let row_height = crate::mobile::touch_control_size(ui.ctx(), 38.0);
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click_and_drag());
         let is_selected = selected == Some(snap.id);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &snap.name));
         if resp.drag_started() {
