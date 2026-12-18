@@ -96,7 +96,7 @@ pub(super) fn modify_with_interrupt(
         if uniform { return Ok(out); }
     }
     let passes = if matches!(kind, Kind::Border) { 2 } else { 1 };
-    interrupt.progress(0.10);
+    interrupt.progress(0.15);
     for pass in 0..passes {
         interrupt.check()?;
         let pass_start = 0.15 + 0.80 * pass as f32 / passes as f32;
