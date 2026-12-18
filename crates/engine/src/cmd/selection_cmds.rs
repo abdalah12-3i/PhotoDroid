@@ -639,7 +639,15 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
                         }).map_err(|_| EngineError::Cancelled)?
                     }
                     "outOfGamut" => {
-                        let (mask, _) = crate::color_cmds::gamut_mask(&doc, &proof.setup, proof.gamut_threshold)?;
+                        let cancelled = || interrupt.cancelled();
+                        let progress = |fraction: f32| interrupt.progress(fraction * 0.9);
+                        let gamut_interrupt = Interrupt::new(&cancelled, &progress);
+                        let (mask, _) = crate::color_cmds::gamut_mask_with_interrupt(
+                            &doc,
+                            &proof.setup,
+                            proof.gamut_threshold,
+                            &gamut_interrupt,
+                        )?;
                         interrupt.check().map_err(|_| EngineError::Cancelled)?;
                         interrupt.progress(0.9);
                         mask.into_iter().map(|value| f32::from(value) / 255.0).collect()
