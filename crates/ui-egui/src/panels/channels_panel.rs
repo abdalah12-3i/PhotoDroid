@@ -304,7 +304,7 @@ fn row_presentation(row: Row, context: &RowPresentationContext<'_>, mask_visible
 
 pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if crate::mobile::gestures_on(ui.ctx()) {
-        ui.spacing_mut().interact_size.y = 40.0;
+        ui.spacing_mut().interact_size.y = 44.0;
     }
     // Greyed in the rows' menu as in the panel menu and the command palette.
     let merge_enabled = crate::menus::is_enabled(app, "channel.merge");
@@ -387,7 +387,7 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // Keep the eye artwork compact, but give it a full finger-sized hit region on phones.
             let eye = Rect::from_min_size(pos2(rect.left() + 6.0, rect.center().y - 11.0), vec2(22.0, 22.0));
             let eye_hit = if phone {
-                Rect::from_center_size(eye.center(), vec2(40.0, 40.0)).intersect(rect)
+                Rect::from_center_size(eye.center(), vec2(44.0, 44.0)).intersect(rect)
             } else {
                 eye
             };
@@ -487,7 +487,7 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // Photoshop's order from the left: Load as selection, Save selection, New, Delete.
     widgets::panel_footer(ui, |ui| {
         let target_ref = target_reference(view.target);
-        let footer_icon_size = if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { 26.0 };
+        let footer_icon_size = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 26.0 };
         let trash = icons::button(ui, "trash", footer_icon_size, false, tl!("Delete current channel"));
         if trash.clicked() {
             actions.push(("channel.delete".into(), json!({})));
