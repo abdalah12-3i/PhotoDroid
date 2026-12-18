@@ -175,3 +175,43 @@ For every item above, record:
 Use these states: **Existing—unverified**, **Needs Android adaptation**, **Missing**, **Implemented—source reviewed**, **Device verified**, **Unsupported with reason**.
 
 Do not claim “all Photoshop tools” are complete until the audit is closed. Some Adobe cloud, subscription, proprietary-format and generative features may not be reproducible exactly; implement local, open, functionally equivalent workflows where feasible and document genuine limitations rather than faking parity.
+
+
+## 8. First source-review pass — 2026-12-18
+
+This is an evidence log, not a completion claim. It records what the source review has confirmed so far and what still needs inspection.
+
+### Confirmed source facts
+
+- `Tool::ALL` declares 69 entries in `crates/ui-egui/src/state/tool.rs`.
+- `TOOL_SECTIONS` in `crates/ui-egui/src/panels/toolbar.rs` contains the same 69 entries; the source comparison found no missing or unexpected toolbar entries.
+- The phone layout has a dedicated All Tools browser in `crates/ui-egui/src/mobile.rs`; it is separate from the compact tool strip. Its search, touch access, and actual selection behavior still need individual review.
+- Clone Stamp and Healing Brush share clone-source parameters in `crates/ui-egui/src/tools/retouch_ui.rs`; the source handles aligned sampling, sample-layer scope, clone-source slots and offsets. `finish_stroke` dispatches to distinct engine commands.
+- Pattern Stamp has its own pattern, scale, angle, alignment, impressionist and deterministic stroke-seed parameters in `retouch_ui.rs`.
+- History Brush and Art History Brush have separate command paths and options.
+- Blur, Sharpen, Smudge, Dodge, Burn and Sponge have separate engine command mappings and tool-specific options.
+- The Gradient tool has a live Gradient Fill layer workflow in `crates/ui-egui/src/tools/gradient_ui.rs`, including on-canvas handles/stops and a commit-on-release design.
+- Eyedropper options and sampling behavior are implemented in `crates/ui-egui/src/tools/eyedropper_ui.rs`; source tests cover sample sizes, layer scopes, foreground/background sampling and mask sampling.
+- Stamp Visible and Stamp Down have dedicated shortcut/command regression tests in `crates/ui-egui/src/stamp_tests.rs`.
+
+### Initial audit states
+
+| Area | Current audit state | Evidence / remaining work |
+|---|---|---|
+| Tool registry and desktop flyout membership | Implemented — source reviewed | 69 declared tools match the toolbar groups; this does not prove each tool's behavior. |
+| Phone All Tools discovery | Existing — unverified | Dedicated browser exists; verify search aliases, touch targets, tool selection and small-screen reachability. |
+| Clone Stamp / Healing Brush | Existing — unverified | Source parameters and command dispatch found; inspect engine algorithms, source panel UX, masks, undo and mobile options. |
+| Pattern Stamp | Existing — unverified | Dedicated pattern parameters found; inspect pattern library, rendering and mobile controls. |
+| History / Art History Brush | Existing — unverified | Separate command paths found; inspect history-source semantics and brush behavior. |
+| Blur / Sharpen / Smudge / Dodge / Burn / Sponge | Existing — unverified | Dedicated command mappings found; inspect pixel algorithms, edge handling and preview/commit parity. |
+| Gradient | Existing — unverified | Live fill-layer editor found; inspect classic mode, masks/channels, presets and touch interaction. |
+| Eyedropper | Implemented — source reviewed | Options and tests cover sampling size/scope and mask behavior; device verification remains. |
+| Stamp Visible / Stamp Down | Implemented — source reviewed | Dedicated command/shortcut tests exist; device verification remains. |
+
+### Next source-review targets
+
+1. Trace every `Tool` through canvas input dispatch to its real engine operation; identify tools that currently fall through, share a placeholder handler, or only expose a toolbar label.
+2. Inspect the engine implementations behind selection, retouching, paint, crop, path and transform commands; record unsupported modes explicitly.
+3. Audit the phone All Tools dialog and tool options for discoverability and touch usability, rather than assuming desktop UI parity.
+4. Add regression tests for confirmed gaps before marking any additional tool source-reviewed.
+5. Do not start typography, AI or export work until the Phase 1 tool audit and fixes are complete.
