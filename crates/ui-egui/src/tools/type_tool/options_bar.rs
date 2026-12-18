@@ -14,7 +14,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         Some((f, s, z, _)) => (f.clone(), if s.is_empty() { "Regular".into() } else { s.clone() }, *z),
         None => (o.type_font.clone(), o.type_style.clone(), o.type_size),
     };
-    if crate::icons::button(ui, "text-cursor", 24.0, false, tl!("Toggle text orientation")).clicked()
+    if crate::icons::button(ui, "text-cursor", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Toggle text orientation")).clicked()
         && let Some((layer, _)) = target(app)
         && let Some(params) = formatting_params(app)
     {
@@ -118,7 +118,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         [("left", "align-left", tl!("Left align text")), ("center", "align-center", tl!("Center text")), ("right", "align-right", tl!("Right align text"))]
     };
     for (align, icon, tip) in buttons {
-        if crate::icons::button(ui, icon, 24.0, shown_align == align, tip).clicked() {
+        if crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), shown_align == align, tip).clicked() {
             app.ui.tool_options.type_align = align.into();
             apply(app, ui.ctx(), json!({"align": align}));
         }
@@ -155,7 +155,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     // Create warped text, after the swatch as in Photoshop (#5911): the Type › Warp Text… dialog.
     let can_warp = crate::menus::is_enabled(app, "type.warpText");
-    if ui.add_enabled_ui(can_warp, |ui| crate::icons::button(ui, "text-warp", 24.0, false, tl!("Create warped text"))).inner.clicked()
+    if ui.add_enabled_ui(can_warp, |ui| crate::icons::button(ui, "text-warp", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Create warped text"))).inner.clicked()
         && let Err(e) = crate::menus::invoke(app, &ui.ctx().clone(), "type.warpText", json!({}))
     {
         app.ui.status = e;
@@ -175,7 +175,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             {
                 commit_with(app, ui.input(|i| i.modifiers));
             }
-            if crate::icons::button(ui, "ban", 24.0, false, tl!("Cancel any current edits (Esc)")).clicked() {
+            if crate::icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Cancel any current edits (Esc)")).clicked() {
                 cancel(app);
             }
         });
