@@ -1,4 +1,5 @@
 use super::*;
+use super::super::distance::{edt, edt_bounded};
 use crate::selection::{border, contract, expand};
 
 fn oracle(m: &[f32], w: usize, h: usize, r: f32, kind: Kind) -> Vec<f32> {
