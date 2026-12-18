@@ -88,14 +88,27 @@ pub fn grabcut_with(img: &RgbImage, trimap: &mut [u8], iters: usize, ctl: &Inter
 /// inside = probable foreground). Runs on a working copy of about `work_px` pixels, then re-cuts
 /// the boundary at full resolution. `canvas` bounds the analysis.
 pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: usize) -> Option<Region> {
+    object_select_with(sampler, canvas, rect, work_px, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Interruptible Object Selection for native background jobs.
+pub fn object_select_with(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    rect: Rect,
+    work_px: usize,
+    ctl: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    ctl.check()?;
     let rect = rect.intersect(&canvas);
     if rect.width() < 2 || rect.height() < 2 {
-        return None;
+        return Ok(None);
     }
     let margin = ((rect.width().max(rect.height()) as f32 * 0.15).ceil() as i32).max(8);
     let window = rect.inflate(margin).intersect(&canvas);
     let step = super::scale_for(window, work_px);
     let img = sampler.rgb_scaled(window, step);
+    ctl.check()?;
     let (lw, lh) = (img.w, img.h);
     let mut trimap = vec![BG; lw * lh];
     // Working pixel (x, y) covers doc pixels [x0 + x·step, …); its centre decides inside/outside.
@@ -105,6 +118,7 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
     };
     let mut any_bg = false;
     for y in 0..lh {
+        ctl.check()?;
         for x in 0..lw {
             if inside(x, y) {
                 trimap[y * lw + x] = PR_FG;
@@ -117,6 +131,7 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
         // The rectangle covers the whole canvas: use a thin outer ring as background.
         let ring = (lw.min(lh) / 50).max(1);
         for y in 0..lh {
+            ctl.check()?;
             for x in 0..lw {
                 if x < ring || y < ring || x + ring >= lw || y + ring >= lh {
                     trimap[y * lw + x] = BG;
@@ -124,12 +139,20 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
             }
         }
     }
-    let (fg, bg) = grabcut(&img, &mut trimap, 8)?;
+    ctl.progress(0.15);
+    let Some((fg, bg)) = grabcut_with(&img, &mut trimap, 8, ctl)? else { return Ok(None) };
+    ctl.progress(0.78);
+    ctl.check()?;
     let low: Vec<bool> = trimap.iter().map(|t| is_fg(*t)).collect();
     let low = super::clean_mask(&low, lw, lh, 0.1, 0.0);
+    ctl.check()?;
     // Every enclosed hole, however small, fills only when it looks like the object, so background seen through it stays open.
     let low = super::fill_holes_by_model(&low, &img, &fg, &bg, 0.0, 0.05);
-    super::finish_region(sampler, window, step, &low, lw, lh, Some((&fg, &bg)))
+    ctl.check()?;
+    ctl.progress(0.90);
+    let result = super::finish_region_with(sampler, window, step, &low, lw, lh, Some((&fg, &bg)), ctl)?;
+    ctl.progress(1.0);
+    Ok(result)
 }
 
 /// Working-resolution budget (pixels) for [`object_at`]: small enough to run while the pointer
