@@ -378,8 +378,28 @@ fn select_subject(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn focus_area(s: &mut Session, p: &Value) -> Result<Value> {
     let (range, noise) = (f(p, "range", 0.5).clamp(0.0, 1.0), f(p, "noise", 0.0).clamp(0.0, 1.0));
-    let region = with_sampler(s, b(p, "sampleAllLayers", true), |smp, doc| focus::focus_area(smp, doc.bounds(), range, noise))?;
-    apply(s, "Focus Area", region.as_ref(), mode(p, "replace"))
+    let all_layers = b(p, "sampleAllLayers", true);
+    let selection_mode = mode(p, "replace");
+    let d = s.active().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&d.doc);
+    let layer = d.active_layer;
+    // 32-bit builds need a smaller analysis copy to keep the temporary sharpness and guided-filter
+    // buffers within a practical memory budget on older mobile hardware.
+    let work_px = if cfg!(target_pointer_width = "32") { 262_144 } else { focus::WORK_PX };
+    crate::jobs::run(
+        s,
+        "Focus Area",
+        true,
+        move |ctx| {
+            ctx.check()?;
+            let region = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
+                focus::focus_area_with_budget(sampler, source.bounds(), range, noise, work_px)
+            });
+            ctx.check()?;
+            Ok(region)
+        },
+        move |s, region| apply(s, "Focus Area", region.as_ref(), selection_mode),
+    )
 }
 
 fn refine_params(p: &Value) -> RefineParams {
