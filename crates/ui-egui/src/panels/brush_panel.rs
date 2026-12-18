@@ -238,6 +238,7 @@ pub(crate) fn new_preset_name(presets: &[paint::BrushPreset]) -> String {
 pub(crate) fn run_or_status(app: &mut PhotocraftApp, id: &str, p: Value) {
     if let Err(e) = app.run(id, p) {
         app.ui.status = e;
+        app.ui.status_error = true;
     }
 }
 
