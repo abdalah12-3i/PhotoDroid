@@ -583,10 +583,11 @@ This follow-up moves several high-cost selection operations away from the immedi
 
 #### Remaining non-parity and performance blockers
 
-- Color Range remains a synchronous full-resolution path. Its Lab conversion and working masks can hold several full-size buffers, so it still needs a carefully bounded / tiled worker design before claiming suitability for large photos on low-memory ARM32.
+- Color Range's final selection command now runs as a cancellable background job. Sampled-colour Lab conversion is chunked, coverage scans are interruptible, and non-sampled presets are chunk-processed. The working area is capped at 1 million pixels on ARM32 and 8 million on 64-bit builds; larger areas are refused with a clear message rather than risking an out-of-memory crash. The dialog's reduced preview remains separate from this final-resolution job. The Out of Gamut preset still calls its existing full-image gamut renderer as one worker stage; it is off the UI thread but not internally interruptible.
 - Expand / Contract / Border / Smooth / Feather are still synchronous CPU filters; their work window is now bounded, but cancellation and progress within the morphology / blur algorithms remain unimplemented.
 - Select and Mask's edge-refinement computation is asynchronous, but the final output stage (decontamination, masked-pixel copy, layer/document construction) still performs substantial work after refinement and needs a separate memory / latency review.
 - The new Magic Wand and Grow / Similar worker paths still allocate full-resolution sampling and mask buffers. Allocation guards exist at sampling boundaries, but peak concurrent memory has not been measured on a 32-bit handset.
+- Color Range's hard work-area ceiling is a safety bound, not a proof of a stable peak-memory footprint. Its composite rendering, selected-area mask conversion, and output surface still need memory profiling on a 32-bit handset.
 - Tool options, menu-command coverage, live keyboard parity, selection/channel/mask interactions, undo/redo, export and recovery workflows still need a systematic source audit. A tool being registered, listed or routed to a handler does not establish that its full Photoshop-equivalent behavior is complete.
 
 #### Verification boundary
