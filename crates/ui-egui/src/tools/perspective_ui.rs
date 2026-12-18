@@ -318,6 +318,10 @@ pub fn draw(s: &PerspSession, painter: &egui::Painter, xf: &ViewXform) {
 }
 
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 40.0;
+    }
     let Some(s) = app.distort.perspective.as_mut() else { return };
     if crate::widgets::pill_tab(ui, "Layout", s.mode == PerspMode::Layout).clicked() {
         set_mode(s, PerspMode::Layout);
@@ -345,12 +349,12 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         }
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if crate::widgets::primary_button(ui, "✓", 32.0)
+        if crate::widgets::primary_button(ui, "✓", if phone { 40.0 } else { 32.0 })
             .on_hover_text(crate::i18n::fmt(tl!("Commit Perspective Warp ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
             .clicked()
         {
             let _ = commit(app);
-        } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
+        } else if crate::widgets::secondary_button(ui, "⊘", if phone { 40.0 } else { 32.0 }).on_hover_text(tl!("Cancel (Esc)")).clicked() {
             app.distort.perspective = None;
         }
     });
