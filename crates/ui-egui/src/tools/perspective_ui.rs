@@ -157,12 +157,19 @@ pub fn begin(app: &mut PhotocraftApp, ctx: &egui::Context, command: &str) -> Res
     Ok(())
 }
 
-pub fn commit(app: &mut PhotocraftApp) {
-    let Some(s) = app.distort.perspective.take() else { return };
+pub fn commit(app: &mut PhotocraftApp) -> Result<(), String> {
+    let Some(s) = app.distort.perspective.take() else { return Ok(()) };
     if s.planes.is_empty() || PerspectiveMap::is_identity(&s.planes) {
-        return;
+        return Ok(());
     }
-    let _ = app.run(&s.command, json!({"planes": s.planes, "layer": s.layer.0}));
+    match app.run(&s.command, json!({"planes": s.planes.clone(), "layer": s.layer.0})) {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            // A rejected commit must not throw away the editable planes and preview session.
+            app.distort.perspective = Some(s);
+            Err(error)
+        }
+    }
 }
 
 fn set_mode(s: &mut PerspSession, m: PerspMode) {
@@ -177,7 +184,7 @@ fn set_mode(s: &mut PerspSession, m: PerspMode) {
 /// Control channel: `edit.perspectiveWarp {"ui": {...}}` while the mode is active.
 pub fn control(app: &mut PhotocraftApp, ui: &Value) -> Result<Value, String> {
     if ui.get("commit").and_then(Value::as_bool) == Some(true) {
-        commit(app);
+        commit(app)?;
         return Ok(json!({"committed": true}));
     }
     if ui.get("cancel").and_then(Value::as_bool) == Some(true) {
@@ -342,7 +349,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             .on_hover_text(crate::i18n::fmt(tl!("Commit Perspective Warp ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
             .clicked()
         {
-            commit(app);
+            let _ = commit(app);
         } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
             app.distort.perspective = None;
         }
