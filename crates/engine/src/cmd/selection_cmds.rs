@@ -51,6 +51,50 @@ fn scope_color_range(mask: &mut [f32], doc: &Document, area: Rect, m: SelectionM
     }
 }
 
+fn scope_color_range_with_interrupt(
+    mask: &mut [f32],
+    doc: &Document,
+    area: Rect,
+    m: SelectionMode,
+    interrupt: &Interrupt,
+) -> std::result::Result<(), photocraft_raster::Cancelled> {
+    if m != SelectionMode::Replace {
+        return Ok(());
+    }
+    if let Some(selection) = doc.selection.as_ref() {
+        let previous = sel::mask_from_surface(Some(selection), area);
+        for (index, (value, bound)) in mask.iter_mut().zip(previous).enumerate() {
+            if index & 16_383 == 0 {
+                interrupt.check()?;
+                interrupt.progress(index as f32 / mask.len().max(1) as f32 * 0.15);
+            }
+            *value = value.min(bound);
+        }
+    }
+    interrupt.check()?;
+    Ok(())
+}
+
+fn color_range_map_chunks(
+    px: &[[f32; 4]],
+    interrupt: &Interrupt,
+    mut map: impl FnMut(&[[f32; 4]]) -> Vec<f32>,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+    const CHUNK: usize = 32_768;
+    let mut out = Vec::with_capacity(px.len());
+    for (index, chunk) in px.chunks(CHUNK).enumerate() {
+        interrupt.check()?;
+        let values = map(chunk);
+        if values.len() != chunk.len() {
+            return Err(photocraft_raster::Cancelled);
+        }
+        out.extend(values);
+        interrupt.progress((index + 1) as f32 / px.len().div_ceil(CHUNK).max(1) as f32 * 0.75);
+    }
+    interrupt.check()?;
+    Ok(out)
+}
+
 /// RGBA pixels the tools sample: the composite, or the active layer.
 fn sample_pixels_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
     let area = window.map_or(doc.bounds(), |r| r.intersect(&doc.bounds()));
@@ -485,91 +529,148 @@ fn color_range_area(doc: &Document, m: SelectionMode) -> Rect {
 
 fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "select.colorRange";
+    const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
     let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
-    let preset = p.get("select").map_or(Some("sampledColors"), Value::as_str).ok_or_else(|| bad("`select` must be a string".into()))?;
+    let preset = p.get("select").map_or(Some("sampledColors"), Value::as_str).ok_or_else(|| bad("`select` must be a string".into()))?.to_owned();
     let invert = b(p, "invert", false);
     let selection_mode = mode(p);
-    let fuzz = |d: f32| f(p, "fuzziness", d).max(0.0);
+    let fuzziness = f(p, "fuzziness", 40.0).max(0.0);
     // Photoshop's Detect Faces needs a face detector, which there is none of yet (#4455).
     if b(p, "detectFaces", false) {
         return Err(bad("detectFaces: face detection isn't available yet; select without it".into()));
     }
-    let area = color_range_area(&s.active().ok_or(EngineError::NoDocument)?.doc, selection_mode);
-    let (area, mut mask) = match preset {
-        "sampledColors" => {
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            let w = area.width() as usize;
-            // The dialog's eyedroppers: colours picked on the image, at their positions.
-            // Like Photoshop's, they may sample anywhere on the canvas: an active selection only
-            // limits the result (scope_color_range), not where colours are picked (#5244).
-            let query = ColorRangeSamples::new(s, p)?;
-            let mask = query.coverage(&px, w, 1.0, [area.x0 as f32, area.y0 as f32]);
-            (area, mask)
-        }
-        "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" => {
-            let center = match preset {
-                "reds" => 0.0,
-                "yellows" => 60.0,
-                "greens" => 120.0,
-                "cyans" => 180.0,
-                "blues" => 240.0,
-                _ => 300.0,
-            };
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::hue_range(&px, center))
-        }
-        "skinTones" => {
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::skin_tones(&px, fuzz(40.0).min(200.0)))
-        }
-        "highlights" | "midtones" | "shadows" => {
-            // Range in levels (Highlights / Shadows: one value, Midtones: [low, high]); Fuzziness
-            // is a percentage of the tonal scale.
-            let level = |v: &Value| v.as_f64().filter(|x| (0.0..=255.0).contains(x)).map(|x| x as f32);
-            let r = p.get("tonalRange");
-            let (lo, hi) = match (preset, r) {
-                ("shadows", None) => (0.0, 65.0),
-                ("highlights", None) => (190.0, 255.0),
-                (_, None) => (105.0, 150.0),
-                ("shadows", Some(v)) => (0.0, level(v).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {v})")))?),
-                ("highlights", Some(v)) => (level(v).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {v})")))?, 255.0),
-                (_, Some(v)) => v
-                    .as_array()
-                    .and_then(|a| match a.as_slice() {
-                        [l, h] => Some((level(l)?, level(h)?)),
-                        _ => None,
-                    })
-                    .filter(|(l, h)| l <= h)
-                    .ok_or_else(|| bad(format!("tonalRange: want [low, high] levels 0..255 (got {v})")))?,
-            };
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::tone_range(&px, lo, hi, fuzz(20.0).min(100.0) / 100.0 * 255.0))
-        }
-        "outOfGamut" => {
-            // Pixels the current proof setup (View › Proof Setup) can't reproduce, as the gamut
-            // warning shows them: judged on the composite.
-            let d = s.active().ok_or(EngineError::NoDocument)?;
-            let pv = s.color.proof(d.doc.id);
-            let (m, _) = crate::color_cmds::gamut_mask(&d.doc, &pv.setup, pv.gamut_threshold)?;
-            (d.doc.bounds(), m.iter().map(|v| f32::from(*v) / 255.0).collect())
-        }
-        other => {
-            return Err(bad(format!(
-                "unknown select `{other}` (sampledColors, reds, yellows, greens, cyans, blues, magentas, highlights, midtones, shadows, skinTones, outOfGamut)"
-            )));
-        }
+    let state = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    let layer = state.active_layer;
+    let foreground = [s.tools.foreground[0], s.tools.foreground[1], s.tools.foreground[2]];
+    let proof = s.color.proof(state.doc.id);
+    let params = p.clone();
+    // Parse the selected tonal preset before dispatch so invalid values fail at the command boundary.
+    let tonal = if matches!(preset.as_str(), "highlights" | "midtones" | "shadows") {
+        let level = |value: &Value| value.as_f64().filter(|value| (0.0..=255.0).contains(value)).map(|value| value as f32);
+        let range = params.get("tonalRange");
+        Some(match (preset.as_str(), range) {
+            ("shadows", None) => (0.0, 65.0),
+            ("highlights", None) => (190.0, 255.0),
+            (_, None) => (105.0, 150.0),
+            ("shadows", Some(value)) => (0.0, level(value).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {value})")))?),
+            ("highlights", Some(value)) => (level(value).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {value})")))?, 255.0),
+            (_, Some(value)) => value
+                .as_array()
+                .and_then(|values| match values.as_slice() {
+                    [low, high] => Some((level(low)?, level(high)?)),
+                    _ => None,
+                })
+                .filter(|(low, high)| low <= high)
+                .ok_or_else(|| bad(format!("tonalRange: want [low, high] levels 0..255 (got {value})")))?,
+        })
+    } else {
+        None
     };
-    if invert {
-        for v in &mut mask {
-            *v = 1.0 - *v;
-        }
+    if !matches!(
+        preset.as_str(),
+        "sampledColors" | "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" |
+        "skinTones" | "highlights" | "midtones" | "shadows" | "outOfGamut"
+    ) {
+        return Err(bad(format!(
+            "unknown select `{preset}` (sampledColors, reds, yellows, greens, cyans, blues, magentas, highlights, midtones, shadows, skinTones, outOfGamut)"
+        )));
     }
-    // Invert the colour result first, then constrain it to the original selection.
-    // Add mode must still be able to extend an existing selection intentionally.
-    scope_color_range(&mut mask, &s.active().ok_or(EngineError::NoDocument)?.doc, area, selection_mode);
-    set_selection(s, "Color Range", area, mask, selection_mode)
-}
 
+    crate::jobs::run(
+        s,
+        "Color Range",
+        true,
+        move |ctx| {
+            let area = if preset == "outOfGamut" { doc.bounds() } else { color_range_area(&doc, selection_mode) };
+            let pixels = area.size().area();
+            if pixels > MAX_PIXELS {
+                return Err(EngineError::Other(format!(
+                    "Color Range area exceeds this device's safe memory budget ({MAX_PIXELS} pixels); reduce the selected area or use a smaller image"
+                )));
+            }
+            if area.is_empty() {
+                return Ok((area, None));
+            }
+            let mask = ctx.stage(0.0, 0.9, "Color Range", |interrupt| {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                let all_layers = b(&params, "sampleAllLayers", true);
+                let mask = match preset.as_str() {
+                    "sampledColors" => {
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        let query = ColorRangeSamples::new_for_doc(&doc, layer, foreground, &params)?;
+                        let width = area.width() as usize;
+                        query.coverage_with_interrupt(
+                            &px,
+                            width,
+                            1.0,
+                            [area.x0 as f32, area.y0 as f32],
+                            interrupt,
+                        ).map_err(|_| EngineError::Cancelled)?
+                    }
+                    "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" => {
+                        let center = match preset.as_str() {
+                            "reds" => 0.0,
+                            "yellows" => 60.0,
+                            "greens" => 120.0,
+                            "cyans" => 180.0,
+                            "blues" => 240.0,
+                            _ => 300.0,
+                        };
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        color_range_map_chunks(&px, interrupt, |chunk| sel::hue_range(chunk, center))
+                            .map_err(|_| EngineError::Cancelled)?
+                    }
+                    "skinTones" => {
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        color_range_map_chunks(&px, interrupt, |chunk| sel::skin_tones(chunk, fuzziness.min(200.0)))
+                            .map_err(|_| EngineError::Cancelled)?
+                    }
+                    "highlights" | "midtones" | "shadows" => {
+                        let (low, high) = tonal.ok_or_else(|| bad("missing tonal range".into()))?;
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        color_range_map_chunks(&px, interrupt, |chunk| {
+                            sel::tone_range(chunk, low, high, (fuzziness.min(100.0) / 100.0) * 255.0)
+                        }).map_err(|_| EngineError::Cancelled)?
+                    }
+                    "outOfGamut" => {
+                        let (mask, _) = crate::color_cmds::gamut_mask(&doc, &proof.setup, proof.gamut_threshold)?;
+                        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                        mask.into_iter().map(|value| f32::from(value) / 255.0).collect()
+                    }
+                    _ => return Err(bad(format!("unknown select `{preset}`"))),
+                };
+                if invert {
+                    let total = mask.len().max(1);
+                    let mut mask = mask;
+                    for (index, value) in mask.iter_mut().enumerate() {
+                        if index & 16_383 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(0.9 + 0.04 * index as f32 / total as f32);
+                        }
+                        *value = 1.0 - *value;
+                    }
+                    Ok(mask)
+                } else {
+                    Ok(mask)
+                }
+            })?;
+            ctx.check()?;
+            let mut mask = mask;
+            scope_color_range_with_interrupt(&mut mask, &doc, area, selection_mode, &ctx.inline_interrupt())
+                .map_err(|_| EngineError::Cancelled)?;
+            let selection = sel::combine(doc.selection.as_ref(), &mask, area, selection_mode);
+            Ok((area, selection))
+        },
+        move |s, (_area, selection)| {
+            let selected = s.edit("Color Range", |doc, _| {
+                doc.selection = selection;
+                Ok(doc.selection.is_some())
+            })?;
+            Ok(json!({ "selected": selected }))
+        },
+    )
+}
 fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     // The dialogs' ranges (Photoshop's limits); anything else is refused, never clamped silently.
     let (min, max): (f32, f32) = match op {
