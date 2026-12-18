@@ -254,8 +254,13 @@ pub fn commit(app: &mut PhotocraftApp) {
     let Some(q) = app.ui.perspective_crop else { return };
     let mut p = json!({"corners": q});
     size_params(app, &mut p);
-    if app.run("image.perspectiveCrop", p).is_ok() {
-        cancel(app);
+    match app.run("image.perspectiveCrop", p) {
+        Ok(_) => cancel(app),
+        Err(e) => {
+            // Keep the pending quad available for correction and explain why it did not commit.
+            app.ui.status = e;
+            app.ui.status_error = true;
+        }
     }
 }
 
