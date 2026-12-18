@@ -11,12 +11,12 @@
         android:scaleX="0.84"
         android:scaleY="0.84">
         <path
-            android:fillColor="#BB DFFA"
+            android:fillColor="#FFBBDFFA"
             android:fillType="evenOdd"
             android:pathData="M105,75 H222 C315,75 355,122 355,190 C355,258 312,300 222,300 H185 V420 C185,442 168,460 145,460 C122,460 105,442 105,420 Z M185,145 H225 C267,145 282,161 282,190 C282,219 265,235 225,235 H185 Z" />
         <path
             android:fillColor="@android:color/transparent"
-            android:strokeColor="#BB DFFA"
+            android:strokeColor="#FFBBDFFA"
             android:strokeWidth="58"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
