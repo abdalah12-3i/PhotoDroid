@@ -741,12 +741,40 @@ pub fn quantize_lab8(lab: [f32; 3]) -> [f32; 3] {
 /// transparent. With `localized` (Localized Color
 /// Clusters: a radius in pixels and the sample positions) coverage also fades with the distance
 /// to the nearest sample, reaching 0 at the radius, so only nearby matching colours are selected.
-pub fn color_range_lab(lab: &[[f32; 4]], w: usize, range: &LabRange, fuzziness: f32, grid8: bool, localized: Option<(f32, &[(f32, f32)])>) -> Vec<f32> {
+pub fn color_range_lab(
+    lab: &[[f32; 4]],
+    w: usize,
+    range: &LabRange,
+    fuzziness: f32,
+    grid8: bool,
+    localized: Option<(f32, &[(f32, f32)])>,
+) -> Vec<f32> {
+    color_range_lab_with_interrupt(lab, w, range, fuzziness, grid8, localized, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Cancellable Color Range coverage. The scan checks the interrupt at row and chunk boundaries,
+/// allowing large sampled-colour jobs to stop without waiting for the complete canvas pass.
+pub fn color_range_lab_with_interrupt(
+    lab: &[[f32; 4]],
+    w: usize,
+    range: &LabRange,
+    fuzziness: f32,
+    grid8: bool,
+    localized: Option<(f32, &[(f32, f32)])>,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let w = w.max(1);
     let localized = localized.filter(|(_, at)| !at.is_empty());
     let mut out = vec![0.0f32; lab.len()];
-    par_rows(&mut out, w, 1, |y, row| {
-        for (x, m) in row.iter_mut().enumerate() {
+    let fill_row = |y: usize, row: &mut [f32]| -> Result<(), Cancelled> {
+        if y & 7 == 0 {
+            interrupt.check()?;
+        }
+        for (x, coverage_out) in row.iter_mut().enumerate() {
+            if x & 4095 == 0 {
+                interrupt.check()?;
+            }
             let Some(&[l, a, b, alpha]) = lab.get(y * w + x) else { continue };
             if alpha.is_nan() || alpha <= 0.0 {
                 continue;
@@ -760,10 +788,24 @@ pub fn color_range_lab(lab: &[[f32; 4]], w: usize, range: &LabRange, fuzziness: 
                     at.iter().map(|&(sx, sy)| (1.0 - ((px - sx).powi(2) + (py - sy).powi(2)).sqrt() / radius.max(1.0)).clamp(0.0, 1.0)).fold(0.0f32, f32::max);
                 k *= near;
             }
-            *m = k;
+            *coverage_out = k;
         }
-    });
-    out
+        Ok(())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        out.par_chunks_mut(w).enumerate().try_for_each(|(y, row)| fill_row(y, row))?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        for (y, row) in out.chunks_mut(w).enumerate() {
+            fill_row(y, row)?;
+        }
+    }
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(out)
 }
 
 /// Hue (degrees, 0..360) and chroma (max − min) of an RGB colour.
