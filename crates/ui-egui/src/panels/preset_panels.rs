@@ -255,12 +255,13 @@ fn pattern_texture(ctx: &egui::Context, pat: &photocraft_doc::Pattern) -> Textur
 /// pattern.
 pub(crate) fn pattern_picker(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &str) -> Option<String> {
     const SWATCH: f32 = 40.0;
+    let swatch = crate::mobile::touch_control_size(ui.ctx(), SWATCH);
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
     let pats = &app.session.patterns.items;
     let current = pats.iter().find(|p| p.id == selected);
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-    let (r, resp) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(swatch, swatch), Sense::click());
     if let Some(p) = current {
         ui.painter().image(pattern_texture(&ctx, p).id(), r, uv, Color32::WHITE);
     }
@@ -279,15 +280,16 @@ pub(crate) fn pattern_picker(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &
 /// replacing an already-open paint popup with a second memory-backed popup.
 pub(crate) fn pattern_grid(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &str) -> Option<String> {
     const SWATCH: f32 = 40.0;
+    let swatch = crate::mobile::touch_control_size(ui.ctx(), SWATCH);
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     let mut picked = None;
-    ui.set_max_width(6.0 * (SWATCH + 4.0));
+    ui.set_max_width(6.0 * (swatch + 4.0));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for p in &app.session.patterns.items {
-            let (r, cell) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+            let (r, cell) = ui.allocate_exact_size(vec2(swatch, swatch), Sense::click());
             ui.painter().image(pattern_texture(&ctx, p).id(), r, uv, Color32::WHITE);
             let (w, c) = if p.id == selected { (2.0, t.accent) } else { (1.0, t.field_border) };
             ui.painter().rect_stroke(r, 0.0, Stroke::new(w, c), egui::StrokeKind::Outside);
