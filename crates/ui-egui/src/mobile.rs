@@ -1481,7 +1481,7 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                             // supported editor tool, even when the compact strip is customized.
                             let all_tools: &[String] = &[];
                             let available_width = ui.available_width().max(200.0);
-                            let columns = ((available_width + 8.0) / 112.0).floor().max(2.0) as usize;
+                            let columns = all_tools_columns(available_width);
                             for (section_index, section) in panels::visible_sections(all_tools).iter().enumerate() {
                                 let tools: Vec<crate::state::Tool> = section.iter()
                                     .flat_map(|(_, slot)| slot.iter().copied())
@@ -1636,6 +1636,14 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
     if let Some(g) = pick {
         ctx.data_mut(|d| d.insert_temp(sheet_group_id(), g));
     }
+}
+
+/// Number of columns in the phone's All Tools grid, sized for readable touch targets.
+fn all_tools_columns(available_width: f32) -> usize {
+    if !available_width.is_finite() {
+        return 2;
+    }
+    (((available_width.max(200.0) + 8.0) / 112.0).floor() as usize).clamp(2, 6)
 }
 
 /// Does the panels sheet go beside the picture? It does on a phone held sideways: there a sheet above
@@ -2691,6 +2699,15 @@ mod tests {
         let typed: Vec<String> =
             h.state().virtual_input.queued().iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.clone()) } else { None }).collect();
         assert_eq!(typed, ["q"]);
+    }
+
+    #[test]
+    fn all_tools_grid_adapts_to_phone_width_without_tiny_targets() {
+        assert_eq!(all_tools_columns(280.0), 2);
+        assert_eq!(all_tools_columns(360.0), 3);
+        assert_eq!(all_tools_columns(620.0), 5);
+        assert_eq!(all_tools_columns(1200.0), 6);
+        assert_eq!(all_tools_columns(f32::NAN), 2);
     }
 
     /// Held sideways the panels go beside the picture; upright, and on a square screen, under it.
