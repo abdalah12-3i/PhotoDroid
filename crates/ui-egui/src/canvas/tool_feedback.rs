@@ -56,14 +56,6 @@ pub fn is_selection_tool(tool: Tool) -> bool {
 /// 2 Subtract, 3 Intersect) and the held modifiers: exactly what the tool's gesture will use.
 pub fn selection_mode(tool: Tool, bar: u8, m: egui::Modifiers) -> &'static str {
     match tool {
-        // Quick Selection always adds (⌥ subtracts), like Photoshop's after the first stroke.
-        Tool::QuickSelection => {
-            if m.alt {
-                "subtract"
-            } else {
-                "add"
-            }
-        }
         // Object Selection: ⌥ subtracts, ⇧ adds (see `retouch_ui::finish_object_selection`).
         Tool::ObjectSelection => {
             if m.alt {
@@ -288,7 +280,8 @@ mod tests {
         app.ui.selection_mode = 3;
         assert_eq!(badge(&app, Tool::RectMarquee, none), Some(Badge::Intersect));
         // Smart selection tools.
-        assert_eq!(badge(&app, Tool::QuickSelection, none), Some(Badge::Add));
+        assert_eq!(badge(&app, Tool::QuickSelection, none), Some(Badge::Intersect));
+        assert_eq!(badge(&app, Tool::QuickSelection, shift), Some(Badge::Add));
         assert_eq!(badge(&app, Tool::QuickSelection, alt), Some(Badge::Subtract));
         assert_eq!(badge(&app, Tool::ObjectSelection, none), None);
         assert_eq!(badge(&app, Tool::ObjectSelection, shift), Some(Badge::Add));
