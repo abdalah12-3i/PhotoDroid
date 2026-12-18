@@ -744,6 +744,9 @@ fn content_aware_move_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 
 /// Options bar for the retouching and smart-selection tools. Returns false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if !tool.is_brushlike() && !matches!(tool, Tool::QuickSelection | Tool::ObjectSelection | Tool::Patch | Tool::ContentAwareMove | Tool::RedEye)
         || matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser)
     {
@@ -818,12 +821,12 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             crate::widgets::checkbox(ui, &mut o.remove_after_each_stroke, tl!("Remove after each stroke"));
             if !app.remove_pending.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::primary_button(ui, "✓", 32.0)
+                    if crate::widgets::primary_button(ui, "✓", crate::mobile::touch_control_size(ui.ctx(), 32.0))
                         .on_hover_text(crate::i18n::fmt(tl!("Apply the removal ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
                         .clicked()
                     {
                         remove_pending_commit(app);
-                    } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
+                    } else if crate::widgets::secondary_button(ui, "⊘", crate::mobile::touch_control_size(ui.ctx(), 32.0)).on_hover_text(tl!("Cancel (Esc)")).clicked() {
                         remove_pending_cancel(app);
                     }
                 });
