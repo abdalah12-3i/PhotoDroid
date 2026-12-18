@@ -547,8 +547,8 @@ This pass adds source changes on top of the earlier phone usability work. The re
 #### Verified feature limits and remaining performance blockers
 
 - Color Range explicitly refuses `detectFaces: true` because face detection is not available. This must remain labelled unsupported until a real detector is supplied; the UI must not imply otherwise.
-- Focus Area currently uses a 1,000,000-pixel working-resolution heuristic, and Quick Selection / final Select and Mask refinement are still synchronous command paths. In particular, final `select.refineEdge` calls the non-interruptible `matting::refine_surface` wrapper, while the lower-level refinement implementation does expose an interruptible variant. These paths need a deliberate job/cancellation design before being considered ready for large documents on weak ARM32 devices.
-- Select Subject is now cancellable on native sessions, but this does not by itself certify the total memory footprint of image sampling, composite rendering, saliency buffers or full-resolution mask reconstruction on the Galaxy A02.
+- At the time of this audit pass, Focus Area and the selection tools listed below had synchronous or insufficiently cancellable work. The follow-up section at the end of this file records the subsequent job/cancellation changes; do not use this earlier snapshot as the current implementation state.
+- Select Subject's background job still does not certify the total memory footprint of image sampling, composite rendering, saliency buffers or full-resolution mask reconstruction on the Galaxy A02.
 - The Remove, Patch and Content-Aware Move paths already impose pixel budgets and use background jobs for their expensive content-aware work; retain their explicit refusal limits rather than silently allowing allocations to grow without bound.
 
 #### Tool-family routing source trace
@@ -559,4 +559,38 @@ The current 69-entry tool registry has explicit source routes across the canvas 
 
 - Source reads were repeated after the changes. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
 - The new phone hit-radius source regression test remains unexecuted. The Select Subject background-job change has not been compiled or exercised; native worker behavior, wasm/cooperative behavior, cancellation, selection-history application and cache reuse still require the deferred verification pass.
-- This pass does not close the editing-tools phase. The specific remaining source work includes interruptible/background Focus Area and final Select and Mask refinement, a complete option/engine/history audit for every tool family, command coverage outside the canvas path, and large-document / low-memory review. Typography and AI remain out of scope until those editing gaps are resolved and the project reaches its explicit verification gate.
+- This pass did not close the editing-tools phase. The source work continued in the next pass; the remaining items are tracked at the end of this document. Typography and AI remain out of scope until the editing audit is genuinely complete and the project reaches its explicit verification gate.
+
+### Background selection, cancellation and mobile memory hardening — 2026-12-18
+
+This follow-up moves several high-cost selection operations away from the immediate UI command path. It is a source change and manual source review only; it does not claim that every editing tool is complete or that the new code has been compiled.
+
+#### Background work and cancellation
+
+- Magic Wand now captures the active document and channel-view state, samples the visible grayscale mask/channel or the active-layer/composite pixels on the worker, and runs its contiguous flood fill or global colour scan as a cancellable job. Its antialias fringe reconstruction also checks cancellation. Existing selection-mode semantics (including Subtract / Intersect constrained to the current selection) are preserved in the worker snapshot.
+- Quick Selection now runs its multilevel graph-cut selection and optional edge refinement through the job manager. The graph-cut attempt loop and full-resolution upsample path are interrupt-aware.
+- Rectangle Object Selection now uses a cancellable GrabCut worker. Object Finder click misses also run their finer region-growth / GrabCut passes in the background; cache hits stay immediate. Region-growth and box-blur loops now check the interrupt.
+- Focus Area now runs as a job. ARM32 builds use a 262,144-working-pixel analysis budget rather than the larger desktop/64-bit budget; the sharpness, guided-filter and full-resolution reconstruction boundaries check cancellation and report progress.
+- Grow and Similar now run on background workers. Grow's contiguous frontier expansion checks cancellation while scanning and expanding; Similar checks cancellation during its full-image comparison.
+- Select and Mask final edge refinement now uses the interruptible matting path inside a background job. The workspace detects the engine's actual pending response (job identifier), remains open while the job is running, closes only after successful completion, and preserves the user's edits when the job fails or is cancelled. The in-progress overlay reports progress and blocks conflicting workspace edits.
+- Select Subject remains a cancellable job with a pixel-keyed cache; progress reporting was added to its saliency, GrabCut and reconstruction stages.
+
+#### Failure recovery and mobile memory limits
+
+- Crop gesture commits now restore the retained crop state and show the engine rejection reason when the crop command fails.
+- Clone-source setup and Mixer Brush commit failures now reach the common status/error UI instead of being silently ignored.
+- Expand / Contract / Border / Smooth / Feather now cap the actual affected work window rather than rejecting a large photograph just because its full canvas is large. The working mask cap is 4 million pixels on 32-bit builds and 32 million pixels on 64-bit builds; the existing padded-window cap is still applied before the filter runs. This avoids multi-gigabyte temporary masks on older ARM32 phones while allowing a small selection on a larger photo to be edited.
+
+#### Remaining non-parity and performance blockers
+
+- Color Range remains a synchronous full-resolution path. Its Lab conversion and working masks can hold several full-size buffers, so it still needs a carefully bounded / tiled worker design before claiming suitability for large photos on low-memory ARM32.
+- Expand / Contract / Border / Smooth / Feather are still synchronous CPU filters; their work window is now bounded, but cancellation and progress within the morphology / blur algorithms remain unimplemented.
+- Select and Mask's edge-refinement computation is asynchronous, but the final output stage (decontamination, masked-pixel copy, layer/document construction) still performs substantial work after refinement and needs a separate memory / latency review.
+- The new Magic Wand and Grow / Similar worker paths still allocate full-resolution sampling and mask buffers. Allocation guards exist at sampling boundaries, but peak concurrent memory has not been measured on a 32-bit handset.
+- Tool options, menu-command coverage, live keyboard parity, selection/channel/mask interactions, undo/redo, export and recovery workflows still need a systematic source audit. A tool being registered, listed or routed to a handler does not establish that its full Photoshop-equivalent behavior is complete.
+
+#### Verification boundary
+
+- All changes remain on pixo-dev. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
+- The added regression tests remain unexecuted. Native worker dispatch, cooperative/wasm behavior, cancellation races, job history application, memory ceilings and Galaxy A02 Android 11 touch behavior remain unverified.
+- The editing-tools phase is not yet closed. Typography and AI remain deferred until the remaining tool/command audit and source fixes are complete. Any verification build or test run remains gated on the user's explicit approval.
