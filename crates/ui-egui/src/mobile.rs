@@ -1557,6 +1557,10 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
                         pick = Some(g);
                     }
                 }
+                if group == Group::Brushes && ui.button("Brush Settings").clicked() {
+                    app.ui.panels.brush_settings = true;
+                    ctx.request_repaint();
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icons::button(ui, "chevron-down", TOUCH, false, tl!("Hide panels")).clicked() {
                         close = true;
