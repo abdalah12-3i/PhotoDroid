@@ -90,7 +90,8 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let max_h = (ui.available_height() - 70.0).clamp(80.0, 320.0);
     let mut action: Option<(&'static str, Value)> = None;
     let mut select: Option<u32> = None;
-    let row_h = 26.0;
+    let row_h = crate::mobile::touch_control_size(ui.ctx(), 26.0);
+    let toggle_size = crate::mobile::touch_control_size(ui.ctx(), 20.0);
     egui::ScrollArea::vertical().id_salt("comps-rows").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
         // Last Document State.
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
@@ -125,7 +126,7 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             );
         }
         for (index, c) in doc.layer_comps.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click_and_drag());
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), crate::mobile::row_sense(ui.ctx()));
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected == Some(c.id), &c.name));
             resp.dnd_set_drag_payload(DragComp { document: doc.id, comp: c.id });
             if let Some(source) = resp.dnd_hover_payload::<DragComp>()
@@ -142,6 +143,8 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 }
             }
             resp.context_menu(|ui| {
+                let item_height = crate::mobile::touch_control_size(ui.ctx(), ui.spacing().interact_size.y);
+                ui.spacing_mut().interact_size.y = item_height;
                 if ui.add_enabled(index > 0, egui::Button::new(tl!("Move Up"))).clicked() {
                     action = Some(("layerComp.reorder", json!({"comp":c.id, "index":index.saturating_sub(1)})));
                     select = Some(c.id);
@@ -173,7 +176,7 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let mut x = rect.right() - 14.0;
             let mut toggle_hit = false;
             for (icon, tip, on, key) in toggles.iter().rev() {
-                let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(20.0, 20.0));
+                let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(toggle_size, toggle_size));
                 let hov = ui.rect_contains_pointer(r);
                 if hov {
                     ui.painter().rect_filled(r, 3.0, t.hover);
@@ -188,7 +191,7 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     let state = if *on { "on" } else { "off" };
                     resp.clone().on_hover_text(crate::i18n::fmt(tl!(template), &[("option", tip), ("state", tl!(state))]));
                 }
-                x -= 22.0;
+                x -= toggle_size + 2.0;
             }
             let missing = c.missing_layers(&doc).len();
             let mut name_x = rect.left() + 30.0;
@@ -250,22 +253,22 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let has = !doc.layer_comps.is_empty();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        if crate::icons::button(ui, "chevrons-left", 24.0, false, tl!("Apply previous selected layer comp")).clicked() && has {
+        if crate::icons::button(ui, "chevrons-left", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Apply previous selected layer comp")).clicked() && has {
             action = Some(("layerComp.previous", json!({})));
         }
-        if crate::icons::button(ui, "chevrons-right", 24.0, false, tl!("Apply next selected layer comp")).clicked() && has {
+        if crate::icons::button(ui, "chevrons-right", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Apply next selected layer comp")).clicked() && has {
             action = Some(("layerComp.next", json!({})));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "trash", 24.0, false, tl!("Delete layer comp")).clicked()
+            if crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Delete layer comp")).clicked()
                 && let Some(id) = selected
             {
                 action = Some(("layerComp.delete", json!({"comp": id})));
             }
-            if crate::icons::button(ui, "file-plus", 24.0, false, tl!("Create new layer comp")).clicked() {
+            if crate::icons::button(ui, "file-plus", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Create new layer comp")).clicked() {
                 action = Some(("layerComp.new", json!({})));
             }
-            if crate::icons::button(ui, "rotate-cw", 24.0, false, tl!("Update layer comp (visibility, position and appearance)")).clicked()
+            if crate::icons::button(ui, "rotate-cw", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Update layer comp (visibility, position and appearance)")).clicked()
                 && let Some(id) = selected
             {
                 action = Some(("layerComp.update", json!({"comp": id})));
