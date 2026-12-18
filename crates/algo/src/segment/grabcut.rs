@@ -317,7 +317,7 @@ fn grow_similar(lab: &[[f32; 3]], w: usize, h: usize, sx: usize, sy: usize, ctl:
     const EDGE_STEP: f32 = 10.0;
     let d = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
     let mut out = vec![false; w * h];
-    let Some(&seed) = lab.get(sy * w + sx) else { return out };
+    let Some(&seed) = lab.get(sy * w + sx) else { return Ok(out) };
     let (mut sum, mut n) = ([seed[0] as f64, seed[1] as f64, seed[2] as f64], 1.0f64);
     let mut stack = vec![(sx, sy)];
     out[sy * w + sx] = true;
