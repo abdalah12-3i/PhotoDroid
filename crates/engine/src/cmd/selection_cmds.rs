@@ -5,7 +5,7 @@
 use photocraft_algo::selection::{self as sel, SelectionMode};
 use photocraft_doc::{Document, LayerId};
 use photocraft_geom::Rect;
-use photocraft_raster::Surface;
+use photocraft_raster::{Interrupt, Surface};
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
@@ -251,6 +251,32 @@ fn pixels_to_lab(t: &photocraft_cms::Transform, px: &[[f32; 4]]) -> Vec<[f32; 4]
     out
 }
 
+/// Chunked colour conversion avoids keeping a second full-image RGBA scratch copy alive on ARM32.
+fn pixels_to_lab_with_interrupt(
+    t: &photocraft_cms::Transform,
+    px: &[[f32; 4]],
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<[f32; 4]>, photocraft_raster::Cancelled> {
+    const CHUNK: usize = 32_768;
+    let mut out = Vec::with_capacity(px.len());
+    for (index, chunk) in px.chunks(CHUNK).enumerate() {
+        interrupt.check()?;
+        let src: Vec<[f32; 4]> = chunk.iter().map(|pixel| {
+            [pixel[0].clamp(0.0, 1.0), pixel[1].clamp(0.0, 1.0), pixel[2].clamp(0.0, 1.0), pixel[3]]
+        }).collect();
+        let mut converted = vec![[0.0f32; 4]; chunk.len()];
+        t.convert_f32(src.as_flattened(), 4, converted.as_flattened_mut(), 4, true);
+        for pixel in &mut converted {
+            let [l, a, b] = decode_lab([pixel[0], pixel[1], pixel[2]]);
+            *pixel = [l, a, b, pixel[3]];
+        }
+        out.extend(converted);
+        interrupt.progress((index + 1) as f32 / px.len().div_ceil(CHUNK).max(1) as f32 * 0.65);
+    }
+    interrupt.check()?;
+    Ok(out)
+}
+
 /// Prepared Sampled Colors query shared by the command and its interactive preview.
 /// Samples always come from the original document; reducing an image must not change them.
 pub struct ColorRangeSamples {
@@ -405,6 +431,38 @@ impl ColorRangeSamples {
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let points: Vec<_> = self.plus_at.iter().map(|(x, y)| ((x - origin[0]) / scale, (y - origin[1]) / scale)).collect();
         sel::color_range_lab(&lab, width, &self.range, self.fuzziness, self.grid, self.localized.map(|r| (r / scale, points.as_slice())))
+    }
+
+    pub(crate) fn coverage_with_interrupt(
+        &self,
+        px: &[[f32; 4]],
+        width: usize,
+        scale: f32,
+        origin: [f32; 2],
+        interrupt: &Interrupt,
+    ) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+        let mut lab = pixels_to_lab_with_interrupt(&self.to_lab, px, interrupt)?;
+        if self.grid {
+            for (index, pixel) in lab.iter_mut().enumerate() {
+                if index & 8191 == 0 {
+                    interrupt.check()?;
+                }
+                let [l, a, b] = sel::quantize_lab8([pixel[0], pixel[1], pixel[2]]);
+                *pixel = [l, a, b, pixel[3]];
+            }
+        }
+        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let points: Vec<_> = self.plus_at.iter().map(|(x, y)| ((x - origin[0]) / scale, (y - origin[1]) / scale)).collect();
+        interrupt.progress(0.65);
+        sel::color_range_lab_with_interrupt(
+            &lab,
+            width,
+            &self.range,
+            self.fuzziness,
+            self.grid,
+            self.localized.map(|radius| (radius / scale, points.as_slice())),
+            interrupt,
+        )
     }
 }
 
