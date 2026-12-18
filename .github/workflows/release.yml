@@ -22,6 +22,7 @@ env:
 
 jobs:
   release:
+    if: false # PIXO 1.0 development pause: release builds stay disabled until completion.
     name: Build signed PhotoDroid APK & Publish Release
     runs-on: ubuntu-24.04
     timeout-minutes: 240
