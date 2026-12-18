@@ -2133,7 +2133,7 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
                 return;
             }
             "failed" => {
-                let error = info.error.unwrap_or_else(|| "Select and Mask refinement failed".into());
+                let error = info.error.map(|error| error.to_string()).unwrap_or_else(|| "Select and Mask refinement failed".into());
                 if let Some(w) = app.distort.select_mask.as_mut() {
                     w.commit_job = None;
                     w.error = Some(error.clone());
