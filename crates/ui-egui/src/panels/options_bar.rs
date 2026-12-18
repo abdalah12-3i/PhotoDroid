@@ -35,7 +35,7 @@ pub(super) fn reveal_focused_control(ui: &egui::Ui) {
 /// Icon controls in the phone options strip need finger-sized hit regions. The desktop
 /// options bar retains its compact controls, and the glyph itself remains scaled by icons::button.
 fn option_icon_hit_size(ui: &egui::Ui, desktop: f32) -> f32 {
-    if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { desktop }
+    if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { desktop }
 }
 
 pub(super) fn options_bar_height(pro: bool, narrow: bool) -> f32 {
