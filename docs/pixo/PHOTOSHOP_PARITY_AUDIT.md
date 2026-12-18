@@ -440,3 +440,11 @@ Source trace of `vector_ui/pen.rs`, `vector_ui/path_ops.rs`, `vector_ui/paths_pa
 - Engine path edits, selection conversion, fill/stroke, shape edits and vector-mask changes route through document edit/history transactions. Path parsing / tessellation validation occurs before committing a new or appended path; selection mode and feather inputs are validated before rasterization. Vector-mask edits validate density/feather and distinguish shape-layer paths from ordinary vector masks.
 - Path Selection previously discarded the result of whole-path move commands. A rejected move (for example, an engine-side validation or lock refusal) therefore left no visible reason in the status bar. It now forwards the returned error to the standard UI status/error state, matching the selected-component move path.
 - This is a source-level correction and command trace. No tests were run; compile, undo/redo interaction, mobile hit targets, stylus accuracy and device behavior remain unverified.
+
+
+### Puppet Warp commit error handling — 2026-12-18
+
+- Puppet Warp exposes Rigid / Normal / Distort modes, mesh density, expansion, mesh visibility and selected-pin depth / rotation controls; its pin-edit state has local undo/redo.
+- Found a commit-path defect: the UI removed the active Puppet session and discarded the engine command result. A rejected warp could silently close the editor and lose the editable pin/mesh state; the control-channel API also reported success unconditionally.
+- Commit now returns a `Result`. On engine failure it restores the same Puppet session, preserves pins/mesh for correction or cancellation, and reports the error through the app status bar. The control-channel operation now propagates the error and only reports committed on success.
+- Source-only correction. No tests/builds/APKs/GitHub Actions were run; engine runtime, command undo/redo, and Android touch behavior remain unverified.
