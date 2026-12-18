@@ -1899,6 +1899,188 @@ fn canvas_input(
     }
 }
 
+/// A phone-first Select and Mask layout: horizontal tools, full-width preview, a
+/// collapsible properties sheet and a persistent action bar. The desktop workspace keeps its
+/// three-column arrangement below.
+fn show_mobile_workspace(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    app: &mut PhotocraftApp,
+    full: ERect,
+    title: &str,
+    t: &Tokens,
+    properties_open: &mut bool,
+    action: &mut Option<&'static str>,
+    events: &mut Vec<ToolEvent>,
+    mods: &mut egui::Modifiers,
+    edit: &mut Option<Value>,
+    do_reset: &mut bool,
+) {
+    let Some(w) = app.distort.select_mask.as_mut() else { return };
+    let before = (w.opts.clone(), w.sample_all);
+    w.texture_limit = ctx.input(|i| i.max_texture_side);
+    let painter = ui.painter().clone();
+
+    const PHONE_BAR: f32 = 44.0;
+    const PHONE_TOOLS: f32 = 48.0;
+    const PHONE_FOOTER: f32 = 48.0;
+
+    let bar = ERect::from_min_size(full.min, vec2(full.width(), PHONE_BAR));
+    painter.rect_filled(bar, 0.0, t.dock);
+    painter.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, t.separator));
+
+    // The options can be wider than the phone. Scroll them independently from the Properties
+    // switch so the switch never disappears at the far end of the row.
+    let properties_width = 48.0;
+    let options_rect = ERect::from_min_max(bar.min + vec2(6.0, 2.0), pos2(bar.right() - properties_width, bar.bottom() - 2.0));
+    let mut options = ui.new_child(
+        egui::UiBuilder::new().max_rect(options_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    options.spacing_mut().interact_size.y = 40.0;
+    egui::ScrollArea::horizontal()
+        .id_salt("select-mask-phone-options")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut options, |ui| {
+            if let Some(e) = options_bar(ui, w) {
+                *edit = Some(e);
+            }
+        });
+
+    let mut property_button = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(ERect::from_min_max(pos2(bar.right() - properties_width, bar.top()), bar.right_bottom()))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    if crate::icons::button(&mut property_button, "sliders-horizontal", 40.0, *properties_open, "Properties").clicked() {
+        *properties_open = !*properties_open;
+    }
+
+    let tool_bar = ERect::from_min_size(pos2(full.left(), bar.bottom()), vec2(full.width(), PHONE_TOOLS));
+    painter.rect_filled(tool_bar, 0.0, t.dock);
+    painter.line_segment([tool_bar.left_bottom(), tool_bar.right_bottom()], Stroke::new(1.0, t.separator));
+    let mut strip = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(tool_bar.shrink2(vec2(6.0, 4.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    egui::ScrollArea::horizontal()
+        .id_salt("select-mask-phone-tools")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut strip, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Select and Mask").small().color(t.text_faint));
+                ui.separator();
+                for slot in [SmTool::Quick, SmTool::RefineEdge, SmTool::Brush, SmTool::Object, w.l_tool, SmTool::Hand, SmTool::Zoom] {
+                    let response = crate::icons::button(ui, slot.icon(), 40.0, w.tool == slot, &slot.tip());
+                    if response.clicked() {
+                        w.pick(slot);
+                    }
+                    if matches!(slot, SmTool::Lasso | SmTool::PolygonalLasso) {
+                        response.context_menu(|ui| {
+                            for lasso in [SmTool::Lasso, SmTool::PolygonalLasso] {
+                                if ui.selectable_label(w.tool == lasso, lasso.tip()).clicked() {
+                                    w.pick(lasso);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        });
+
+    let footer = ERect::from_min_size(pos2(full.left(), full.bottom() - PHONE_FOOTER), vec2(full.width(), PHONE_FOOTER));
+    let work_bottom = footer.top();
+    let panel_height = if *properties_open {
+        (full.height() * 0.48).clamp(220.0, 360.0).min((work_bottom - tool_bar.bottom() - 90.0).max(140.0))
+    } else {
+        0.0
+    };
+    let panel = ERect::from_min_size(pos2(full.left(), work_bottom - panel_height), vec2(full.width(), panel_height));
+    let canvas_bottom = if *properties_open { panel.top() } else { work_bottom };
+    let area = ERect::from_min_max(pos2(full.left(), tool_bar.bottom()), pos2(full.right(), canvas_bottom.max(tool_bar.bottom() + 80.0)));
+    painter.rect_filled(area, 0.0, t.canvas);
+
+    let (cw, ch) = (w.canvas.width() as f32, w.canvas.height() as f32);
+    if w.zoom <= 0.0 {
+        w.zoom = ((area.width() - 40.0) / cw.max(1.0))
+            .min((area.height() - 40.0) / ch.max(1.0))
+            .clamp(0.01, 4.0);
+    }
+    let response = ui.interact(area, egui::Id::unique("select-mask-phone-view"), Sense::click_and_drag());
+    if response.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            if let Some(pointer) = response.hover_pos() {
+                let before = View { area, zoom: w.zoom, center: w.center }.to_doc(pointer);
+                w.zoom = (w.zoom * (scroll / 200.0).exp()).clamp(0.01, 32.0);
+                let after = View { area, zoom: w.zoom, center: w.center }.to_doc(pointer);
+                w.center = [w.center[0] + before[0] - after[0], w.center[1] + before[1] - after[1]];
+            }
+        }
+    }
+    let view = View { area, zoom: w.zoom, center: w.center };
+    paint_canvas(ui, ctx, w, t, &painter, &response, area);
+    let pan = ui.input(|i| i.key_down(egui::Key::Space) || i.pointer.middle_down()) || w.tool == SmTool::Hand;
+    paint_cursor(ctx, w, &painter.with_clip_rect(area), &response, view, pan, ui.input(|i| i.modifiers.alt));
+    canvas_input(ui, ctx, w, &response, view, pan, events, mods);
+
+    if *properties_open {
+        painter.rect_filled(panel, 0.0, t.dock);
+        painter.line_segment([panel.left_top(), panel.right_top()], Stroke::new(1.0, t.separator));
+        let header = ERect::from_min_size(panel.min, vec2(panel.width(), 42.0));
+        let mut header_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(header.shrink2(vec2(8.0, 1.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        header_ui.label(egui::RichText::new(tl!("Properties")).strong());
+        header_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::icons::button(ui, "x", 36.0, false, "Close Properties").clicked() {
+                *properties_open = false;
+            }
+        });
+        painter.line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, t.separator));
+        let props_rect = ERect::from_min_max(header.left_bottom() + vec2(10.0, 6.0), panel.right_bottom() - vec2(10.0, 8.0));
+        let mut props = ui.new_child(egui::UiBuilder::new().max_rect(props_rect));
+        props.spacing_mut().interact_size.y = 40.0;
+        egui::ScrollArea::vertical()
+            .id_salt("select-mask-phone-properties")
+            .auto_shrink([false, false])
+            .show(&mut props, |ui| {
+                if let Some(e) = properties(ui, w, t) {
+                    *edit = Some(e);
+                }
+            });
+    }
+
+    painter.rect_filled(footer, 0.0, t.dock);
+    painter.line_segment([footer.left_top(), footer.right_top()], Stroke::new(1.0, t.separator));
+    let mut footer_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(footer.shrink2(vec2(8.0, 2.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    footer_ui.spacing_mut().interact_size.y = 40.0;
+    if widgets::secondary_button(&mut footer_ui, tl!("Reset"), 72.0).clicked() {
+        *do_reset = true;
+    }
+    footer_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if widgets::primary_button(ui, tl!("OK"), 64.0).clicked() {
+            *action = Some("ok");
+        }
+        if widgets::secondary_button(ui, tl!("Cancel"), 72.0).clicked() {
+            *action = Some("cancel");
+        }
+    });
+
+    if (w.opts.clone(), w.sample_all) != before {
+        w.stale();
+    }
+}
+
 /// Draws the workspace (a full-window layer over the app).
 pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
     follow_revision(app);
