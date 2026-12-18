@@ -579,7 +579,7 @@ This follow-up moves several high-cost selection operations away from the immedi
 
 - Crop gesture commits now restore the retained crop state and show the engine rejection reason when the crop command fails.
 - Clone-source setup, Mixer Brush commits, Pen Work Path fallback saves, Path Selection layer activation and stroke render commits now report the engine failure instead of silently swallowing it.
-- Magic Eraser now samples the visible composite and runs the colour-region search as a cancellable background job. The final edit is applied only after a successful worker result, and the canvas area is capped at 1 million pixels on ARM32 / 8 million on 64-bit builds to bound temporary image and flood-fill buffers.
+- Magic Eraser runs its colour-region search as a cancellable background job. It samples the active pixel layer when Sample All Layers is off, and the visible composite when the option is on. The final edit is applied only after a successful worker result, and the canvas area is capped at 1 million pixels on ARM32 / 8 million on 64-bit builds to bound temporary image and flood-fill buffers.
 - Expand / Contract / Border / Smooth / Feather now cap the actual affected work window rather than rejecting a large photograph just because its full canvas is large. The working mask cap is 4 million pixels on 32-bit builds and 32 million pixels on 64-bit builds; the existing padded-window cap is still applied before the filter runs. This avoids multi-gigabyte temporary masks on older ARM32 phones while allowing a small selection on a larger photo to be edited.
 
 #### Remaining non-parity and performance blockers
@@ -693,3 +693,9 @@ This pass reviewed the 69-entry tool registry against toolbar flyouts, options-b
 - Touch sizing changes are source-level only. Visual spacing, accidental overlap, dropdown usability, portrait/landscape behavior, and the Transform 3×3 grid's finger mapping still need a later device session.
 - The options-bar route trace does not close the engine-level audit: every registered tool still needs its option-to-command mapping, parameter validation, active-layer/channel/mask targets, history/undo behavior, failure recovery, reset/persistence and low-memory path checked.
 - The editing-tools phase remains open. The next source work continues through command-to-engine semantics and known unsupported controls, then layers/masks/channels, filters/colour, file I/O and recovery. Typography and AI remain deferred.
+
+### Retouch command / option semantic correction — 2026-12-18
+
+- The Magic Eraser options bar exposed and sent Sample All Layers, and its engine command schema documented the same parameter, but the worker had unconditionally sampled the visible composite.
+- The engine now honors the flag: unchecked samples the active pixel layer; checked samples the visible composite. The edit still applies to the active pixel layer / selected paint target. The existing source regression case now explicitly sets Sample All Layers false for the active-layer path, alongside the composite-sampling case set true.
+- The change and test-source update were not compiled or executed. This is a source-level correction only; channel-target interactions, locking, history and ARM32 memory still require the deferred verification pass.
