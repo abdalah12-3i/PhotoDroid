@@ -616,36 +616,49 @@ pub(crate) fn feather_reach(radius: f32) -> usize {
 /// psd-tools corpus in `photocraft_compose::masks::feather_sigma`). It was `radius / 2`: half
 /// as wide as Photoshop's.
 pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    feather_with_interrupt(m, w, h, radius, &Interrupt::NONE).unwrap_or_default()
+}
+
+pub(crate) fn feather_with_interrupt(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    radius: f32,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let n = w.saturating_mul(h);
     let sigma = feather_sigma(radius);
     if sigma < 0.1 || m.len() != n || n == 0 {
-        return m.to_vec();
+        return Ok(m.to_vec());
     }
     let r = feather_reach(radius);
-    let Some(b) = nonzero_bounds(m, w, h) else {
-        return m.to_vec();
+    let Some(b) = nonzero_bounds(m, w, h, interrupt)? else {
+        return Ok(m.to_vec());
     };
     let win = grow(b, r, w, h);
     let (gw, gh) = (win.w(), win.h());
     let s = f64::from(sigma);
     let (kh, kv) = (Kernel::new(s, r, gw), Kernel::new(s, r, gh));
-    // Rows: only the bounding box's rows are non-zero.
-    // The run table is scratch: one buffer per worker thread, reused across rows instead of
-    // one allocation per row (thousands of 8-byte-per-sample Vecs on a 24 MP mask).
     thread_local! { static RUNS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) } }
     let mut tmp = vec![0.0f32; b.h() * gw];
     par_rows(&mut tmp, gw, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let o = (b.y0 + y) * w + win.x0;
-        if let Some(s) = m.get(o..o + gw) {
-            RUNS.with(|runs| kh.line(s, row, &mut runs.borrow_mut()));
+        if let Some(source) = m.get(o..o + gw) {
+            RUNS.with(|runs| kh.line(source, row, &mut runs.borrow_mut(), interrupt));
         }
     });
-    // Columns, a strip of columns at a time.
+    interrupt.check()?;
+    interrupt.progress(0.35);
     let rows = Rows { tmp: &tmp, gw, bh: b.h(), off: b.y0 - win.y0, gh };
-    let res = strips(gw, |c0, sw| kv.strip(&rows, c0, sw));
+    let res = strips(gw, |c0, sw| kv.strip(&rows, c0, sw, interrupt));
+    interrupt.check()?;
     drop(tmp);
-    // Rounding residue of the sliding sums is not coverage.
-    assemble(&res, win, w, h, 0.0, |v| if v.abs() < 1e-7 { 0.0 } else { v })
+    let output = assemble(&res, win, w, h, 0.0, |v| if v.abs() < 1e-7 { 0.0 } else { v }, interrupt);
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(output)
 }
 
 #[cfg(test)]
