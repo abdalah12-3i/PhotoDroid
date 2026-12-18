@@ -325,3 +325,38 @@ No signature mismatch was found in these paths. This is not a compilation or run
 - Tools missing from the desktop toolbar grouping: **0** (the source comparison previously found an exact 69/69 match).
 - Tools confirmed complete end-to-end on Android: **0 claimed**. Device verification has not been performed.
 - A trustworthy count of functionally missing tools cannot yet be stated: the audit still has unreviewed engine/UI/undo/mask/touch paths, and several source-reviewed entries remain explicitly unverified. Do not subtract “source reviewed” families from 69 and call the remainder missing; the audit must be completed per tool and mode first.
+
+
+### Brush engine settings and mobile discovery follow-up — 2026-12-18
+
+Source review of `crates/ui-egui/src/panels/brush_panel.rs`, `panels/brush_sections.rs`, `canvas/paint_mouse.rs` and `mobile.rs`:
+
+- Brush Settings exposes 13 sections: Brush Tip Shape, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Brush Pose, Noise, Wet Edges, Build-up, Smoothing and Protect Texture.
+- The first eight sections have dedicated property panes. Noise, Wet Edges and Protect Texture are switch-only rows; Build-up exposes its rate; Smoothing exposes its amount and catch-up modes.
+- Dynamics expose Off, Fade, Pen Pressure, Pen Tilt, Stylus Wheel, Rotation, Initial Direction and Direction controllers. Brush Pose exposes tilt X/Y, rotation and pressure overrides.
+- Texture and Dual Brush expose pattern/tip, scale/size, blend mode and their associated jitter/scatter controls. Mixer Brush settings are also surfaced in Transfer.
+- Brush settings are saved per tool by the canvas brush synchronization path. The source also carries stylus pressure/tilt data into stroke points. This is source evidence only; hardware and Android stylus behavior remain unverified.
+- The phone All Tools dialog derives its visible list from toolbar sections, filters across the full declared tool registry, displays a live match count and uses a scrollable grid with touch-sized rows.
+- Expanded search aliases for artboard, measurement, annotation, color sampling/replacement, Mixer Brush, Pencil, history brushes, vector anchor editing, shapes, slices, frames and view rotation. Added alias regression assertions. Search aliases are discovery aids, not new tools.
+
+### Toolbar inventory count by family
+
+The 69 declared tools currently break down as follows. These are inventory counts, not feature-completion counts.
+
+| Family | Declared tools |
+|---|---:|
+| Navigation and document layout | 2 |
+| Selection and crop | 15 |
+| Sampling and measurement | 5 |
+| Retouching and repair | 6 |
+| Painting and stamping | 19 |
+| Paths, type and shapes | 19 |
+| Canvas navigation | 3 |
+| **Total** | **69** |
+
+### Current status after this pass
+
+- No additional toolbar tool was invented or duplicated: all 69 already have registry entries and toolbar grouping.
+- Mobile All Tools discovery is improved by broader aliases, but actual use of every tool on the target Android device remains unverified.
+- Brush Settings coverage is source-reviewed at the panel level; each brush algorithm, per-tool options, pressure/tilt, selection/mask behavior, undo, performance and Android ergonomics still require individual review.
+- No build, test, APK or workflow was run. The source changes and assertions have not been compiled or executed.
