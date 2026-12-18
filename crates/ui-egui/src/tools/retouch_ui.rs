@@ -571,9 +571,14 @@ pub fn report_smart_result(app: &mut PhotocraftApp, res: Result<Value, String>, 
 
 /// ⌥-click with Clone Stamp / Healing Brush sets the source.
 pub fn set_source(app: &mut PhotocraftApp, x: f64, y: f64) {
-    app.ui.clone_source = Some([x.round(), y.round()]);
+    let source = [x.round(), y.round()];
+    // The engine is authoritative: don't show a successful source marker or clear the aligned
+    // offset until the command has actually accepted the new source.
+    if app.run("cloneSource.set", json!({"source": source})).is_err() {
+        return;
+    }
+    app.ui.clone_source = Some(source);
     app.ui.clone_offset = None;
-    let _ = app.run("cloneSource.set", json!({"source": [x.round(), y.round()]}));
     let template = "Clone source set at {x}, {y}";
     app.ui.status = crate::i18n::fmt(tl!(template), &[("x", &format!("{x:.0}")), ("y", &format!("{y:.0}"))]);
     app.ui.status_error = false;
