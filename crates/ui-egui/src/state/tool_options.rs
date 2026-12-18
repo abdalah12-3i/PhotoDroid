@@ -113,6 +113,9 @@ pub struct ToolOptions {
     pub shape_stroke_gradient: Option<photocraft_doc::Fill>,
     pub corner_radius: f32,
     pub polygon_sides: u32,
+    /// Star Tool: number of outer points and inner/outer radius ratio (0.01..0.99).
+    pub star_points: u32,
+    pub star_ratio: f32,
     pub line_weight: f32,
     /// Line arrowheads.
     pub arrow_start: bool,
@@ -491,6 +494,8 @@ impl Default for ToolOptions {
             shape_stroke_gradient: None,
             corner_radius: 0.0,
             polygon_sides: 5,
+            star_points: 5,
+            star_ratio: 0.5,
             line_weight: 3.0,
             arrow_start: false,
             arrow_end: false,
