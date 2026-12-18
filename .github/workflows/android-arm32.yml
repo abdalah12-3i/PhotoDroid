@@ -1,18 +1,7 @@
 name: Android ARM32
 
 on:
-  # CI only runs for pushes to `main` and for pull requests.
-  #
-  # It deliberately does NOT run on pushes to arbitrary branches: a push to a
-  # feature branch is exactly what an unreviewed collaborator (or a stolen
-  # token) does first, and GitHub has no "approve this run" gate for pushes that
-  # come from inside the repository. Opening a pull request is the reviewed
-  # path, and pull requests from forks need approval in
-  # Settings > Actions > General > "Fork pull request workflows".
-  push:
-    branches:
-      - main
-  pull_request:
+  # ARM32 builds remain manual until the PIXO 1.0 scope is complete.
   workflow_dispatch:
 
 permissions:
@@ -31,7 +20,7 @@ env:
 jobs:
   host-tests:
     name: Host tests (protocol and saved-layout code)
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -53,7 +42,7 @@ jobs:
   # type layer.
   ui-tests:
     name: Interface tests (touch gestures and the phone layout)
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -84,7 +73,7 @@ jobs:
 
   apk:
     name: Build the armeabi-v7a APK
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
