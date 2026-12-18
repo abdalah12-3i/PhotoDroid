@@ -11,6 +11,7 @@ const BAND_ROWS: usize = 32;
 /// Exact distances within `reach` (at most six pixels), EMPTY_DISTANCE beyond it.
 /// Two contiguous vertical sweeps and a short horizontal stencil avoid envelopes,
 /// transposes and task-local buffers. One byte per pixel stores capped vertical distances.
+#[cfg(test)]
 pub(super) fn edt_bounded(seeds: &[bool], w: usize, h: usize, reach: f32) -> Vec<f32> {
     edt_bounded_with_interrupt(seeds, w, h, reach, &Interrupt::NONE).unwrap_or_default()
 }
