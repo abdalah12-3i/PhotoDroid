@@ -232,3 +232,34 @@ Reviewed `crates/ui-egui/src/canvas/tool_input.rs` and the related retouch/paint
 - Brush-like tools share stroke input plumbing, but their release path branches into tool-specific commands in `retouch_ui.rs`. Shared pointer plumbing is not evidence that all brush-like algorithms are equivalent.
 
 This pass did not establish complete coverage for every tool. In particular, continue tracing the marquee variants, lasso variants, crop/frame/slice family, object selection, shapes, measurement tools, navigation tools and the remaining erasers/brushes through their engine commands and Android controls.
+
+
+### Selection, crop, vector and transform source review
+
+Reviewed `magnetic_lasso_ui.rs`, `perspective_crop_ui.rs`, `crop_ui.rs`, `vector_ui.rs`, `transform_tool.rs` and `canvas/selection.rs`.
+
+- Magnetic Lasso has a dedicated edge-following interaction, fastening points, straight/freehand modifiers, close/cancel behavior and a dedicated `select.magneticLasso` command. Source-level tests exist for its UI behavior.
+- Perspective Crop has a four-corner quadrilateral workflow, convexity validation, perspective grid, W/H output sizing and a dedicated `image.perspectiveCrop` commit path.
+- Crop has a separate crop-mode state machine, classic-mode option, rotate/resize/move gestures, aspect-ratio constraints, keyboard nudges and dedicated crop UI/tests.
+- Vector tools are routed through `vector_ui` and engine `shape.*` / `path.*` commands. Pen, Curvature Pen, path selection and shape editing have dedicated source modules and regression tests.
+- Free Transform has live preview and a single `edit.transform` commit path covering scale, rotate, skew, distort and perspective; warp has its own module and tests.
+- Selection movement distinguishes outline movement, cut-and-move, copy-and-move and floating-pixel workflows. This is more than a simple selection rectangle, but still needs mask/channel and touch verification.
+
+| Tool family | Current audit state | Evidence / remaining work |
+|---|---|---|
+| Magnetic Lasso | Implemented — source reviewed | Dedicated edge-following state machine and tests; verify stylus/touch edge tracking and large-canvas performance. |
+| Crop | Implemented — source reviewed | Dedicated mode state machine and tests; verify mobile options, crop presets and destructive/non-destructive behavior. |
+| Perspective Crop | Existing — unverified | Dedicated quad and perspective command found; verify output sizing, undo and touch corner manipulation. |
+| Pen / Curvature Pen / Path Selection | Existing — unverified | Dedicated vector handlers and regression tests found; inspect all anchor operations, direct selection, path persistence and mobile controls. |
+| Free Transform | Implemented — source reviewed | Live preview/commit and transform regression tests found; verify warp, masks, text/vector targets and touch handles. |
+| Selection move/copy/cut | Existing — unverified | Explicit selection drag modes found; verify channel masks, floating selections, modifier alternatives on touch and undo. |
+
+### Mobile All Tools search improvement
+
+The previous phone search matched only the canonical tool label. This made common terms such as “clone”, “wand”, “color picker”, “text” and “selection” fail when they were not literal substrings of the visible tool name.
+
+- Added additive English search aliases for common tool names and tasks in `mobile.rs`.
+- The visible labels remain canonical and the app chrome remains English-only.
+- Added regression tests for Clone Stamp, Magic Wand, Marquee selection, Eyedropper color picker and Type typography aliases, plus negative and empty-query cases.
+- This improves discoverability only; it does not change the underlying tool behavior.
+- No build or test run was performed, per the project release gate. Source compilation and test execution remain pending until the user authorizes builds after feature completion.
