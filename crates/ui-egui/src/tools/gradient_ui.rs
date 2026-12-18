@@ -328,7 +328,8 @@ fn finish(app: &mut PhotocraftApp) {
             report_command(app, result);
         }
         Drag::Edit { commit: Some((cmd, p)), moved: true, .. } => {
-            report_command(app, app.run(cmd, p));
+            let result = app.run(cmd, p);
+            report_command(app, result);
         }
         Drag::Edit { layer, grab, moved: false, .. } => click(app, layer, grab),
         Drag::Edit { .. } => {}
@@ -343,7 +344,8 @@ fn click(app: &mut PhotocraftApp, layer: LayerId, grab: Grab) {
     app.gradient.last_click = Some((grab, now));
     match grab {
         Grab::Line(t) => {
-            report_command(app, app.run(cmds::STOP, json!({"layer": layer.0, "action": "add", "location": t})));
+            let result = app.run(cmds::STOP, json!({"layer": layer.0, "action": "add", "location": t}));
+            report_command(app, result);
         }
         Grab::Stop(i) if double => edit_stop_color(app, layer, i),
         Grab::Start | Grab::End if double => {
@@ -658,7 +660,8 @@ pub fn editor_window(app: &mut PhotocraftApp, ctx: &egui::Context) {
                         .on_hover_text(tl!("Adds the current gradient to the Gradients panel"))
                         .clicked()
                     {
-                        report_command(app, app.run("gradient.presets.new", json!({})));
+                        let result = app.run("gradient.presets.new", json!({}));
+                        report_command(app, result);
                     }
                     show_panel = widgets::secondary_button(ui, tl!("Gradients"), 0.0).clicked();
                 });
@@ -681,7 +684,8 @@ pub fn options_changed(app: &mut PhotocraftApp, before: &crate::state::ToolOptio
     }
     let Some((l, ..)) = active_gradient(app) else { return };
     if o.gradient_blend_mode != before.gradient_blend_mode {
-        report_command(app, app.run("layer.setProps", json!({"layer": l.id.0, "blend": o.gradient_blend_mode.label()})));
+        let result = app.run("layer.setProps", json!({"layer": l.id.0, "blend": o.gradient_blend_mode.label()}));
+        report_command(app, result);
     }
     if o.gradient_style == before.gradient_style && o.gradient_reverse == before.gradient_reverse && o.gradient_dither == before.gradient_dither {
         return;
@@ -696,7 +700,8 @@ pub fn options_changed(app: &mut PhotocraftApp, before: &crate::state::ToolOptio
     if o.gradient_dither != before.gradient_dither {
         p["dither"] = json!(o.gradient_dither);
     }
-    report_command(app, app.run(cmds::SET, p));
+    let result = app.run(cmds::SET, p);
+    report_command(app, result);
 }
 
 /// Live mode: the options bar's Opacity sets a selected gradient fill layer's opacity, as a
@@ -714,7 +719,8 @@ pub fn opacity_changed(app: &mut PhotocraftApp, drag: Option<u64>) {
         if let Some(n) = drag {
             p["coalesce"] = json!(format!("gradient-tool-opacity:{n}"));
         }
-        report_command(app, app.run("layer.setProps", p));
+        let result = app.run("layer.setProps", p);
+        report_command(app, result);
     }
 }
 
