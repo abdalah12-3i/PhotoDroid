@@ -69,14 +69,17 @@ pub fn focus_area_with_interrupt(
     let step = super::scale_for(canvas, work_px.max(1_024));
     let img = sampler.rgb_scaled(canvas, step);
     if interrupt.cancelled() { return None; }
+    interrupt.progress(0.08);
     let (w, h) = (img.w, img.h);
     let s = sharpness(&img, noise);
     if interrupt.cancelled() { return None; }
+    interrupt.progress(0.38);
     let t = 0.05 + 0.9 * (1.0 - range.clamp(0.0, 1.0)).powi(2);
     let bin: Vec<f32> = s.iter().map(|v| if *v >= t { 1.0 } else { 0.0 }).collect();
     let r = (w.min(h) / 50).max(2);
     let smooth = guided_filter_color(&img, &bin, r, 1e-2);
     if interrupt.cancelled() { return None; }
+    interrupt.progress(0.70);
     let mask: Vec<bool> = smooth.iter().map(|v| *v >= 0.5).collect();
     let mask = clean_mask(&mask, w, h, 0.05, 0.02);
     if interrupt.cancelled() || !mask.iter().any(|v| *v) {
@@ -84,6 +87,7 @@ pub fn focus_area_with_interrupt(
     }
     // Soft upsampling: bilinear field, steepened to about a working pixel of transition.
     let field: Vec<f32> = mask.iter().zip(&smooth).map(|(m, v)| if *m { v.clamp(0.5, 1.0) } else { v.clamp(0.0, 0.5) }).collect();
+    interrupt.progress(0.80);
     let (fw, fh) = (canvas.width() as usize, canvas.height() as usize);
     let st = step as f32;
     let mut out = vec![0u8; fw * fh];
@@ -111,5 +115,6 @@ pub fn focus_area_with_interrupt(
     if interrupt.cancelled() {
         return None;
     }
+    interrupt.progress(1.0);
     super::trim_region(Region { bbox: canvas, mask: out })
 }
