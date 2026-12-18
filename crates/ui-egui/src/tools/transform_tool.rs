@@ -334,7 +334,7 @@ pub const HANDLE_PX: f64 = 12.0;
 
 /// [`HANDLE_PX`] in document pixels at the current zoom.
 pub fn handle_tolerance(app: &PhotocraftApp) -> f64 {
-    HANDLE_PX / app.point_zoom().max(0.01) as f64
+    crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_PX, 20.0) / app.point_zoom().max(0.01) as f64
 }
 
 /// End a handle drag whose release a modal sampler consumed, preserving the transform. Its snapping
