@@ -2098,7 +2098,7 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
     });
     let t = Tokens::get(ctx);
     let screen = ctx.content_rect();
-    let mut action: Option<&str> = None;
+    let mut action: Option<&'static str> = None;
     let mut events: Vec<ToolEvent> = Vec::new();
     let mut mods = egui::Modifiers::NONE;
     let mut edit: Option<Value> = None;
