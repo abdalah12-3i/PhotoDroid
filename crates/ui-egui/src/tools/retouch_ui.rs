@@ -661,7 +661,9 @@ fn cam_integer_popup(ui: &mut egui::Ui, id: &str, name: &str, value: &mut f32, l
 
 /// The ▾ beside a Content-Aware Move amount: its pop-up slider snaps to whole numbers in `lo..=hi`.
 fn cam_amount_slider(ui: &mut egui::Ui, name: &str, value: &mut f32, lo: f32, hi: f32, tip: &str) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(14.0, 22.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 14.0);
+    let (rect, resp) = ui.allocate_exact_size(if phone { vec2(target, target) } else { vec2(14.0, 22.0) }, egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
     let resp = resp.on_hover_text(tl!(tip));
     let popup = egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
