@@ -732,3 +732,27 @@ This pass continues phone usability and transactional reliability across non-can
 - Variables fields wrap in source, but portrait / landscape layout, software keyboard occlusion, long Japanese / Arabic names, and small-screen focus handling remain unverified.
 - Source was re-read after the edits. No build, cargo check, tests, APK, GitHub Actions workflow or physical-device session was run.
 - The editing-tools phase remains open. Continue the remaining Artboard placeholders only when their behavior is established, then finish command coverage, layer/mask/channel behavior, filters/colour, file I/O and recovery. Typography and AI remain deferred.
+
+### Preset touch navigation and Brush Settings failure-state correction — 2026-12-18
+
+This follow-up closes two small but important gaps found while reviewing the previous mobile-panel batch.
+
+#### Preset group ordering on touch
+
+- Preset group headers are 44-point rows on phones and use click-only touch sensing so the browser can scroll naturally.
+- Because that intentionally stops a finger swipe from being captured as a desktop drag-to-reorder gesture, the long-press group menu now offers Move Up / Move Down. The options use the current displayed folder order and disable movement beyond either end.
+- The same long-press menu retains Rename Group and Delete Group. Desktop drag-to-reorder remains unchanged.
+
+#### Brush Settings command rejection
+
+- The Brush Settings panel's shared send helper previously stored a rejected tools.setBrush error as ordinary status text and still returned success.
+- That false success could advance the gesture coalescing token even though the engine rejected the edit. A subsequent change in the same physical gesture could then be split into a separate history operation.
+- The helper now marks the status as an error and returns false when the engine rejects the brush update. A failed edit no longer completes the gesture; successful edits retain their existing coalescing behavior.
+- Added a source regression case using an invalid brush size. It checks error styling, unchanged brush state, no journal entry and a false completion result. The test was added but **not run**.
+
+#### Verification boundary
+
+- The preset-browser, Pattern Picker, Layer Comp, Variables dialog and Brush Settings source was re-read after changes.
+- No build, cargo check, test suite, APK, GitHub Actions workflow or physical-device session was run.
+- The preset reorder menu on touch and the new Brush Settings regression case remain uncompiled / unexecuted. Portrait / landscape list density, long-press behavior, and undo coalescing on real Android hardware remain to be verified after the explicit verification gate.
+- The editing-tools phase remains open. The Artboard options documented earlier are still placeholders; no speculative no-op commands were added. Continue the remaining tool-command, layer/mask/channel, color/filter, file I/O and recovery audit before typography or AI.
