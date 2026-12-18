@@ -597,3 +597,32 @@ This follow-up moves several high-cost selection operations away from the immedi
 - All changes remain on pixo-dev. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
 - The added regression tests remain unexecuted. Native worker dispatch, cooperative/wasm behavior, cancellation races, job history application, memory ceilings and Galaxy A02 Android 11 touch behavior remain unverified.
 - The editing-tools phase is not yet closed. Typography and AI remain deferred until the remaining tool/command audit and source fixes are complete. Any verification build or test run remains gated on the user's explicit approval.
+
+### Follow-up: finish heavy selection work off the UI thread — 2026-12-18
+
+This pass continues the selection-performance work. All changes are source-only and remain uncompiled / untested under the user's verification gate.
+
+#### Select and Mask output preparation
+
+- The asynchronous Select and Mask job previously returned the refined mask to the UI thread, then performed decontamination, masked-pixel extraction and output-surface cloning inside the job's apply callback.
+- Those potentially large pixel operations now run in the worker before the result is published. The worker prepares the output surface and optional layer mask; the apply callback is left with the document/history transaction and, for a new document, lightweight document metadata setup.
+- Cancellation is checked before and after decontamination / masked-copy preparation. Those two underlying operations do not yet accept an interrupt internally, so cancellation may wait for the current operation to finish. Their temporary peak memory also remains to be profiled on a 32-bit handset.
+
+#### Out of Gamut / Color Range
+
+- The Out of Gamut preset previously called the full-canvas flatten path, allocating a second full RGBA composite before creating its one-byte mask.
+- It now renders the document composite in 64-row strips, writes directly into the output mask, validates every strip's expected pixel dimensions, and checks cancellation periodically while evaluating pixels. This avoids holding a second full-canvas composite for the entire operation.
+- Color Range connects the strip renderer to its existing job interrupt and maps its progress into the Out of Gamut stage. The existing Color Range area cap still applies before dispatch.
+- The general gamut_mask API remains available and delegates to the interruptible implementation with a never-cancel interrupt, preserving its existing callers.
+
+#### Remaining selection-kernel work
+
+- Expand / Contract / Border / Smooth / Feather remain background jobs, so they do not block the immediate UI command path. Their distance-transform, morphology and separable blur kernels still do not accept the job interrupt internally. Cancellation is observed before and after the active kernel; it may therefore wait for that kernel to finish.
+- The next engineering target is to thread cancellation through the distance-transform and mask-blur internals without reducing native parallel performance or changing the existing pixel results. Any change must preserve the current exactness / oracle coverage and be checked on both ARM32 and ARM64 before release verification.
+- Object Selection, Quick Selection, Select Subject, Focus Area, Magic Wand, Grow / Similar and Select and Mask now have background-job routes in source. This improves responsiveness but is not proof of acceptable peak memory on the Galaxy A02.
+
+#### Verification boundary
+
+- Source was re-read after the edits. No build, cargo check, test suite, APK, GitHub Actions workflow or physical-device session was run.
+- The Select and Mask output-worker change and Out of Gamut strip renderer remain uncompiled and unexecuted. Worker result types, command history behavior, cancellation races, output parity, ICC/gamut parity and memory peaks still require the deferred verification pass.
+- The editing-tools phase remains open. Next after the selection-kernel work is a systematic tool-by-tool options and engine-behavior audit, followed by menu-command, layer/channel/mask, color/filter, file I/O and recovery coverage. Typography and AI remain deferred.
