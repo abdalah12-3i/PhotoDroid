@@ -38,12 +38,21 @@ pub fn sharpness(img: &super::RgbImage, noise: f32) -> Vec<f32> {
     e.iter().map(|v| ((v / p99.max(1e-6)).min(1.0) - floor).max(0.0) / (1.0 - floor).max(1e-3)).collect()
 }
 
-/// Focus Area selection over `canvas`.
+/// Focus Area selection over `canvas` using the default working-resolution budget.
 pub fn focus_area(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32) -> Option<Region> {
+    focus_area_with_budget(sampler, canvas, range, noise, WORK_PX)
+}
+
+/// Focus Area selection with an explicit working-resolution budget.
+///
+/// Keeping the analysis copy bounded is important on 32-bit mobile devices: the returned mask is
+/// still full-resolution, but the intermediate sharpness, guided-filter and saliency buffers scale
+/// with this budget. Budgets below 1,024 pixels are raised to avoid degenerate analysis.
+pub fn focus_area_with_budget(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32, work_px: usize) -> Option<Region> {
     if canvas.width() < 4 || canvas.height() < 4 {
         return None;
     }
-    let step = super::scale_for(canvas, WORK_PX);
+    let step = super::scale_for(canvas, work_px.max(1_024));
     let img = sampler.rgb_scaled(canvas, step);
     let (w, h) = (img.w, img.h);
     let s = sharpness(&img, noise);
