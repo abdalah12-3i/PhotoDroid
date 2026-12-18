@@ -231,18 +231,28 @@ fn viewport(app: &mut PhotocraftApp, ui: &mut egui::Ui, fields: &mut Map<String,
         .and_then(Value::as_array)
         .and_then(|a| Some(egui::vec2(a.first()?.as_u64()? as f32, a.get(1)?.as_u64()? as f32)))
         .unwrap_or(image.texture.size_vec2());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let preview_width = if phone { (ui.ctx().content_rect().width() - 24.0).clamp(160.0, 360.0) } else { 360.0 };
+    let preview_height = if phone { (ui.ctx().content_rect().height() * 0.32).clamp(140.0, 220.0) } else { 220.0 };
     egui::Frame::new().fill(Tokens::get(ui.ctx()).canvas).stroke(egui::Stroke::new(1.0, Tokens::get(ui.ctx()).field_border)).show(ui, |ui| {
-        ui.set_width(360.0);
-        egui::ScrollArea::both().id_salt("smart-filter-image").auto_shrink([false, false]).min_scrolled_height(220.0).max_height(220.0).show(ui, |ui| {
-            ui.add(egui::Image::new(&image.texture).fit_to_exact_size(size * zoom / 100.0));
-        });
+        ui.set_width(preview_width);
+        egui::ScrollArea::both()
+            .id_salt("smart-filter-image")
+            .auto_shrink([false, false])
+            .min_scrolled_height(preview_height)
+            .max_height(preview_height)
+            .show(ui, |ui| {
+                ui.add(egui::Image::new(&image.texture).fit_to_exact_size(size * zoom / 100.0));
+            });
     });
+    ui.spacing_mut().interact_size.y = if phone { 40.0 } else { ui.spacing().interact_size.y };
+    let zoom_button_width = if phone { 44.0 } else { 32.0 };
     ui.horizontal(|ui| {
-        if widgets::secondary_button(ui, "−", 32.0).clicked() {
+        if widgets::secondary_button(ui, "−", zoom_button_width).clicked() {
             fields.insert("__zoom".into(), json!((zoom / 2.0).max(0.1)));
         }
         ui.label(format!("{zoom:.1}%"));
-        if widgets::secondary_button(ui, "+", 32.0).clicked() {
+        if widgets::secondary_button(ui, "+", zoom_button_width).clicked() {
             fields.insert("__zoom".into(), json!((zoom * 2.0).min(800.0)));
         }
     });
