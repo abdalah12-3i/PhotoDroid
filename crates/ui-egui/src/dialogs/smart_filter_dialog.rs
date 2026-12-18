@@ -245,7 +245,9 @@ fn viewport(app: &mut PhotocraftApp, ui: &mut egui::Ui, fields: &mut Map<String,
                 ui.add(egui::Image::new(&image.texture).fit_to_exact_size(size * zoom / 100.0));
             });
     });
-    ui.spacing_mut().interact_size.y = if phone { 40.0 } else { ui.spacing().interact_size.y };
+    if phone {
+        ui.spacing_mut().interact_size.y = 40.0;
+    }
     let zoom_button_width = if phone { 44.0 } else { 32.0 };
     ui.horizontal(|ui| {
         if widgets::secondary_button(ui, "−", zoom_button_width).clicked() {
