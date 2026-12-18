@@ -32,6 +32,13 @@ use crate::{PhotocraftApp, i18n, icons, menus, notices, panels, virtual_input};
 pub const PHONE_MAX_SIDE: f32 = 600.0;
 /// A touch target: 44 points, the smallest size the platforms recommend.
 const TOUCH: f32 = 44.0;
+
+/// Screen-space hit radius for small canvas handles.
+/// Keep mouse precision on desktop; give finger-driven controls a practical reach on phones.
+#[inline]
+pub(crate) fn canvas_hit_radius(phone_layout: bool, desktop_points: f64, phone_points: f64) -> f64 {
+    if phone_layout { phone_points } else { desktop_points }
+}
 /// The top bar's height.
 pub(crate) const TOP_BAR: f32 = 48.0;
 /// The options row's height.
@@ -3280,5 +3287,13 @@ mod tests {
         sanitize_touch_events(&ctx, &mut cancel_input);
         frame(&ctx, true, cancel_input, |_| {});
         assert!(!ctx.input(|i| i.pointer.primary_down()), "TouchPhase::Cancel releases the primary button");
+    }
+
+    #[test]
+    fn canvas_hit_radius_uses_phone_reach_only_in_phone_layout() {
+        assert_eq!(canvas_hit_radius(false, 6.0, 20.0), 6.0);
+        assert_eq!(canvas_hit_radius(true, 6.0, 20.0), 20.0);
+        assert_eq!(canvas_hit_radius(false, 12.0, 22.0), 12.0);
+        assert_eq!(canvas_hit_radius(true, 12.0, 22.0), 22.0);
     }
 }
