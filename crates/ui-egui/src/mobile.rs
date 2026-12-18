@@ -1721,7 +1721,9 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::RotateView => &["rotate canvas view", "canvas rotation"],
         _ => &[],
     };
-    aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
+    // Keep one-character searches useful without letting a single letter inside a long alias
+    // make unrelated tools appear. Canonical labels still support one-character substring search.
+    query.chars().count() >= 2 && aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
 }
 
 /// Number of columns in the phone's All Tools grid, sized for readable touch targets.
@@ -2802,6 +2804,8 @@ mod tests {
         assert!(all_tools_search_matches(Tool::SliceSelect, "select slice"));
         assert!(all_tools_search_matches(Tool::Frame, "placeholder frame"));
         assert!(!all_tools_search_matches(Tool::Brush, "clone"));
+        // A single letter inside an alias must not make an unrelated tool match.
+        assert!(!all_tools_search_matches(Tool::MixerBrush, "a"));
         assert!(all_tools_search_matches(Tool::Brush, ""));
     }
 
