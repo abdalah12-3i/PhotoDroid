@@ -32,6 +32,8 @@ use crate::{PhotocraftApp, i18n, icons, menus, notices, panels, virtual_input};
 pub const PHONE_MAX_SIDE: f32 = 600.0;
 /// A touch target: 44 points, the smallest size the platforms recommend.
 const TOUCH: f32 = 44.0;
+/// Radius for a 44-point touch target around canvas handles.
+pub(crate) const PHONE_CANVAS_HANDLE_RADIUS: f64 = 22.0;
 
 /// Screen-space hit radius for small canvas handles.
 /// Keep mouse precision on desktop; give finger-driven controls a practical reach on phones.
@@ -1397,6 +1399,7 @@ fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .exact_size(OPTIONS_ROW)
         .frame(Frame::NONE.fill(t.chrome).inner_margin(Margin::symmetric(6, 0)))
         .show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = TOUCH;
             // The desktop bar's separators: the strip is drawn between two rules.
             let r = ui.max_rect();
             if downward_strip_swipe(ui, r) {
@@ -1475,13 +1478,15 @@ fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         ui.heading("All Tools");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            close = icons::button(ui, "x", 40.0, false, "Close").clicked();
+                            close = icons::button(ui, "x", TOUCH, false, "Close").clicked();
                         });
                     });
-                    ui.add(
+                    let search_width = ui.available_width();
+                    ui.add_sized(
+                        vec2(search_width, TOUCH),
                         egui::TextEdit::singleline(&mut query)
                             .hint_text("Search tools…")
-                            .desired_width(f32::INFINITY),
+                            .desired_width(search_width),
                     );
                     ui.add_space(4.0);
 
@@ -2847,6 +2852,13 @@ mod tests {
         // A single letter inside an alias must not make an unrelated tool match.
         assert!(!all_tools_search_matches(Tool::MixerBrush, "a"));
         assert!(all_tools_search_matches(Tool::Brush, ""));
+    }
+
+    #[test]
+    fn canvas_handle_hit_radius_matches_a_44_point_touch_target() {
+        assert_eq!(PHONE_CANVAS_HANDLE_RADIUS * 2.0, 44.0);
+        assert_eq!(canvas_hit_radius(true, 7.0, PHONE_CANVAS_HANDLE_RADIUS), 22.0);
+        assert_eq!(canvas_hit_radius(false, 7.0, PHONE_CANVAS_HANDLE_RADIUS), 7.0);
     }
 
     #[test]
