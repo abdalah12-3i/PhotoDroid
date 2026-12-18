@@ -1691,6 +1691,39 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::Dodge => &["lighten"],
         crate::state::Tool::Burn => &["darken"],
         crate::state::Tool::Sponge => &["saturation", "desaturate"],
+        crate::state::Tool::Artboard => &["art board", "canvas group", "layout board"],
+        crate::state::Tool::ColorSampler => &["color sample", "colour sample", "sample point", "color readout"],
+        crate::state::Tool::Ruler => &["measure", "measurement", "distance", "angle"],
+        crate::state::Tool::Note => &["annotation", "comment", "canvas note"],
+        crate::state::Tool::Count => &["count objects", "counter", "object count"],
+        crate::state::Tool::ColorReplacement => &["replace color", "replace colour", "color swap", "colour swap"],
+        crate::state::Tool::MixerBrush => &["wet brush", "mix paint", "paint mixer"],
+        crate::state::Tool::Pencil => &["hard brush", "pixel pencil", "pixel art"],
+        crate::state::Tool::RedEye => &["red eye removal", "eye correction"],
+        crate::state::Tool::ContentAwareMove => &["move object", "content aware move", "reposition object"],
+        crate::state::Tool::HistoryBrush => &["history paint", "restore from history"],
+        crate::state::Tool::ArtHistoryBrush => &["artistic history", "painterly history"],
+        crate::state::Tool::AddAnchorPoint => &["add point", "add node", "insert anchor"],
+        crate::state::Tool::DeleteAnchorPoint => &["remove point", "delete node", "remove anchor"],
+        crate::state::Tool::ConvertPoint => &["convert anchor", "corner smooth point", "change node"],
+        crate::state::Tool::DirectSelection => &["select anchors", "edit path points", "node selection"],
+        crate::state::Tool::PathSelection => &["select path", "move path", "path object"],
+        crate::state::Tool::Rectangle => &["rectangle shape", "box shape"],
+        crate::state::Tool::EllipseShape => &["circle shape", "oval shape"],
+        crate::state::Tool::Triangle => &["triangle shape"],
+        crate::state::Tool::Polygon => &["polygon shape", "multi sided shape"],
+        crate::state::Tool::Star => &["star shape"],
+        crate::state::Tool::Line => &["line shape", "straight line"],
+        crate::state::Tool::CustomShape => &["shape library", "custom vector shape"],
+        crate::state::Tool::Slice => &["web slice", "export slice", "slice regions"],
+        crate::state::Tool::SliceSelect => &["select slice", "edit slice", "slice selector"],
+        crate::state::Tool::Frame => &["image frame", "placeholder frame", "frame mask"],
+        crate::state::Tool::RotateView => &["rotate canvas view", "canvas rotation"],
+        crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => &["text selection", "type selection", "glyph selection"],
+        crate::state::Tool::SingleRowMarquee => &["horizontal pixel selection", "one pixel row"],
+        crate::state::Tool::SingleColumnMarquee => &["vertical pixel selection", "one pixel column"],
+        crate::state::Tool::BackgroundEraser => &["remove background color", "background removal brush"],
+        crate::state::Tool::MagicEraser => &["magic delete", "contiguous color erase"],
         _ => &[],
     };
     aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
@@ -2768,6 +2801,11 @@ mod tests {
         assert!(all_tools_search_matches(Tool::RectMarquee, "selection"));
         assert!(all_tools_search_matches(Tool::Eyedropper, "color picker"));
         assert!(all_tools_search_matches(Tool::Type, "typography"));
+        assert!(all_tools_search_matches(Tool::MixerBrush, "wet brush"));
+        assert!(all_tools_search_matches(Tool::ColorSampler, "sample point"));
+        assert!(all_tools_search_matches(Tool::AddAnchorPoint, "insert anchor"));
+        assert!(all_tools_search_matches(Tool::SliceSelect, "select slice"));
+        assert!(all_tools_search_matches(Tool::Frame, "placeholder frame"));
         assert!(!all_tools_search_matches(Tool::Brush, "clone"));
         assert!(all_tools_search_matches(Tool::Brush, ""));
     }
