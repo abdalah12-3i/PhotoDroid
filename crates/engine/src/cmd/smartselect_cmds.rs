@@ -319,8 +319,24 @@ fn object_selection(s: &mut Session, p: &Value) -> Result<Value> {
     let all_layers = b(p, "sampleAllLayers", false);
     let d = s.active().ok_or(EngineError::NoDocument)?;
     check_sampled_pixels(&d.doc, d.active_layer, all_layers, rect)?;
-    let region = with_sampler(s, all_layers, |smp, doc| grabcut::object_select(smp, doc.bounds(), rect, 160_000))?;
-    apply(s, "Object Selection", region.as_ref(), mode(p, "replace"))
+    let doc = std::sync::Arc::clone(&d.doc);
+    let layer = d.active_layer;
+    let selection_mode = mode(p, "replace");
+    crate::jobs::run(
+        s,
+        "Object Selection",
+        true,
+        move |ctx| {
+            let region = with_doc_sampler(&doc, layer, all_layers, |sampler, source| {
+                ctx.stage(0.0, 1.0, "Object Selection", |interrupt| {
+                    grabcut::object_select_with(sampler, source.bounds(), rect, 160_000, interrupt)
+                        .map_err(|_| EngineError::Cancelled)
+                })
+            })?;
+            Ok(region)
+        },
+        move |s, region| apply(s, "Object Selection", region.as_ref(), selection_mode),
+    )
 }
 
 /// Select Subject's last result (#2865), so running it again on unchanged pixels answers at
