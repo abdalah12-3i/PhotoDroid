@@ -181,10 +181,14 @@ fn send(app: &mut PhotocraftApp, before: &BrushSettings, after: &BrushSettings, 
     if let Some(k) = key {
         p["coalesce"] = json!(k);
     }
-    if let Err(e) = app.run("tools.setBrush", p) {
-        app.ui.status = e;
+    match app.run("tools.setBrush", p) {
+        Ok(_) => true,
+        Err(error) => {
+            app.ui.status = error;
+            app.ui.status_error = true;
+            false
+        }
     }
-    true
 }
 
 const GESTURE: &str = "brush-set-gesture";
