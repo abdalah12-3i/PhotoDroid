@@ -379,7 +379,8 @@ struct GroupHeaderContext<'a> {
 
 fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderContext<'_>) -> (Rect, Option<Pos2>, Option<Pos2>) {
     let GroupHeaderContext { panel, open, state, tokens, events } = context;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click_and_drag());
+    let header_height = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), header_height), crate::mobile::row_sense(ui.ctx()));
     if response.hovered() || response.dragged() {
         ui.painter().rect_filled(rect, 2.0, tokens.hover.gamma_multiply(0.5));
     }
@@ -422,10 +423,16 @@ pub(crate) fn browser(
     thumb: &mut dyn FnMut(&egui::Ui, Rect, usize, usize),
 ) -> Vec<Ev> {
     let t = Tokens::get(ui.ctx());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let Place { canvas, max_h, new_tip, flush } = place;
     let mut ev = Vec::new();
     let size = *st.sizes.get(panel).unwrap_or(&40.0);
+    let cell_size = if phone { size.max(44.0) } else { size };
     let list = size <= MIN_THUMB + 0.5;
+    let list_row_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
     let selected = st.selected.get(panel).cloned();
     // Rename field (Photoshop opens a small dialog; inline keeps the panel modeless).
     if let Some((p, key, mut text)) = st.renaming.clone().filter(|r| r.0 == panel) {
@@ -486,10 +493,10 @@ pub(crate) fn browser(
                 let pad = if list { 0.0 } else { GRID_INSET };
                 let gap = if list || flush { 0.0 } else { GRID_GAP };
                 let (cell, cols) = if list {
-                    (vec2(w, 24.0), 1)
+                    (vec2(w, list_row_height), 1)
                 } else {
-                    let cols = ((w - pad + gap) / (size + gap)).floor().max(1.0) as usize;
-                    (vec2(size, size), cols)
+                    let cols = ((w - pad + gap) / (cell_size + gap)).floor().max(1.0) as usize;
+                    (vec2(cell_size, cell_size), cols)
                 };
                 let rows = g.items.len().div_ceil(cols);
                 let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (cell.y + gap) + 2.0), Sense::hover());
@@ -611,22 +618,22 @@ pub(crate) fn browser(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut s = size;
-        ui.add_sized(vec2(90.0, 18.0), egui::Slider::new(&mut s, MIN_THUMB..=96.0).show_value(false))
+        ui.add_sized(vec2(90.0, crate::mobile::touch_control_size(ui.ctx(), 18.0)), egui::Slider::new(&mut s, MIN_THUMB..=96.0).show_value(false))
             .accessible_name(tl!("Thumbnail size (smallest: list)"))
             .on_hover_text(tl!("Thumbnail size (smallest: list)"));
         if (s - size).abs() > 0.01 {
             st.sizes.insert(panel.to_string(), s);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, crate::icons::FOOTER_DELETE, crate::icons::FOOTER_SIZE, false, tl!("Delete")).clicked()
+            if crate::icons::button(ui, crate::icons::FOOTER_DELETE, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, tl!("Delete")).clicked()
                 && let Some(k) = selected.clone()
             {
                 ev.push(Ev::Delete(k));
             }
-            if crate::icons::button(ui, crate::icons::FOOTER_NEW, crate::icons::FOOTER_SIZE, false, new_tip).clicked() {
+            if crate::icons::button(ui, crate::icons::FOOTER_NEW, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, new_tip).clicked() {
                 ev.push(Ev::New);
             }
-            if crate::icons::button(ui, crate::icons::FOOTER_NEW_GROUP, crate::icons::FOOTER_SIZE, false, tl!("Create new group")).clicked() {
+            if crate::icons::button(ui, crate::icons::FOOTER_NEW_GROUP, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, tl!("Create new group")).clicked() {
                 ev.push(Ev::NewGroup);
             }
         });
