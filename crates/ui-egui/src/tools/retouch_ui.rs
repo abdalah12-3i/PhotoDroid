@@ -740,7 +740,7 @@ fn content_aware_move_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 /// Options bar for the retouching and smart-selection tools. Returns false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
     if !tool.is_brushlike() && !matches!(tool, Tool::QuickSelection | Tool::ObjectSelection | Tool::Patch | Tool::ContentAwareMove | Tool::RedEye)
-        || matches!(tool, Tool::Brush | Tool::Pencil | Tool::MixerBrush | Tool::Eraser)
+        || matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser)
     {
         return false;
     }
@@ -751,6 +751,47 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
     let composite = crate::canvas::paint_target(app).as_str() == Some("pixels");
     let o = &mut app.ui.tool_options;
     match tool {
+        Tool::MixerBrush => {
+            let before = app.session.tools.brush.clone();
+            let (mut wet, mut load, mut mix, mut flow) = {
+                let m = &app.session.tools.brush.mixer;
+                (m.wet * 100.0, m.load * 100.0, m.mix * 100.0, m.flow * 100.0)
+            };
+            opt(ui, tl!("Wet:"));
+            crate::widgets::value_field(ui, &mut wet, 0.0..=100.0, "%", 52.0);
+            opt(ui, tl!("Load:"));
+            crate::widgets::value_field(ui, &mut load, 0.0..=100.0, "%", 52.0);
+            opt(ui, tl!("Mix:"));
+            crate::widgets::value_field(ui, &mut mix, 0.0..=100.0, "%", 52.0);
+            opt(ui, tl!("Flow:"));
+            crate::widgets::value_field(ui, &mut flow, 0.0..=100.0, "%", 52.0);
+            {
+                let m = &mut app.session.tools.brush.mixer;
+                m.wet = wet / 100.0;
+                m.load = load / 100.0;
+                m.mix = mix / 100.0;
+                m.flow = flow / 100.0;
+                crate::widgets::checkbox(ui, &mut m.sample_all_layers, tl!("Sample All Layers"));
+                crate::widgets::checkbox(ui, &mut m.clean_after_stroke, tl!("Clean After Stroke"));
+                crate::widgets::checkbox(ui, &mut m.load_after_stroke, tl!("Load After Stroke"));
+            }
+            crate::brush_panel::commit_gesture(app, ui.ctx(), &before, &app.session.tools.brush);
+            crate::widgets::vline(ui, 22.0);
+            if crate::widgets::secondary_button(ui, tl!("Load Brush"), 0.0).clicked() {
+                if let Err(e) = app.run("brush.mixer.load", json!({})) {
+                    app.ui.status = e;
+                    app.ui.status_error = true;
+                }
+            }
+            if crate::widgets::secondary_button(ui, tl!("Clean Brush"), 0.0).clicked() {
+                if let Err(e) = app.run("brush.mixer.clean", json!({})) {
+                    app.ui.status = e;
+                    app.ui.status_error = true;
+                }
+            }
+            let loaded = app.session.tools.mixer.reservoir.is_some();
+            opt(ui, if loaded { tl!("Reservoir: Loaded") } else { tl!("Reservoir: Empty") });
+        }
         Tool::SpotHealing => {
             opt(ui, tl!("Type:"));
             for (k, l) in [("contentAware", tl!("Content-Aware")), ("createTexture", tl!("Create Texture")), ("proximityMatch", tl!("Proximity Match"))] {
