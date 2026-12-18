@@ -351,6 +351,62 @@ fn section_list(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut BrushSetting
     });
 }
 
+/// Compact section navigation for the phone: all thirteen sections remain reachable in one
+/// horizontal strip, while the selected section's controls get the full panel width below.
+fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut BrushSettings) {
+    ui.spacing_mut().interact_size.y = 40.0;
+    egui::ScrollArea::horizontal()
+        .id_salt("brush-settings-phone-sections")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (brushes, response) = (ui.add_sized(vec2(112.0, 40.0), egui::Button::new(tl!("Brushes"))), ());
+                let _ = response;
+                if brushes.clicked() {
+                    let _ = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({}));
+                }
+                for (i, (name, _)) in SECTIONS.iter().enumerate() {
+                    let toggle_only = checkbox_only(i);
+                    let enabled = section_flag(b, i).is_some_and(|flag| *flag);
+                    let selected = !toggle_only && app.ui.brush_section == i;
+                    let label = if toggle_only {
+                        format!("{} {}", if enabled { "✓" } else { "○" }, tl!(*name))
+                    } else {
+                        tl!(*name).to_owned()
+                    };
+                    let response = ui.add_sized(vec2(132.0, 40.0), egui::Button::new(label).selected(selected || (toggle_only && enabled)));
+                    if response.clicked() {
+                        if toggle_only {
+                            if let Some(flag) = section_flag(b, i) {
+                                *flag = !*flag;
+                            }
+                        } else {
+                            app.ui.brush_section = i;
+                            if let Some(flag) = section_flag(b, i) {
+                                *flag = true;
+                            }
+                        }
+                    }
+                    if let Some(locked) = section_lock(b, i).map(|flag| *flag) {
+                        let response = icons::button(
+                            ui,
+                            if locked { "lock" } else { "lock-open" },
+                            40.0,
+                            locked,
+                            if locked { tl!("Unlock section settings") } else { tl!("Lock section settings") },
+                        );
+                        if response.clicked()
+                            && let Some(flag) = section_lock(b, i)
+                        {
+                            *flag = !*flag;
+                        }
+                    }
+                }
+            });
+        });
+}
+
 fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
     let before = app.session.tools.brush.clone();
@@ -361,55 +417,80 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         app.ui.brush_section = 0;
     }
     let section = app.ui.brush_section;
-    ui.horizontal_top(|ui| {
-        section_list(app, ui, &mut b);
-        widgets::vline(ui, 482.0);
-        ui.vertical(|ui| {
-            ui.set_width(WIDTH - 190.0);
-            // No title above the options (#3477): the selected row in the list names them, as
-            // in Photoshop, and the line is better spent on the options.
-            let on = section_flag(&mut b, section).is_none_or(|f| *f);
-            egui::ScrollArea::vertical().id_salt(("brush-section", section)).max_height(450.0).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_width(WIDTH - 204.0);
-                // A section that's off shows its options greyed out (Photoshop). A tip picked in
-                // the grid copies the tip fields only — the dynamics sections stay (Photoshop).
-                // The picked preset is recorded by name (`brush.presets.setCurrent`, identity, so
-                // look-alike duplicates stay distinct), since the engine can't infer it from the
-                // brush afterwards.
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let on = section_flag(&mut b, section).is_none_or(|flag| *flag);
+    if phone {
+        section_tabs_mobile(app, ui, &mut b);
+        ui.add_space(4.0);
+        let body_height = (ui.ctx().content_rect().height() - 260.0).clamp(140.0, 360.0);
+        egui::ScrollArea::both()
+            .id_salt(("brush-section-phone", section))
+            .max_height(body_height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.add_enabled_ui(on, |ui| {
                     section_body(ui, &mut b, section, &app.session.tools.presets, app.session.tools.current_preset.as_deref(), app.ui.tool)
                 })
                 .inner
                 .inspect(|name| run_or_status(app, "brush.presets.setCurrent", json!({ "name": name })));
             });
+    } else {
+        ui.horizontal_top(|ui| {
+            section_list(app, ui, &mut b);
+            widgets::vline(ui, 482.0);
+            ui.vertical(|ui| {
+                ui.set_width(WIDTH - 190.0);
+                // No title above the options (#3477): the selected row in the list names them, as
+                // in Photoshop, and the line is better spent on the options.
+                egui::ScrollArea::vertical().id_salt(("brush-section", section)).max_height(450.0).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_width(WIDTH - 204.0);
+                    // A section that's off shows its options greyed out (Photoshop).
+                    ui.add_enabled_ui(on, |ui| {
+                        section_body(ui, &mut b, section, &app.session.tools.presets, app.session.tools.current_preset.as_deref(), app.ui.tool)
+                    })
+                    .inner
+                    .inspect(|name| run_or_status(app, "brush.presets.setCurrent", json!({ "name": name })));
+                });
+            });
         });
-    });
+    }
     ui.add_space(6.0);
     widgets::hairline(ui);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(STRIP.0 as f32, STRIP.1 as f32), Sense::hover());
+        let preview_size = if phone {
+            vec2((ui.available_width() * 0.52).clamp(120.0, 190.0), 56.0)
+        } else {
+            vec2(STRIP.0 as f32, STRIP.1 as f32)
+        };
+        let (r, _) = ui.allocate_exact_size(preview_size, Sense::hover());
         ui.painter().rect_filled(r, t.radius_sm, t.field);
         let tex = brush_preview::stroke_texture(ui.ctx(), "settings-strip", &b, STRIP.0, STRIP.1, t.text);
         ui.painter().image(tex.id(), r, full_uv(), Color32::WHITE);
-        ui.vertical(|ui| {
-            let new = icons::button(ui, "square-plus", 24.0, false, tl!("Create new brush from these settings"));
+        let action_size = if phone { 40.0 } else { 24.0 };
+        let mut actions = |ui: &mut egui::Ui| {
+            let new = icons::button(ui, "square-plus", action_size, false, tl!("Create new brush from these settings"));
             if crate::brush_picker::named(new, "Create new brush from these settings").clicked() {
                 crate::brush_preset_dialog::open(app, Some(&b));
             }
-            if icons::button(ui, "undo-2", 24.0, false, tl!("Reset the brush to the defaults")).clicked() {
+            if icons::button(ui, "undo-2", action_size, false, tl!("Reset the brush to the defaults")).clicked() {
                 b = BrushSettings { color: b.color, background: b.background, smoothing: b.smoothing.clone(), locks: b.locks.clone(), ..Default::default() };
             }
             // Overwrite the preset the current brush was picked from (Photoshop's "update the
             // selected brush"): no new preset, the brush keeps its place in the list.
             let current = app.session.tools.current_preset.clone().filter(|n| app.session.tools.presets.iter().any(|p| p.name.eq_ignore_ascii_case(n)));
-            let update =
-                ui.add_enabled_ui(current.is_some(), |ui| icons::button(ui, "check", 24.0, false, tl!("Update the current brush with these settings"))).inner;
+            let update = ui.add_enabled_ui(current.is_some(), |ui| icons::button(ui, "check", action_size, false, tl!("Update the current brush with these settings"))).inner;
             update.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, current.is_some(), "Update the current brush with these settings"));
             if update.clicked() {
                 run_or_status(app, "brush.presets.update", json!({ "brush": serde_json::to_value(&b).unwrap_or(Value::Null) }));
             }
-        });
+        };
+        if phone {
+            actions(ui);
+        } else {
+            ui.vertical(|ui| actions(ui));
+        }
     });
     commit_gesture(app, ui.ctx(), &before, &b);
 }
