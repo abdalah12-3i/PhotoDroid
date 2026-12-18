@@ -736,15 +736,16 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
                 // 24 MP Feather or Smooth (#211).
                 let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds) };
                 let output = match op.as_str() {
-                    "expand" => sel::expand(&padded, padded_width, padded_height, radius),
-                    "contract" => sel::contract(&padded, padded_width, padded_height, radius),
-                    "border" => sel::border(&padded, padded_width, padded_height, radius),
-                    "smooth" => sel::smooth(&padded, padded_width, padded_height, radius),
-                    _ => sel::feather(&padded, padded_width, padded_height, radius),
-                };
+                    "expand" => sel::expand_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "contract" => sel::contract_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "border" => sel::border_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "smooth" => sel::smooth_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    _ => sel::feather_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                }
+                .map_err(|_| EngineError::Cancelled)?;
                 interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                interrupt.progress(0.9);
                 let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height) };
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
                 interrupt.progress(1.0);
                 Ok((area, output))
             })
