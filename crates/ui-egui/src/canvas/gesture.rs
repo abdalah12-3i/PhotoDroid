@@ -359,13 +359,21 @@ pub fn polygon_replaces_selection(app: &PhotocraftApp) -> bool {
 /// Close the polygonal lasso and make the selection in the mode it started in.
 pub fn commit_polygon(app: &mut PhotocraftApp) {
     polygon_cancel_stale(app);
+    let document = app.ui.polygon_doc;
     let pts = std::mem::take(&mut app.ui.polygon);
     let mode = std::mem::take(&mut app.ui.polygon_mode);
     app.ui.polygon_doc = None;
     if pts.len() >= 3 {
         let mode = if mode.is_empty() { selection_mode(app, egui::Modifiers::NONE).to_owned() } else { mode };
         let o = &app.ui.tool_options;
-        let _ = app.run("select.lasso", json!({"points": pts, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather, "polygonal": true}));
+        if let Err(error) = app.run("select.lasso", json!({"points": pts.clone(), "mode": mode.clone(), "antiAlias": o.anti_alias, "feather": o.feather, "polygonal": true})) {
+            // Do not throw away a carefully placed polygon when the document rejects the selection.
+            app.ui.polygon = pts;
+            app.ui.polygon_mode = mode;
+            app.ui.polygon_doc = document.or_else(|| app.session.active().map(|st| st.doc.id));
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
 }
 
