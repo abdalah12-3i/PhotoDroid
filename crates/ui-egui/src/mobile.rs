@@ -40,12 +40,13 @@ const OPTIONS_ROW: f32 = 44.0;
 const TOOL_STRIP: f32 = 56.0;
 
 /// The panel groups the sheet offers: the group, its icon and its name.
-const SHEET_GROUPS: [(Group, &str, &str); 5] = [
+const SHEET_GROUPS: [(Group, &str, &str); 6] = [
     (Group::Layers, "layers", "Layers"),
     (Group::History, "clock", "History"),
     (Group::Color, "palette", "Color & Swatches"),
     (Group::Properties, "sliders-horizontal", "Properties"),
     (Group::Navigator, "navigation", "Navigator"),
+    (Group::Brushes, "brush", "Brushes"),
 ];
 
 /// Does a window of this size get the phone layout? Its shorter side must be under
