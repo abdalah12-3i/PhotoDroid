@@ -338,7 +338,7 @@ pub(crate) fn writable(app: &PhotocraftApp, target: &PathRef) -> bool {
 /// The frontmost editable path under `p` and what is hit on it: the handles shown on a selection
 /// still valid count when `handles` is set. The hover and the press share it.
 pub(crate) fn hit_target(app: &PhotocraftApp, p: [f64; 2], handles: bool) -> Option<(PathRef, Path, Hit)> {
-    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
     let ds = &app.ui.direct_selection;
     let valid = handles && still_valid(app, ds);
     candidates(app).into_iter().filter(|(r, _)| writable(app, r)).find_map(|(r, path)| {
@@ -524,7 +524,7 @@ fn press(app: &mut PhotocraftApp, p: [f64; 2], mods: Modifiers, convert: bool) -
 /// What the idle Curvature Pen has under document point `p` on the active paths: an anchor or a
 /// segment, with the path it is on. Handles don't count.
 fn curvature_target(app: &PhotocraftApp, p: [f64; 2]) -> Option<(PathRef, Path, Hit)> {
-    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
     active_paths(app).into_iter().find_map(|(r, path)| match edit::hit(&path, Point::new(p[0], p[1]), tol, &[]) {
         Some(h @ (Hit::Anchor(_) | Hit::Segment(..))) => Some((r, path, h)),
         _ => None,
