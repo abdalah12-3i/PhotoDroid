@@ -74,7 +74,7 @@ pub(crate) fn swatch(
     gradients: &mut GradientChoices,
 ) -> Option<PaintChange> {
     let t = Tokens::get(ui.ctx());
-    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { vec2(40.0, 40.0) } else { vec2(30.0, 22.0) };
+    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { vec2(44.0, 44.0) } else { vec2(30.0, 22.0) };
     let (hit_rect, resp) = ui.allocate_exact_size(hit_size, Sense::click());
     let r = egui::Rect::from_center_size(hit_rect.center(), vec2(30.0, 22.0));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColorWell, ui.is_enabled(), tip));
