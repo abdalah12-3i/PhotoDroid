@@ -3,7 +3,7 @@
 //! Selections are grayscale coverage surfaces clipped to the canvas.
 
 use photocraft_algo::selection::{self as sel, SelectionMode};
-use photocraft_doc::Document;
+use photocraft_doc::{Document, LayerId};
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
@@ -90,71 +90,114 @@ fn set_selection(s: &mut Session, label: &str, area: Rect, mask: Vec<f32>, m: Se
 
 fn current_mask(doc: &Document) -> (Rect, Vec<f32>) {
     let area = doc.bounds();
-    (area, sel::mask_from_surface(doc.selection.as_ref(), area))
+    (area, sel::mask_from_surface(doc.selection.as_ref(),/// Read one grayscale surface as opaque RGBA8, with the engine's allocation guard.
+fn gray_surface_rgba8(surface: &Surface, area: Rect) -> Result<Vec<[u8; 4]>> {
+    let w = area.width() as usize;
+    let h = area.height() as usize;
+    let len = w.checked_mul(h).ok_or_else(|| EngineError::Other("Magic Wand image dimensions overflow".into()))?;
+    let mut pixels = crate::allocation::filled(len, [0u8; 4], "sampling pixels for Magic Wand")?;
+    surface.read_rgba8_into(area, &mut pixels);
+    Ok(pixels)
 }
 
 /// Grayscale the canvas is actually showing, as opaque RGBA, when that is not the colour
 /// composite: a gray layer-mask view, or — with every colour channel hidden — the first
-/// visible alpha, Quick Mask, or the active layer's mask. The Magic Wand selects from this
-/// so a white alpha stays one region instead of breaking up along the RGB underneath.
-fn shown_gray(s: &Session) -> Option<(Rect, Vec<[u8; 4]>)> {
-    let st = s.active()?;
-    let doc = &st.doc;
+/// visible alpha, Quick Mask, or the active layer's mask.
+fn shown_gray_doc(
+    doc: &Document,
+    view: &crate::channel_cmds::ChannelView,
+    active_layer: Option<LayerId>,
+) -> Result<Option<(Rect, Vec<[u8; 4]>)>> {
     let area = doc.bounds();
-    let v = &st.channel_view;
-    let colors_off = v.visible_colors(crate::channel_cmds::color_count(doc)) == 0;
-    let surf = if let Some((mask, crate::mask_view_cmds::MaskViewMode::Gray)) = v.shown_layer_mask(doc) {
-        &mask.surface
+    let colors_off = view.visible_colors(crate::channel_cmds::color_count(doc)) == 0;
+    let surface = if let Some((mask, crate::mask_view_cmds::MaskViewMode::Gray)) = view.shown_layer_mask(doc) {
+        Some(&mask.surface)
     } else if colors_off {
-        if let Some(i) = (0..doc.channels.len()).find(|i| v.alpha_shown(*i)) {
-            &doc.channels[i].surface
-        } else if let Some(q) = doc.quick_mask.as_ref().filter(|_| !v.quick_mask_hidden) {
-            &q.surface
-        } else if let Some((mask, _)) = v.shown_layer_mask(doc) {
-            &mask.surface
+        if let Some(i) = (0..doc.channels.len()).find(|i| view.alpha_shown(*i)) {
+            Some(&doc.channels[i].surface)
+        } else if let Some(q) = doc.quick_mask.as_ref().filter(|_| !view.quick_mask_hidden) {
+            Some(&q.surface)
+        } else if let Some((mask, _)) = view.shown_layer_mask(doc) {
+            Some(&mask.surface)
         } else {
-            &st.active_layer.and_then(|id| doc.layer(id))?.mask.as_ref()?.surface
+            active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.mask.as_ref()).map(|mask| &mask.surface)
         }
     } else {
-        return None;
+        None
     };
-    Some((area, sel::rgba8_image(surf, area)))
+    surface.map(|surface| gray_surface_rgba8(surface, area).map(|pixels| (area, pixels))).transpose()
 }
 
-/// 8-bit RGBA of the active layer (or the composite with `all_layers`) over the canvas.
-pub(crate) fn sample_rgba8(s: &Session, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let area = d.doc.bounds();
-    let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
-    match (all_layers, layer) {
-        (false, Some(surf)) => Ok((area, sel::rgba8_image(surf, area))),
+/// Active-layer RGBA8 pixels, or the composite, captured from an immutable document snapshot.
+fn sample_rgba8_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
+    let area = doc.bounds();
+    let surface = active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface());
+    match (all_layers, surface) {
+        (false, Some(surface)) => Ok((area, gray_surface_rgba8(surface, area)?)),
         _ => {
+            crate::allocation::checkpoint("sampling pixels for Magic Wand")?;
             let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            Ok((area, photocraft_compose::render(&d.doc, area).px.iter().map(|p| p.map(q)).collect()))
+            Ok((area, photocraft_compose::render(doc, area).px.iter().map(|pixel| pixel.map(q)).collect()))
         }
     }
 }
 
 fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
     let (x, y) = (f(p, "x", 0.0).floor() as i32, f(p, "y", 0.0).floor() as i32);
-    let (area, img) = match shown_gray(s) {
-        Some(plane) => plane,
-        None => sample_rgba8(s, b(p, "sampleAllLayers", false))?,
-    };
-    let m = mode(p);
+    let all_layers = b(p, "sampleAllLayers", false);
+    let contiguous = b(p, "contiguous", true);
+    let tolerance = f(p, "tolerance", 32.0);
+    let anti_alias = b(p, "antiAlias", true);
+    let selection_mode = mode(p);
+    let st = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&st.doc);
+    let layer = st.active_layer;
+    let channel_view = st.channel_view.clone();
+    let selection = st.doc.selection.clone();
     // Subtract and Intersect grow the region from the seed through the selection only (#11779).
     // A global match (Contiguous off) ignores the limit, so it skips the full-area mask.
-    let contiguous = b(p, "contiguous", true);
-    let within = (contiguous && matches!(m, SelectionMode::Subtract | SelectionMode::Intersect))
-        .then(|| s.active().and_then(|st| st.doc.selection.as_ref()).map(|sel| sel::mask_from_surface(Some(sel), area)))
-        .flatten();
-    let region = sel::wand_region_within(&img, area, (x, y), f(p, "tolerance", 32.0), contiguous, b(p, "antiAlias", true), within.as_deref());
-    drop(img);
-    let selected = s.edit("Magic Wand", |doc, _| {
-        doc.selection = sel::combine_region(doc.selection.as_ref(), region.as_ref(), m);
-        Ok(doc.selection.is_some())
-    })?;
-    Ok(json!({ "selected": selected }))
+    crate::jobs::run(
+        s,
+        "Magic Wand",
+        true,
+        move |ctx| {
+            ctx.check()?;
+            let (area, image) = match shown_gray_doc(&doc, &channel_view, layer)? {
+                Some(plane) => plane,
+                None => sample_rgba8_doc(&doc, layer, all_layers)?,
+            };
+            let within = (contiguous && matches!(selection_mode, SelectionMode::Subtract | SelectionMode::Intersect))
+                .then(|| selection.as_ref().map(|mask| sel::mask_from_surface(Some(mask), area)))
+                .flatten();
+            let region = ctx.stage(0.0, 1.0, "Magic Wand", |interrupt| {
+                sel::wand_region_by_with_interrupt(
+                    &image,
+                    area,
+                    (x, y),
+                    tolerance,
+                    contiguous,
+                    anti_alias,
+                    within.as_deref(),
+                    sel::ColorDistance::LargestChannel,
+                    interrupt,
+                )
+                .map_err(|_| EngineError::Cancelled)
+            })?;
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            Ok(region)
+        },
+        move |s, region| {
+            let selected = s.edit("Magic Wand", |doc, _| {
+                doc.selection = sel::combine_region(doc.selection.as_ref(), region.as_ref(), selection_mode);
+                Ok(doc.selection.is_some())
+            })?;
+            Ok(json!({ "selected": selected }))
+        },
+    )
+}
+cted }))
 }
 
 fn parse_color(p: &Value) -> [f32; 3] {
