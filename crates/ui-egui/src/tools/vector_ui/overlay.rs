@@ -262,7 +262,7 @@ pub fn draw_overlay(app: &PhotocraftApp, painter: &egui::Painter, xf: &ViewXform
             draw_anchor(painter, c, last, accent);
         }
         // Hovering the first anchor: Photoshop's close cue, a small ring beside the pointer.
-        let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+        let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
         if let Some(h) = app.hover_doc
             && over_first_anchor(pen, h, tol)
             && let Some(first) = pen.knots.first()
