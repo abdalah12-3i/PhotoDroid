@@ -144,7 +144,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             [v[0], v[1], v[2], 1.0]
         })
         .unwrap_or(app.session.tools.foreground);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 18.0), egui::Sense::click());
+    let swatch_hit_size = crate::mobile::touch_control_size(ui.ctx(), 28.0);
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let (hit_rect, resp) = ui.allocate_exact_size(
+        if phone { egui::vec2(swatch_hit_size, swatch_hit_size) } else { egui::vec2(28.0, 18.0) },
+        egui::Sense::click(),
+    );
+    // Keep the swatch artwork compact; only its invisible hit region grows on touch layouts.
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(28.0, 18.0));
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(q(c[0]), q(c[1]), q(c[2])));
     ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.field_border), egui::StrokeKind::Outside);
@@ -167,7 +174,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             if crate::icons::button(
                 ui,
                 "check",
-                24.0,
+                crate::mobile::touch_control_size(ui.ctx(), 24.0),
                 false,
                 &crate::i18n::fmt(tl!("Commit any current edits ({key})"), &[("key", &crate::shortcuts::pretty("Cmd+Enter"))]),
             )
