@@ -555,9 +555,15 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     set_selection(s, label, area, out, SelectionMode::Replace)
 }
 
-/// The largest padded mask Modify works on (a 300000 × 300000 canvas is 9e10 pixels; this caps a
-/// padded copy at ~4 GB of f32, beyond which the edit is refused rather than aborting on allocation).
-const MAX_MODIFY_PIXELS: usize = 1 << 30;
+/// Maximum working mask area for Expand / Contract / Border / Smooth / Feather.
+/// These filters keep multiple floating-point masks alive at once. On 32-bit phones, a 4 MP
+/// ceiling keeps the temporary masks and the original document comfortably below address-space
+/// pressure; 64-bit devices receive a larger but still bounded workspace.
+const MAX_MODIFY_PIXELS: usize = if cfg!(target_pointer_width = "32") {
+    4_000_000
+} else {
+    32_000_000
+};
 
 /// Whether any pixel on the outermost rows or columns of `m` (`w`×`h`) is selected.
 fn touches_edge(m: &[f32], w: usize, h: usize) -> bool {
