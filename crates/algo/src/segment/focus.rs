@@ -108,10 +108,18 @@ pub fn focus_area_with_interrupt(
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
-        out.par_chunks_mut(fw).enumerate().for_each(|(y, o)| row(y, o));
+        out.par_chunks_mut(fw).enumerate().for_each(|(y, o)| {
+            if !interrupt.cancelled() {
+                row(y, o);
+            }
+        });
     }
     #[cfg(target_arch = "wasm32")]
-    out.chunks_mut(fw).enumerate().for_each(|(y, o)| row(y, o));
+    out.chunks_mut(fw).enumerate().for_each(|(y, o)| {
+        if !interrupt.cancelled() {
+            row(y, o);
+        }
+    });
     if interrupt.cancelled() {
         return None;
     }
