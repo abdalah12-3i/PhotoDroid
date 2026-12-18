@@ -2116,7 +2116,7 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let mut edit: Option<Value> = None;
     let mut do_reset = false;
     let phone_layout = app.phone_layout && crate::mobile::fits_phone(screen.size());
-    let properties_id = egui::Id::unique("select-mask-phone-properties-open");
+    let properties_id = egui::Id::new("select-mask-phone-properties-open");
     let mut show_mobile_properties = ctx.data(|d| d.get_temp::<bool>(properties_id)).unwrap_or(false);
     egui::Area::new(egui::Id::unique("select-mask-workspace")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let (full, _) = ui.allocate_exact_size(screen.size(), Sense::hover());
