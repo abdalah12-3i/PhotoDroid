@@ -216,7 +216,7 @@ fn export_log(app: &mut PhotocraftApp, rows: Option<Vec<u64>>) -> Result<Value, 
 // ------------------------------------------------------------------ tools
 
 fn tolerance(app: &PhotocraftApp) -> f64 {
-    crate::mobile::canvas_hit_radius(app.phone_layout, 7.0, 20.0) / f64::from(app.point_zoom().max(0.01))
+    crate::mobile::canvas_hit_radius(app.phone_layout, 7.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS) / f64::from(app.point_zoom().max(0.01))
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
