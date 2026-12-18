@@ -908,4 +908,39 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn smooth_and_feather_stop_when_the_worker_requests_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use photocraft_raster::{Cancelled, Interrupt};
+
+        let cancelled = AtomicBool::new(false);
+        let cancel = || cancelled.load(Ordering::Relaxed);
+        let progress = |fraction: f32| {
+            if fraction >= 0.35 {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        };
+        let interrupt = Interrupt::new(&cancel, &progress);
+        let (w, h) = (256, 192);
+        let mask: Vec<f32> = (0..w * h)
+            .map(|i| if (40..216).contains(&(i % w)) && (32..160).contains(&(i / w)) { 1.0 } else { 0.0 })
+            .collect();
+        assert!(matches!(smooth_with_interrupt(&mask, w, h, 8.0, &interrupt), Err(Cancelled)));
+
+        cancelled.store(false, Ordering::Relaxed);
+        let interrupt = Interrupt::new(&cancel, &progress);
+        assert!(matches!(feather_with_interrupt(&mask, w, h, 8.0, &interrupt), Err(Cancelled)));
+    }
+
+    #[test]
+    fn pre_cancelled_blurs_do_not_return_partial_masks() {
+        use photocraft_raster::{Cancelled, Interrupt};
+
+        let cancel = || true;
+        let interrupt = Interrupt::cancel_only(&cancel);
+        let mask = vec![1.0; 64 * 64];
+        assert!(matches!(smooth_with_interrupt(&mask, 64, 64, 4.0, &interrupt), Err(Cancelled)));
+        assert!(matches!(feather_with_interrupt(&mask, 64, 64, 4.0, &interrupt), Err(Cancelled)));
+    }
+
 }
