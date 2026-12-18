@@ -179,10 +179,21 @@ fn box_line(src: &[f32], dst: &mut [f32], r: usize, interrupt: &Interrupt) {
 /// pixel 0 or 255, corner cut where the 17×17 average crosses ½). The contrast curve
 /// `(v − ½)·4 + ½` used before left grey, half-selected pixels along every edge.
 pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
+    smooth_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+
+pub(crate) fn smooth_with_interrupt(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    r: f32,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let curve = |v: f32| if v >= 0.5 { 1.0 } else { 0.0 };
     let n = w.saturating_mul(h);
     if m.len() != n || n == 0 {
-        return m.iter().map(|v| curve(*v)).collect();
+        return Ok(m.iter().map(|v| curve(*v)).collect());
     }
     let r = if r.is_finite() {
         (r.max(0.0).round() as usize).min(MAX_BOX_R)
@@ -191,26 +202,29 @@ pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
     } else {
         0
     };
-    let Some(b) = nonzero_bounds(m, w, h) else {
-        return vec![curve(0.0); n];
+    let Some(b) = nonzero_bounds(m, w, h, interrupt)? else {
+        return Ok(vec![curve(0.0); n]);
     };
-    // Grown one past the radius, so a window edge inside the canvas sits on zeros and edge
-    // replication there equals the zeros beyond it.
     let win = grow(b, r.saturating_add(1), w, h);
     let (gw, gh) = (win.w(), win.h());
-    // Rows: only the bounding box's rows are non-zero.
     let mut tmp = vec![0.0f32; b.h() * gw];
     par_rows(&mut tmp, gw, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let o = (b.y0 + y) * w + win.x0;
         if let Some(s) = m.get(o..o + gw) {
-            box_line(s, row, r);
+            box_line(s, row, r, interrupt);
         }
     });
-    // Columns: a running sum of rows per strip of columns.
+    interrupt.check()?;
+    interrupt.progress(0.35);
     let rows = Rows { tmp: &tmp, gw, bh: b.h(), off: b.y0 - win.y0, gh };
-    let res = strips(gw, |c0, sw| box_strip(&rows, c0, sw, r));
+    let res = strips(gw, |c0, sw| box_strip(&rows, c0, sw, r, interrupt));
+    interrupt.check()?;
     drop(tmp);
-    assemble(&res, win, w, h, curve(0.0), curve)
+    let output = assemble(&res, win, w, h, curve(0.0), curve, interrupt);
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(output)
 }
 
 /// The vertical box pass over columns `c0..c0 + sw` (edges replicated).
