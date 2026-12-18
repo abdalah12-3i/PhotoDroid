@@ -236,9 +236,9 @@ fn folder_row(ui: &mut egui::Ui, name: &str, open: &mut bool) {
     if resp.hovered() {
         ui.painter().rect_filled(r, t.radius_sm, t.hover);
     }
-    let chevron = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(16.0, 16.0));
+    let chevron = Rect::from_min_size(r.min + vec2(4.0, (r.height() - 16.0) * 0.5), vec2(16.0, 16.0));
     crate::icons::paint(ui, chevron, if *open { "chevron-down" } else { "chevron-right" }, 12.0, t.text_dim);
-    let folder = Rect::from_min_size(r.min + vec2(22.0, 3.0), vec2(18.0, 18.0));
+    let folder = Rect::from_min_size(r.min + vec2(22.0, (r.height() - 18.0) * 0.5), vec2(18.0, 18.0));
     crate::icons::paint(ui, folder, "folder", 16.0, t.text_dim);
     ui.painter().text(pos2(r.left() + 46.0, r.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.5), t.text);
     if resp.clicked() {
