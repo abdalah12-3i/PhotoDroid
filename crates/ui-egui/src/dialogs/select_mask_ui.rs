@@ -1530,7 +1530,7 @@ fn section(ui: &mut egui::Ui, id: &str, title: &str, body: impl FnOnce(&mut egui
 /// The options bar of the current tool.
 fn options_bar(ui: &mut egui::Ui, w: &mut SelectMaskWorkspace) -> Option<Value> {
     let mut edit = None;
-    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else { 26.0 };
+    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 26.0 };
     crate::icons::button(ui, w.tool.icon(), hit_size, false, &w.tool.tip());
     ui.add_space(6.0);
     if w.tool.edits() {
@@ -1936,7 +1936,7 @@ fn show_mobile_workspace(
     let mut options = ui.new_child(
         egui::UiBuilder::new().max_rect(options_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    options.spacing_mut().interact_size.y = 40.0;
+    options.spacing_mut().interact_size.y = 44.0;
     egui::ScrollArea::horizontal()
         .id_salt("select-mask-phone-options")
         .auto_shrink([false, false])
@@ -1971,7 +1971,7 @@ fn show_mobile_workspace(
         .show(&mut strip, |ui| {
             ui.horizontal(|ui| {
                 for slot in [SmTool::Quick, SmTool::RefineEdge, SmTool::Brush, SmTool::Object, w.l_tool, SmTool::Hand, SmTool::Zoom] {
-                    let response = crate::icons::button(ui, slot.icon(), 40.0, w.tool == slot, &slot.tip());
+                    let response = crate::icons::button(ui, slot.icon(), 44.0, w.tool == slot, &slot.tip());
                     if response.clicked() {
                         w.pick(slot);
                     }
@@ -2054,14 +2054,14 @@ fn show_mobile_workspace(
         );
         header_ui.label(egui::RichText::new(tl!("Properties")).strong());
         header_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "x", 36.0, false, "Close Properties").clicked() {
+            if crate::icons::button(ui, "x", 44.0, false, "Close Properties").clicked() {
                 *properties_open = false;
             }
         });
         painter.line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, t.separator));
         let props_rect = ERect::from_min_max(header.left_bottom() + vec2(10.0, 6.0), panel.right_bottom() - vec2(10.0, 8.0));
         let mut props = ui.new_child(egui::UiBuilder::new().max_rect(props_rect));
-        props.spacing_mut().interact_size.y = 40.0;
+        props.spacing_mut().interact_size.y = 44.0;
         egui::ScrollArea::vertical()
             .id_salt("select-mask-phone-properties")
             .auto_shrink([false, false])
@@ -2079,7 +2079,7 @@ fn show_mobile_workspace(
             .max_rect(footer.shrink2(vec2(8.0, 2.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    footer_ui.spacing_mut().interact_size.y = 40.0;
+    footer_ui.spacing_mut().interact_size.y = 44.0;
     if widgets::secondary_button(&mut footer_ui, tl!("Reset"), 72.0).clicked() {
         *do_reset = true;
     }
