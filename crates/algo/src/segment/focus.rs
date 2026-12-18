@@ -8,6 +8,7 @@
 //! edge.
 
 use photocraft_geom::Rect;
+use photocraft_raster::Interrupt;
 
 use super::{Region, Sampler, clean_mask};
 use crate::matting::{box_mean, guided_filter_color};
@@ -49,20 +50,36 @@ pub fn focus_area(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32) -
 /// still full-resolution, but the intermediate sharpness, guided-filter and saliency buffers scale
 /// with this budget. Budgets below 1,024 pixels are raised to avoid degenerate analysis.
 pub fn focus_area_with_budget(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32, work_px: usize) -> Option<Region> {
-    if canvas.width() < 4 || canvas.height() < 4 {
+    focus_area_with_interrupt(sampler, canvas, range, noise, work_px, &Interrupt::NONE)
+}
+
+/// Interruptible Focus Area analysis. Cancellation is checked between the large processing stages
+/// and before the full-resolution mask is returned.
+pub fn focus_area_with_interrupt(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    range: f32,
+    noise: f32,
+    work_px: usize,
+    interrupt: &Interrupt,
+) -> Option<Region> {
+    if interrupt.cancelled() || canvas.width() < 4 || canvas.height() < 4 {
         return None;
     }
     let step = super::scale_for(canvas, work_px.max(1_024));
     let img = sampler.rgb_scaled(canvas, step);
+    if interrupt.cancelled() { return None; }
     let (w, h) = (img.w, img.h);
     let s = sharpness(&img, noise);
+    if interrupt.cancelled() { return None; }
     let t = 0.05 + 0.9 * (1.0 - range.clamp(0.0, 1.0)).powi(2);
     let bin: Vec<f32> = s.iter().map(|v| if *v >= t { 1.0 } else { 0.0 }).collect();
     let r = (w.min(h) / 50).max(2);
     let smooth = guided_filter_color(&img, &bin, r, 1e-2);
+    if interrupt.cancelled() { return None; }
     let mask: Vec<bool> = smooth.iter().map(|v| *v >= 0.5).collect();
     let mask = clean_mask(&mask, w, h, 0.05, 0.02);
-    if !mask.iter().any(|v| *v) {
+    if interrupt.cancelled() || !mask.iter().any(|v| *v) {
         return None;
     }
     // Soft upsampling: bilinear field, steepened to about a working pixel of transition.
@@ -91,5 +108,8 @@ pub fn focus_area_with_budget(sampler: &dyn Sampler, canvas: Rect, range: f32, n
     }
     #[cfg(target_arch = "wasm32")]
     out.chunks_mut(fw).enumerate().for_each(|(y, o)| row(y, o));
+    if interrupt.cancelled() {
+        return None;
+    }
     super::trim_region(Region { bbox: canvas, mask: out })
 }
