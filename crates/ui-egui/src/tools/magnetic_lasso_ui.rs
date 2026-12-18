@@ -356,8 +356,12 @@ fn commit(app: &mut PhotocraftApp) {
     }
     let o = &app.ui.tool_options;
     let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode };
-    let p = json!({"points": m.path, "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
-    let _ = app.run("select.magneticLasso", p);
+    let p = json!({"points": m.path.clone(), "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
+    if app.run("select.magneticLasso", p).is_err() {
+        // Keep the user's carefully traced outline available for correction or another commit.
+        // The edge source is lazily rebuilt on the next pointer event.
+        app.ui.magnetic = m;
+    }
 }
 
 /// Esc: drop the border.
