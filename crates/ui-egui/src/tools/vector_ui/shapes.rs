@@ -80,8 +80,8 @@ pub(super) fn shape_geometry(o: &ToolOptions, tool: Tool, start: [f64; 2], end: 
             Tool::Rectangle | Tool::CustomShape => json!({"kind": "rect", "rect": rect}),
             Tool::EllipseShape => json!({"kind": "ellipse", "rect": rect}),
             Tool::Triangle => json!({"kind": "polygon", "rect": rect, "sides": 3}),
-            // PhotoCraft's star defaults; the Star Tool's own options are not measured yet (#11377).
-            Tool::Star => json!({"kind": "star", "rect": rect, "sides": 5, "starRatio": 0.5}),
+            // The star's point count and inner/outer radius ratio are editable per tool.
+            Tool::Star => json!({"kind": "star", "rect": rect, "sides": o.star_points.clamp(3, 100), "starRatio": o.star_ratio.clamp(0.01, 0.99)}),
             _ => json!({"kind": "polygon", "rect": rect, "sides": o.polygon_sides.max(3)}),
         }
     })
