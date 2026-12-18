@@ -1557,16 +1557,19 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
                         pick = Some(g);
                     }
                 }
-                if group == Group::Brushes && ui.button("Brush Settings").clicked() {
-                    app.ui.panels.brush_settings = true;
-                    ctx.request_repaint();
-                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icons::button(ui, "chevron-down", TOUCH, false, tl!("Hide panels")).clicked() {
                         close = true;
                     }
                 });
             });
+            if group == Group::Brushes {
+                if ui.button("Brush Settings").clicked() {
+                    app.ui.panels.brush_settings = true;
+                    ctx.request_repaint();
+                }
+                ui.add_space(4.0);
+            }
             let tab = *group.tab_mut(&mut app.ui.dock_tabs.clone());
             // As in the desktop dock, only wrap bodies that do not already own a scroller.
             // In particular, type Properties can be much taller than this phone sheet.
