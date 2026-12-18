@@ -263,3 +263,30 @@ The previous phone search matched only the canonical tool label. This made commo
 - Added regression tests for Clone Stamp, Magic Wand, Marquee selection, Eyedropper color picker and Type typography aliases, plus negative and empty-query cases.
 - This improves discoverability only; it does not change the underlying tool behavior.
 - No build or test run was performed, per the project release gate. Source compilation and test execution remain pending until the user authorizes builds after feature completion.
+
+
+### Further tool-family audit — 2026-12-18
+
+Reviewed `frame_tool.rs` and its tests, `slice_ui.rs` and its tests, `artboard_tool.rs`, `direct_select.rs` and its tests, `canvas/rulers.rs`, and `analysis_ui.rs`.
+
+- Frame Tool is a persistent frame/group workflow with separate frame/content/both targets, editable geometry, live preview, transform integration and undoable commands. Regression tests cover drawing rectangular/elliptical frames, resize, move, cancel, target switching, shape modifiers and transform behavior.
+- Slice and Slice Select have dedicated pointer state, stored/automatic slice resolution, resize/move, lock handling, fixed-ratio/fixed-size options, promote/divide/delete actions and regression tests. Export behavior and touch ergonomics still need verification.
+- Artboard Tool has dedicated pointer handling, create/move/resize, plus-button actions, snapping and options; tests cover creation, resize, move and orientation-aware handles.
+- Direct Selection has dedicated vector-anchor/handle editing, preview-before-commit and undoable edits. Tests cover anchor movement, handle coupling, modifier selection, deselection and in-progress Pen editing.
+- Ruler and Count are handled in `analysis_ui.rs`; Count has tests for hidden-marker visibility behavior, and Ruler has tests for Shift-constrained drawing and endpoint editing.
+- Note is included in the same analysis tool event handler; dedicated keyboard/delete and visibility tests exist.
+- Rulers, guides, grid, units and guide drag/readout are implemented in `canvas/rulers.rs`; these are canvas/workspace features and should not be confused with the Ruler measurement tool.
+
+| Tool family | Current audit state | Evidence / remaining work |
+|---|---|---|
+| Frame | Implemented — source reviewed | Dedicated persistent frame model and regression tests; verify mobile options and export composition. |
+| Slice / Slice Select | Implemented — source reviewed | Dedicated create/select/resize/promote/divide/delete workflows and tests; verify export output and mobile hit targets. |
+| Artboard | Implemented — source reviewed | Dedicated artboard model and tests; verify export-per-artboard and mobile options. |
+| Direct Selection | Implemented — source reviewed | Dedicated vector anchor/handle editing and tests; verify stylus/touch precision and path persistence. |
+| Ruler / Count / Note | Existing — source reviewed | Dedicated analysis event handlers and targeted tests; verify notes persistence/export and touch controls. |
+| Quick Selection | Gap suspected — handler not found in reviewed canvas input file | Tool enum entry exists, but no dedicated handler surfaced in the reviewed dispatch source. Trace all event routing and engine commands before implementing. |
+| Object Selection | Gap suspected — handler not found in reviewed canvas input file | Tool enum entry exists, but no dedicated handler surfaced in the reviewed dispatch source. Trace all event routing and engine commands before implementing. |
+
+### Important next engineering gap
+
+Quick Selection and Object Selection must not be represented as finished merely because they are listed in `Tool::ALL`. Their complete dispatch and engine behavior were not found in this source-review pass. Next work should trace all event dispatch layers and, if still absent, design functional local selection algorithms with brush-size/edge-aware controls for Quick Selection and model-independent object/subject segmentation fallback for Object Selection. Any AI model-backed enhancement remains part of the later AI phase; no paid API or cloud dependency is assumed.
