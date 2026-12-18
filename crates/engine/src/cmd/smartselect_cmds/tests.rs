@@ -104,6 +104,15 @@ fn quick_selection_add_subtract_undo() {
 }
 
 #[test]
+fn quick_selection_intersect_respects_existing_selection() {
+    let mut s = two_regions(8);
+    s.execute("select.quick", json!({"points": [[20, 50]], "size": 8})).unwrap();
+    s.execute("select.quick", json!({"points": [[100, 50]], "size": 8, "mode": "intersect"})).unwrap();
+    assert!(cov(&s, 10, 50) < 0.5, "left region must be excluded by intersection");
+    assert!(cov(&s, 130, 50) < 0.5, "disjoint regions should have an empty intersection");
+}
+
+#[test]
 fn quick_selection_subtract_from_select_all_and_enhance() {
     let mut s = two_regions(8);
     s.execute("select.all", json!({})).unwrap();
