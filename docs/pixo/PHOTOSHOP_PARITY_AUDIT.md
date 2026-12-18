@@ -665,3 +665,31 @@ This pass implements the previously listed cancellation gap for Expand, Contract
 - All changes remain on pixo-dev. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
 - This closes the source implementation task for interruptible selection morphology / blur; it does not close the editing-tools phase.
 - The next source pass is the systematic tool-by-tool options and engine-behavior audit: confirm each registered tool's options, command mapping, history/error handling, selection/layer/mask interaction and mobile reach. Then continue through menu commands, file I/O, export and recovery. Typography and AI remain deferred until those editing gaps are resolved.
+
+### Tool options routing and phone interaction audit — 2026-12-18
+
+This pass reviewed the 69-entry tool registry against toolbar flyouts, options-bar routing and specialist option panels. It adds targeted corrections; registration or an options panel is not treated as proof of Photoshop-equivalent behavior.
+
+#### Options routing and concrete corrections
+
+- Traced the options-bar dispatch for the main canvas, paint / eraser, retouch / smart-selection, vector / shape, analysis, Slice, Frame, Artboard, Eyedropper and Type tool families. The specialist routing is present in source; full behavior and option-to-engine semantics remain subject to the engine audit.
+- Added a Convert Point options-bar route and usage guidance. The pointer path already supported anchor corner/smooth conversion and independent handle movement; the tool had been present in the toolbar flyout without its own contextual options hint.
+- Type anti-aliasing and caret kerning changes now report rejected engine commands through the shared status/error UI rather than silently ignoring the result.
+- Move Align / Distribute commands now surface engine errors. Their eight main controls, six-item Align/Distribute panel, ellipsis button and gear use the phone-aware hit-size helper.
+- The phone options strip now applies a 44-point minimum interaction height to ordinary controls, not 40 points. This keeps checkbox, dropdown and text-field controls aligned with the larger touch buttons in the same horizontal strip.
+- Enlarged the phone hit regions for the Crop Commit action, Type text-colour swatch and commit action, Type paragraph-direction choices, Content-Aware Move's amount-popup arrow, and Line Shape's Arrowhead Options trigger. The artwork / swatch itself remains visually compact where appropriate.
+- Transform's reference-point checkbox, relative-position toggle, 3×3 anchor grid and Split controls now allocate finger-sized hit regions on phones while retaining their compact desktop hit areas and familiar visual artwork. The anchor grid maps the larger touch area into its nine positions.
+- The brush picker and Shape Stroke editor already used 44-point phone hit regions / interaction rows; those paths were re-read and retained rather than duplicating another sizing scheme.
+
+#### Confirmed unsupported Artboard options
+
+- The Artboard gear still has three disabled entries: Auto-size Canvas, Keep Relative Position During Layer Reordering, and Shrinkwrap Canvas on Save. Only Auto-nest Layers is enabled. These are visible placeholders, not implemented features.
+- The Artboard Align panel's Distribute Widths and Distribute Heights entries have no command mapping and remain disabled. The six ordinary edge/center align entries are separately wired to existing commands.
+- These omissions are deliberately recorded as parity gaps. No fake command IDs or no-op handlers were added to make the controls appear active.
+
+#### Verification boundary
+
+- Source files were re-read after edits. No build, cargo check, test, APK, GitHub Actions workflow or physical-device session was run.
+- Touch sizing changes are source-level only. Visual spacing, accidental overlap, dropdown usability, portrait/landscape behavior, and the Transform 3×3 grid's finger mapping still need a later device session.
+- The options-bar route trace does not close the engine-level audit: every registered tool still needs its option-to-command mapping, parameter validation, active-layer/channel/mask targets, history/undo behavior, failure recovery, reset/persistence and low-memory path checked.
+- The editing-tools phase remains open. The next source work continues through command-to-engine semantics and known unsupported controls, then layers/masks/channels, filters/colour, file I/O and recovery. Typography and AI remain deferred.
