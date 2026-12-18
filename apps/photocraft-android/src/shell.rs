@@ -48,7 +48,7 @@ pub fn run(app: AndroidApp) {
     // The adapter's real texture limits, so large documents stay on the GPU.
     photocraft_ui_egui::gpu_canvas::use_adapter_limits(&mut options.wgpu_options.wgpu_setup);
     let result = eframe::run_native(
-        "PhotoDroid",
+        "PIXO",
         options,
         Box::new(move |cc| {
             let link = Link::new(cc.egui_ctx.clone());
