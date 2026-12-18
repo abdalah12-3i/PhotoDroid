@@ -380,10 +380,11 @@ struct GroupHeaderContext<'a> {
     group_names: Vec<String>,
     previous: Option<String>,
     next_after: Option<String>,
+    has_next: bool,
 }
 
 fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderContext<'_>) -> (Rect, Option<Pos2>, Option<Pos2>) {
-    let GroupHeaderContext { panel, open, state, tokens, events, group_names, previous, next_after } = context;
+    let GroupHeaderContext { panel, open, state, tokens, events, group_names, previous, next_after, has_next } = context;
     let header_height = crate::mobile::touch_control_size(ui.ctx(), 22.0);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), header_height), crate::mobile::row_sense(ui.ctx()));
     if response.hovered() || response.dragged() {
@@ -411,7 +412,7 @@ fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderC
                 }
                 ui.close();
             }
-            if ui.add_enabled(next_after.is_some() || previous.is_some(), egui::Button::new(tl!("Move Down"))).clicked() {
+            if ui.add_enabled(has_next, egui::Button::new(tl!("Move Down"))).clicked() {
                 state.move_group(panel, &group_names, &group.name, next_after.as_deref());
                 ui.close();
             }
@@ -511,6 +512,7 @@ pub(crate) fn browser(
                     group_names: group_names.clone(),
                     previous,
                     next_after,
+                    has_next: display_index + 1 < display.len(),
                 };
                 let (hr, header_drag, header_release) = draw_group_header(ui, g, context);
                 if let Some(position) = header_drag {
