@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PIXO</string>
-    <string name="welcome_title">به PIXO خوش آمدید</string>
-    <string name="welcome_message">این برنامه پورت‌شده‌ی غیررسمیِ پروژه PhotoCraft برای اندروید است.\n\nاین برنامه کاملاً رایگانه و اگر دوست داشتید می‌تونید ازم حمایت مالی کنید و تو لینک پایین، لینک دونیت از دارمت (برای کاربران داخل ایران) و آدرس کیف پول گذاشته شده:</string>
-    <string name="welcome_donate_card_title">لینک دونیت (دارمت و آدرس کیف پول)</string>
-    <string name="welcome_thanks">از همراهی شما ممنونم.</string>
-    <string name="welcome_close">بستن</string>
-    <string name="welcome_dont_show_again">دیگه نمایش نده</string>
+    <string name="welcome_title">Welcome to PIXO</string>
+    <string name="welcome_message">PIXO is a mobile image editor built on the PhotoCraft engine.</string>
+    <string name="welcome_donate_card_title">Donate</string>
+    <string name="welcome_thanks">Thank you for your support.</string>
+    <string name="welcome_close">Close</string>
+    <string name="welcome_dont_show_again">Don't show again</string>
 </resources>
