@@ -63,11 +63,9 @@ fn scope_color_range_with_interrupt(
     }
     if let Some(selection) = doc.selection.as_ref() {
         let previous = sel::mask_from_surface(Some(selection), area);
-        let total = mask.len().max(1);
         for (index, (value, bound)) in mask.iter_mut().zip(previous).enumerate() {
             if index & 16_383 == 0 {
                 interrupt.check()?;
-                interrupt.progress(index as f32 / total as f32 * 0.15);
             }
             *value = value.min(bound);
         }
@@ -638,6 +636,7 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
                     "outOfGamut" => {
                         let (mask, _) = crate::color_cmds::gamut_mask(&doc, &proof.setup, proof.gamut_threshold)?;
                         interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                        interrupt.progress(0.9);
                         mask.into_iter().map(|value| f32::from(value) / 255.0).collect()
                     }
                     _ => return Err(bad(format!("unknown select `{preset}`"))),
