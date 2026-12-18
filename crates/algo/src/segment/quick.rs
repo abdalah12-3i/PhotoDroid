@@ -224,7 +224,17 @@ fn quick_select_batched_interruptible<const OPTIMIZED: bool>(
                     if interrupt.cancelled() {
                         return None;
                     }
-                    let mask = upsample(&low, lw, lh, step as usize, window.width() as usize, window.height() as usize);
+                    let Ok(mask) = upsample_with_interrupt(
+                        &low,
+                        lw,
+                        lh,
+                        step as usize,
+                        window.width() as usize,
+                        window.height() as usize,
+                        interrupt,
+                    ) else {
+                        return None;
+                    };
                     if interrupt.cancelled() {
                         return None;
                     }
@@ -391,13 +401,37 @@ pub fn stroke_mask(pts: &[(f32, f32)], radius: f32, w: usize, h: usize) -> Vec<b
 /// Bilinear upsampling (pixel centres aligned, edges clamped) of a working-resolution selection
 /// to 8-bit coverage, as Photoshop scales its half-resolution result.
 pub fn upsample(low: &[bool], lw: usize, lh: usize, step: usize, w: usize, h: usize) -> Vec<u8> {
+    upsample_with_interrupt(low, lw, lh, step, w, h, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Interruptible full-resolution conversion of a working-resolution Quick Selection mask.
+pub fn upsample_with_interrupt(
+    low: &[bool],
+    lw: usize,
+    lh: usize,
+    step: usize,
+    w: usize,
+    h: usize,
+    interrupt: &Interrupt,
+) -> Result<Vec<u8>, Cancelled> {
+    interrupt.check()?;
     if step == 1 {
-        return low.iter().map(|b| if *b { 255 } else { 0 }).collect();
+        let mut out = Vec::with_capacity(low.len());
+        for chunk in low.chunks(16_384) {
+            interrupt.check()?;
+            out.extend(chunk.iter().map(|selected| if *selected { 255 } else { 0 }));
+        }
+        interrupt.progress(1.0);
+        return Ok(out);
     }
     let at = |x: i64, y: i64| -> f32 { if low[(y.clamp(0, lh as i64 - 1) as usize) * lw + x.clamp(0, lw as i64 - 1) as usize] { 1.0 } else { 0.0 } };
     let s = step as f32;
     let mut out = vec![0u8; w * h];
     for y in 0..h {
+        if y & 31 == 0 {
+            interrupt.check()?;
+            interrupt.progress(y as f32 / h.max(1) as f32);
+        }
         let fy = (y as f32 + 0.5) / s - 0.5;
         let (iy, ty) = (fy.floor() as i64, fy - fy.floor());
         for x in 0..w {
@@ -407,5 +441,7 @@ pub fn upsample(low: &[bool], lw: usize, lh: usize, step: usize, w: usize, h: us
             out[y * w + x] = (v * 255.0).round() as u8;
         }
     }
-    out
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(out)
 }
