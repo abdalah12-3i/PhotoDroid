@@ -437,6 +437,8 @@ pub struct SelectMaskWorkspace {
     hover: Option<[f64; 2]>,
     preview: Preview,
     pub error: Option<String>,
+    /// Background final refinement job; the workspace stays open until it actually completes.
+    commit_job: Option<photocraft_engine::jobs::JobId>,
 }
 
 impl SelectMaskWorkspace {
@@ -458,6 +460,7 @@ impl SelectMaskWorkspace {
             "previewReady": (self.preview.tex.is_some() || self.preview.pending.is_some()) && self.preview.shown == self.preview.want,
             "previewError": self.preview.error,
             "error": self.error,
+            "commitPending": self.commit_job.is_some(),
         })
     }
 
@@ -784,6 +787,7 @@ pub fn open(app: &mut PhotocraftApp) -> Result<(), String> {
         hover: None,
         preview: Preview::default(),
         error: None,
+        commit_job: None,
     };
     w.stale();
     app.distort.select_mask = Some(w);
@@ -841,10 +845,20 @@ fn remember(app: &mut PhotocraftApp, opts: &SmOpts) {
 pub fn commit(app: &mut PhotocraftApp) -> Result<Value, String> {
     drop_stale(app)?;
     let w = app.distort.select_mask.as_mut().ok_or("Select and Mask is not open")?;
+    if w.commit_job.is_some() {
+        return Err("Select and Mask refinement is already running".into());
+    }
     w.end_gesture();
     w.close_polygon();
     let (p, opts) = (commit_params(w), w.opts.clone());
     match app.run(CMD, p) {
+        Ok(v) if v.get("pending").and_then(Value::as_bool) == Some(true) => {
+            let id = v.get("job").and_then(Value::as_u64).ok_or("Select and Mask job returned no identifier")?;
+            if let Some(w) = app.distort.select_mask.as_mut() {
+                w.commit_job = Some(photocraft_engine::jobs::JobId(id));
+            }
+            Ok(v)
+        }
         Ok(v) => {
             remember(app, &opts);
             close(app);
@@ -868,6 +882,9 @@ pub fn cancel(app: &mut PhotocraftApp) {
 
 fn close(app: &mut PhotocraftApp) {
     if let Some(w) = app.distort.select_mask.take() {
+        if let Some(job) = w.commit_job {
+            crate::jobs_ui::cancel(app, job);
+        }
         cancel_preview(w);
     }
 }
@@ -2099,6 +2116,43 @@ fn show_mobile_workspace(
 
 /// Draws the workspace (a full-window layer over the app).
 pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    // A background OK is not a successful commit until poll_jobs applies its result. Keep the
+    // workspace (and its edits/brush strokes) alive so a failed or cancelled job can be retried.
+    let commit_id = app.distort.select_mask.as_ref().and_then(|w| w.commit_job);
+    let mut commit_progress = None;
+    if let Some(id) = commit_id
+        && let Some(info) = app.session.jobs_with_recent().into_iter().find(|job| job.id == id)
+    {
+        match info.state {
+            "running" => commit_progress = Some(info),
+            "done" => {
+                if let Some(opts) = app.distort.select_mask.as_ref().map(|w| w.opts.clone()) {
+                    remember(app, &opts);
+                }
+                close(app);
+                return;
+            }
+            "failed" => {
+                let error = info.error.unwrap_or_else(|| "Select and Mask refinement failed".into());
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                    w.error = Some(error.clone());
+                }
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+            "cancelled" => {
+                let error = "Select and Mask refinement was cancelled; your edits are still here".to_owned();
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                    w.error = Some(error.clone());
+                }
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+            _ => {}
+        }
+    }
     follow_revision(app);
     upload(app, ctx);
     let title = app.distort.select_mask.as_ref().map(|w| {
@@ -2252,29 +2306,40 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         if (w.opts.clone(), w.sample_all) != before {
             w.stale();
         }
+        if let Some(job) = &commit_progress {
+            painter.rect_filled(full, 0.0, Color32::from_black_alpha(155));
+            let title = if job.message.is_empty() { "Refining selection…".to_owned() } else { job.message.clone() };
+            painter.text(full.center() - vec2(0.0, 18.0), Align2::CENTER_CENTER, title, FontId::proportional(16.0), Color32::WHITE);
+            painter.text(full.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, format!("{:.0}% · Press Esc to cancel", job.progress * 100.0), FontId::proportional(12.0), Color32::LIGHT_GRAY);
+        }
         }
     });
     if phone_layout {
         ctx.data_mut(|d| d.insert_temp(properties_id, show_mobile_properties));
     }
-    for ev in events {
-        pointer(app, ev, mods);
-    }
-    if let Some(w) = app.distort.select_mask.as_mut() {
-        if let Some(e) = edit {
-            w.add_edit(e);
+    if commit_progress.is_none() {
+        for ev in events {
+            pointer(app, ev, mods);
         }
-        if do_reset {
-            reset(w);
+        if let Some(w) = app.distort.select_mask.as_mut() {
+            if let Some(e) = edit {
+                w.add_edit(e);
+            }
+            if do_reset {
+                reset(w);
+            }
         }
-    }
-    drive_preview(app, ctx);
-    match action {
-        Some("ok") => {
-            let _ = commit(app);
+        drive_preview(app, ctx);
+        match action {
+            Some("ok") => {
+                let _ = commit(app);
+            }
+            Some("cancel") => cancel(app),
+            _ => {}
         }
-        Some("cancel") => cancel(app),
-        _ => {}
+    } else {
+        // Keep repainting the progress layer even if the rest of the app is idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 
