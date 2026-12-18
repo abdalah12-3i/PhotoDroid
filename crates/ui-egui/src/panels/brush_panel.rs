@@ -354,14 +354,14 @@ fn section_list(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut BrushSetting
 /// Compact section navigation for the phone: all thirteen sections remain reachable in one
 /// horizontal strip, while the selected section's controls get the full panel width below.
 fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut BrushSettings) {
-    ui.spacing_mut().interact_size.y = 40.0;
+    ui.spacing_mut().interact_size.y = 44.0;
     egui::ScrollArea::horizontal()
         .id_salt("brush-settings-phone-sections")
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let brushes = ui.add_sized(vec2(112.0, 40.0), egui::Button::new(tl!("Brushes")));
+                let brushes = ui.add_sized(vec2(112.0, 44.0), egui::Button::new(tl!("Brushes")));
                 if brushes.clicked() {
                     let _ = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({}));
                 }
@@ -374,7 +374,7 @@ fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut Brush
                     } else {
                         tl!(*name).to_owned()
                     };
-                    let response = ui.add_sized(vec2(132.0, 40.0), egui::Button::new(label).selected(selected || (toggle_only && enabled)));
+                    let response = ui.add_sized(vec2(132.0, 44.0), egui::Button::new(label).selected(selected || (toggle_only && enabled)));
                     if response.clicked() {
                         if toggle_only {
                             if let Some(flag) = section_flag(b, i) {
@@ -391,7 +391,7 @@ fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut Brush
                         let response = icons::button(
                             ui,
                             if locked { "lock" } else { "lock-open" },
-                            40.0,
+                            44.0,
                             locked,
                             if locked { tl!("Unlock section settings") } else { tl!("Lock section settings") },
                         );
@@ -467,7 +467,7 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.painter().rect_filled(r, t.radius_sm, t.field);
         let tex = brush_preview::stroke_texture(ui.ctx(), "settings-strip", &b, STRIP.0, STRIP.1, t.text);
         ui.painter().image(tex.id(), r, full_uv(), Color32::WHITE);
-        let action_size = if phone { 40.0 } else { 24.0 };
+        let action_size = if phone { 44.0 } else { 24.0 };
         let mut actions = |ui: &mut egui::Ui| {
             let new = icons::button(ui, "square-plus", action_size, false, tl!("Create new brush from these settings"));
             if crate::brush_picker::named(new, "Create new brush from these settings").clicked() {
@@ -610,7 +610,7 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_width(panel_width);
             if phone {
-                ui.spacing_mut().interact_size.y = 40.0;
+                ui.spacing_mut().interact_size.y = 44.0;
             }
             ui.horizontal(|ui| {
                 let mut tab = app.ui.brush_tab;
@@ -646,7 +646,7 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
             ui.add_space(6.0);
             if app.ui.brush_tab == 1 {
                 if phone {
-                    ui.spacing_mut().interact_size.y = 40.0;
+                    ui.spacing_mut().interact_size.y = 44.0;
                 }
                 crate::brushes_tab::show(app, ui);
             } else {
