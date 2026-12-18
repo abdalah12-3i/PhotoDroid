@@ -464,8 +464,11 @@ fn press(app: &mut PhotocraftApp, p: [f64; 2], mods: Modifiers, convert: bool) -
     };
     if let PathRef::Layer(id) | PathRef::TypePath(id) = target
         && app.session.active().and_then(|st| st.active_layer).map(|l| l.0) != Some(id)
+        && let Err(error) = app.run("layer.select", json!({"layer": id}))
     {
-        let _ = app.run("layer.select", json!({"layer": id}));
+        app.ui.status = error;
+        app.ui.status_error = true;
+        return true;
     }
     let owner = Owner::current(app);
     let ds = &mut app.ui.direct_selection;
