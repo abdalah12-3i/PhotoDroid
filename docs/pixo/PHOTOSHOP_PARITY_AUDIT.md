@@ -467,3 +467,53 @@ A separate touch-target issue was found: the transform action icons were still a
 ### Crop handle reach on phone layout — 2026-12-18
 
 The Crop tool's edge/corner hit tolerance was fixed at 8 screen points for every layout. That is a small target for finger-driven resizing on a phone. The source now uses a 22-point reach when the phone layout is active, while preserving the existing 8-point desktop behavior. The tolerance remains converted to document-space by the current view zoom, so the intended target size is screen-relative rather than tied to image resolution. This is source-reviewed only; no build, test, APK or physical-device verification was run. The phone-layout flag is used here consistently with the existing responsive options-bar behavior; final reach/overlap ergonomics still require testing on a real device.
+
+### Mobile editing usability and command-state reliability pass — 2026-12-18
+
+This pass extends the earlier Crop / Transform / Pen / Paths review into touch ergonomics, destructive-command feedback, and editing-session recovery. These are source changes, not a claim of complete Photoshop feature parity.
+
+#### Shared touch geometry and vector controls
+
+- Added the shared mobile canvas hit-radius selector. Its source regression test covers desktop and phone values; the test was added but **not run**.
+- Pen anchor/handle picking, Curvature Pen anchor picking, Direct Selection component picking, Path Selection, path overlay anchors, and Gradient endpoints now use a 20-point phone reach while retaining their previous 6–8 point desktop reach. Transform handles and perspective / puppet / distort control points also use a finger-sized phone reach.
+- Crop handles retain the separately documented 22-point phone reach.
+- These values are hit radii, converted by the current point zoom where applicable; this does not prove that handles never overlap on a particular device or at every zoom level.
+
+#### Command feedback and edit-state preservation
+
+- Canvas tool commands for Magic Wand, Paint Bucket, Red Eye and shape-layer selection now surface engine errors rather than silently ignoring the result. Floating-selection drop failures also stop the follow-on path instead of behaving as if the drop completed.
+- Gradient live updates, creation, stop editing and related preset / property updates now route rejected commands to the normal status/error UI.
+- Clone Stamp source selection now asks the engine to accept the new source before it changes the local source marker, clears its offset or displays the success message. A rejected source command no longer gets overwritten by a false-success status.
+- Perspective Warp commit now returns the engine error and restores the same editable perspective session and planes if the engine refuses the commit. The control-channel operation reports success only after a successful commit.
+- Magnetic Lasso retains its traced draft when the engine rejects conversion to a selection, so the user can correct it or try again.
+- These changes preserve or report UI state around failed commands; they do not replace engine-side validation or runtime verification.
+
+#### Phone options and paint controls
+
+- The options bar now sizes a set of compact controls to 40 points while phone gestures are active; desktop sizes remain unchanged. This covers the relevant brush / mixer / selection / gradient / crop / pressure controls.
+- Shape fill and stroke swatches keep their existing artwork but use a 40-by-40 phone hit region.
+- Paint Picker type choices, paint-type buttons, colour cells, recent-colour cells and folder rows use phone-sized hit regions. Recent-colour grid height is recomputed for the larger cells, and folder icons are vertically centered in the taller rows.
+- The Shape Stroke editor raises phone control interaction height to 40 points.
+- Brush Picker actions (settings, new preset, options) use larger phone hit targets.
+
+#### Select and Mask, Liquify and warp dialogs
+
+- Select and Mask now has a dedicated phone layout rather than the desktop three-column composition with a fixed-width properties column. It uses a horizontally scrollable options bar and tool strip, a full-width canvas, a collapsible Properties region, and a persistent Reset / Cancel / OK footer. Portrait uses a bottom properties sheet; landscape uses a side properties panel. The desktop three-column layout is retained.
+- The Select and Mask canvas hit region is kept outside the Properties panel on short screens. Phone option buttons and tool buttons use larger targets.
+- Liquify's phone tool strip, properties controls, preview toggle and commit/cancel row use larger touch targets while its desktop sizes remain unchanged.
+- Puppet Warp and Perspective Warp options and commit/cancel controls use larger phone targets while retaining desktop sizes.
+- Smart Filter's preview width and height now adapt to the phone content area; zoom buttons and interaction height are enlarged for touch.
+
+#### Layers, Channels and Brush Settings panels
+
+- Channel rows are 44 points high on phones and use the touch-aware row sense: finger drags scroll the list instead of capturing the drag for channel reordering, while mouse dragging retains the existing alpha/spot-channel reorder behavior. The visibility-eye artwork remains compact but its hit region expands on phones; footer buttons use 40-point targets.
+- Layer rows are at least 44 points high on phones, including when thumbnails are disabled or compact Artboard rows are shown. The Layers panel footer, mask / style / link controls and its touch context-menu button use larger targets; desktop sizing remains unchanged.
+- Brush Settings no longer assumes its desktop 540-point width on a phone. The mobile window fits the available content width, offers horizontally scrollable section tabs, uses the full remaining width for section controls, allows two-axis scrolling for dense settings, and keeps its preview and actions in a compact touch-friendly footer.
+- The Brushes tab's group headers, grid/list toggles, preview sliders and create/delete/import actions use larger phone hit targets. Brush Picker action buttons also scale to phone hit regions.
+
+#### Verification boundary and remaining work
+
+- All changes in this section were made on pixo-dev and inspected again through GitHub source reads after writing. No Build, APK, test suite, GitHub Actions workflow, or physical-device session was run.
+- The new shared hit-radius regression test and existing tests remain unexecuted. Compilation, borrow-checking, runtime layout, scrolling, canvas gesture arbitration, undo/redo, stylus pressure, memory behavior on 32-bit ARM, and Android 11 behavior remain unverified.
+- In particular, the new Select and Mask, Brush Settings, Liquify, Puppet Warp and Perspective Warp phone layouts need a real-device pass in portrait and landscape. The code changes are not evidence that these surfaces are visually final on a Galaxy A02.
+- This is a substantial mobile-usability / reliability pass, **not closure of the editing-tools phase**. Continue the source audit for any incomplete or disconnected tools, commands, selections, painting / retouch workflows, masks / channels, filters, color operations, import/export and recovery paths. Typography and AI remain intentionally out of scope until that editing audit is genuinely complete and the user explicitly authorizes verification builds/tests.
