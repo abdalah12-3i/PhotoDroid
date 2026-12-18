@@ -377,10 +377,13 @@ struct GroupHeaderContext<'a> {
     state: &'a mut PresetUi,
     tokens: &'a Tokens,
     events: &'a mut Vec<Ev>,
+    group_names: Vec<String>,
+    previous: Option<String>,
+    next_after: Option<String>,
 }
 
 fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderContext<'_>) -> (Rect, Option<Pos2>, Option<Pos2>) {
-    let GroupHeaderContext { panel, open, state, tokens, events } = context;
+    let GroupHeaderContext { panel, open, state, tokens, events, group_names, previous, next_after } = context;
     let header_height = crate::mobile::touch_control_size(ui.ctx(), 22.0);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), header_height), crate::mobile::row_sense(ui.ctx()));
     if response.hovered() || response.dragged() {
@@ -399,6 +402,21 @@ fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderC
         }
     }
     response.context_menu(|ui| {
+        // Touch rows are click-only so a swipe scrolls the browser. Long-press opens this menu,
+        // which retains the group-reorder operations that mouse users can do by dragging headers.
+        if crate::mobile::touch_screen(ui.ctx()) {
+            if ui.add_enabled(previous.is_some(), egui::Button::new(tl!("Move Up"))).clicked() {
+                if let Some(before) = previous.as_deref() {
+                    state.move_group(panel, &group_names, &group.name, Some(before));
+                }
+                ui.close();
+            }
+            if ui.add_enabled(next_after.is_some() || previous.is_some(), egui::Button::new(tl!("Move Down"))).clicked() {
+                state.move_group(panel, &group_names, &group.name, next_after.as_deref());
+                ui.close();
+            }
+            ui.separator();
+        }
         if ui.button(tl!("Rename Group…")).clicked() {
             state.renaming = Some((panel.to_string(), format!("group:{}", group.name), group.name.clone()));
             ui.close();
@@ -477,10 +495,24 @@ pub(crate) fn browser(
         ui,
         |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-            for &gi in &display {
+            for (display_index, &gi) in display.iter().enumerate() {
                 let Some(g) = groups.get(gi) else { continue };
+                let previous = display_index.checked_sub(1).and_then(|index| display.get(index))
+                    .and_then(|index| groups.get(*index)).map(|group| group.name.clone());
+                let next_after = display.get(display_index + 2)
+                    .and_then(|index| groups.get(*index)).map(|group| group.name.clone());
                 let open = group_open(st, panel, gi, &g.name);
-                let (hr, header_drag, header_release) = draw_group_header(ui, g, GroupHeaderContext { panel, open, state: st, tokens: &t, events: &mut ev });
+                let context = GroupHeaderContext {
+                    panel,
+                    open,
+                    state: st,
+                    tokens: &t,
+                    events: &mut ev,
+                    group_names: group_names.clone(),
+                    previous,
+                    next_after,
+                };
+                let (hr, header_drag, header_release) = draw_group_header(ui, g, context);
                 if let Some(position) = header_drag {
                     drag = Some((gi, position));
                 }
