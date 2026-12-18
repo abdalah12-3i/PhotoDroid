@@ -512,16 +512,15 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     // or a Select All would border to nothing.
     let at_bounds = op == "border" || b(p, "applyAtCanvasBounds", false);
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
-    let canvas = doc.bounds();
-    if canvas.size().area() > MAX_MODIFY_PIXELS as u64 {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    }
     // Feather reaches ⌈3σ⌉ (σ = r, as in Photoshop); the others reach at most ceil(r).
     let reach = if op == "feather" { sel::feather_reach(r) } else { r.ceil() as usize };
-    // Keep both mask conversion and tiled replacement within the affected region. The
-    // zero halo makes internal window edges inert; nonzero edges can only be canvas edges,
-    // so the existing Apply effect at canvas bounds padding still has the same meaning.
+    // Keep both mask conversion and tiled replacement within the affected region. A large photo
+    // with a small active selection is still a valid editing target; bound the actual work window,
+    // not the full canvas dimensions.
     let area = modify_window::area(doc, reach as f32);
+    if area.size().area() > MAX_MODIFY_PIXELS as u64 {
+        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selected area is too large to modify on this device".into() });
+    }
     let m = sel::mask_from_surface(doc.selection.as_ref(), area);
     let (w, h) = (area.width() as usize, area.height() as usize);
     // A margin past the reach keeps the padded edge out of reach. A selection clear of the
