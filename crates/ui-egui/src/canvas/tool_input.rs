@@ -283,8 +283,12 @@ fn handle_move_pointer(app: &mut PhotocraftApp, ev: ToolEvent, tool: Tool, mods:
                     if locked_hit {
                         // A click still selects the locked layer, as in Photoshop; a drag's
                         // marquee then replaces that selection on release.
-                        let _ = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode}));
-                        note_move_pick(app, active_before);
+                        if let Err(error) = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode})) {
+                            app.ui.status = error;
+                            app.ui.status_error = true;
+                        } else {
+                            note_move_pick(app, active_before);
+                        }
                     }
                     crate::move_box::begin(app, [x, y], mods.shift);
                     return true;
