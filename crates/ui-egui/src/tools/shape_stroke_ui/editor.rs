@@ -40,7 +40,7 @@ fn style_button(ui: &mut egui::Ui, options: &StrokeOptions, label: &str, selecte
     let font = egui::TextStyle::Button.resolve(ui.style());
     let color = if selected && t.bevel { t.accent_text } else { t.text };
     let galley = ui.painter().layout_no_wrap(tl!(label).to_owned(), font, color);
-    let min_height = if crate::mobile::gestures_on(ui.ctx()) { 40.0 } else if opener { 24.0 } else { 32.0 };
+    let min_height = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else if opener { 24.0 } else { 32.0 };
     let height = (galley.size().y + if opener { 8.0 } else { 14.0 }).max(min_height);
     let (rect, response) = ui.allocate_exact_size(vec2(width.max(galley.size().x + 92.0), height), Sense::click());
     response.widget_info(|| {
@@ -129,7 +129,7 @@ pub fn button(
     let popup = egui::Popup::from_response(&response).open(true).close_behavior(egui::PopupCloseBehavior::IgnoreClicks).show(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, theme::ROW_GAP);
         if crate::mobile::gestures_on(ui.ctx()) {
-            ui.spacing_mut().interact_size.y = 40.0;
+            ui.spacing_mut().interact_size.y = 44.0;
         }
         let width = 272.0_f32.min((ui.ctx().content_rect().width() - 24.0).max(160.0));
         ui.set_width(width);
