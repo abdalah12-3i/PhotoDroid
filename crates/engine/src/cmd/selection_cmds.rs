@@ -497,6 +497,11 @@ impl ColorRangeSamples {
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let points: Vec<_> = self.plus_at.iter().map(|(x, y)| ((x - origin[0]) / scale, (y - origin[1]) / scale)).collect();
         interrupt.progress(0.65);
+        // Lab coverage is a separate stage: map its 0..1 progress into 0.65..0.90 so
+        // the outer job never jumps backwards after the chunked colour conversion.
+        let cancelled = || interrupt.cancelled();
+        let progress = |fraction: f32| interrupt.progress(0.65 + fraction * 0.25);
+        let coverage_interrupt = Interrupt::new(&cancelled, &progress);
         sel::color_range_lab_with_interrupt(
             &lab,
             width,
@@ -504,7 +509,7 @@ impl ColorRangeSamples {
             self.fuzziness,
             self.grid,
             self.localized.map(|radius| (radius / scale, points.as_slice())),
-            interrupt,
+            &coverage_interrupt,
         )
     }
 }
@@ -646,7 +651,7 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
                     for (index, value) in mask.iter_mut().enumerate() {
                         if index & 16_383 == 0 {
                             interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                            interrupt.progress(0.85 + 0.05 * index as f32 / total as f32);
+                            interrupt.progress(0.95 + 0.05 * index as f32 / total as f32);
                         }
                         *value = 1.0 - *value;
                     }
