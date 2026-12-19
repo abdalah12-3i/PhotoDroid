@@ -847,7 +847,8 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Free Transform uses the same shared phone radius for its canvas handles; the options-bar Commit/Cancel/Reset/Warp controls use 44 pt phone hit targets while retaining compact desktop sizing.
 - Added source regression tests for Crop Tool and Free Transform phone-vs-desktop handle tolerance. The tests have **not** been run, in keeping with the project release gate.
 - Preset workflows also had undersized phone controls: the Custom Shape picker and swatches now scale to finger-sized cells, Tool Presets rows/footer actions use phone hit targets, and Clone Source slot/transform controls use touch-sized actions. The Custom Shape popup height is constrained to the available screen height.
-- Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, popup placement, overlap with nearby handles, and stylus behavior remain unverified on the Galaxy A02.
+- Crop dimension text fields now grow vertically to the phone hit-target size, the width/height swap control is touch-sized, and the contextual Crop task bar enlarges its controls (including Straighten, Cancel and Done) on phones.
+- Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, popup placement, horizontal clipping, overlap with nearby controls, and stylus behavior remain unverified on the Galaxy A02.
 
 
 - The final touch sweep of this batch also caught two missed Shape Gradient preset/style controls and Crop Straighten's ruler button; these now use the same phone-sized target policy. The selected colour, opacity and midpoint stop hit zones are measured to their marker centres rather than relying on the desktop-only narrow bands.
