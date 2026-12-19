@@ -900,6 +900,7 @@ No tests, builds, APKs or workflows were run. The source review does not establi
 - Crop dimension text fields now grow vertically to the phone hit-target size, the width/height swap control is touch-sized, and the contextual Crop task bar enlarges its controls (including Straighten, Cancel and Done) on phones.
 - Artboard and measurement-tool options bars now apply the same 44-point minimum interaction height to their dropdowns, numeric fields and buttons. Floating measurement/analysis panels also inherit touch-sized controls while retaining their existing horizontal-scroll fallback on narrow screens.
 - Shape, Pen, Curvature Pen, Freeform Pen, anchor-editing and Path Selection options now inherit the 44-point phone interaction height, covering their numeric fields, dropdowns and checkboxes as well as the already touch-sized stroke editor. Eyedropper sample-size/source dropdowns and the sampling-ring checkbox now use the same minimum height.
+- Gradient Editor now fits the available phone width and applies touch-sized controls throughout its stop/property editor and footer actions.
 - Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, popup placement, horizontal clipping, overlap with nearby controls, and stylus behavior remain unverified on the Galaxy A02.
 
 
