@@ -322,17 +322,19 @@ fn stops_strip(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [
         p.rect_filled(body, 1.0, egui::Color32::from_gray((a.clamp(0.0, 1.0) * 255.0) as u8));
         p.rect_stroke(body, 1.0, Stroke::new(1.0, outline(sel)), StrokeKind::Outside);
     }
+    let stop_grab = if phone { crate::mobile::PHONE_CANVAS_HANDLE_RADIUS as f32 } else { 6.0 };
+    let midpoint_grab = if phone { 16.0 } else { 4.0 };
     let hit = |pos: Pos2| -> Option<Marker> {
         if pos.y > bar.bottom() {
             if pos.y >= bar.bottom() + 3.0
-                && let Some(i) = cs.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= 6.0)
+                && let Some(i) = cs.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= stop_grab)
             {
                 return Some(Marker::Color(i));
             }
-            return (0..cs.len().saturating_sub(1)).find(|i| mid_x(*i).is_some_and(|x| (x - pos.x).abs() <= 4.0)).map(Marker::Mid);
+            return (0..cs.len().saturating_sub(1)).find(|i| mid_x(*i).is_some_and(|x| (x - pos.x).abs() <= midpoint_grab)).map(Marker::Mid);
         }
         if pos.y < bar.top() {
-            return os.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= 6.0).map(Marker::Opacity);
+            return os.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= stop_grab).map(Marker::Opacity);
         }
         None
     };
