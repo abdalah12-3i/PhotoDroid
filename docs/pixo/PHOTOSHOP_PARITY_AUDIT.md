@@ -825,3 +825,13 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Patch has distinct Normal Source/Destination behavior and a Content-Aware path. The engine validates selection bounds and size, limits work to the targeted surface, and has a preview path; Content-Aware mode reuses the content-aware move/land pipeline with Structure, Color and sample-all-layers controls.
 
 **Classification:** these are real non-neural image-reconstruction algorithms, not a placeholder and not the planned on-device neural AI integration. Keep them available offline; do not advertise them as generative AI. Their source contains regression tests, but none were executed in this pass.
+
+### Object Selection and classic segmentation — source review
+
+- Object Selection hover preview and click reuse the same object region. The lookup is debounced, runs off the UI thread on native targets, and is cached against document pixels, sampled layer and Sample All Layers.
+- The engine's Object Selection implementation calls the classical GrabCut segmentation path (grabcut::object_at / grabcut::object_select_with), not a neural object detector. Rectangle selection and point-based object picking are separate command inputs.
+- The UI clears stale previews when the pointer leaves, the tool/options change, a button is pressed or document pixels change. The engine has dedicated command tests.
+- Select Subject and Focus Area are separate segmentation commands; Refine Edge supports additional brush/lasso/object/subject edits and outputs selection, masks, layers or documents.
+- The Object Selection hover path caps preview texture dimensions and avoids blocking the UI thread. Focus Area source comments explicitly account for temporary buffer budgets on older mobile hardware.
+
+**Classification:** existing classical segmentation and matting features, not the planned neural AI model integration. Object-finding quality still needs representative manga/photo QA; do not promise Photoshop-level subject detection. Tests exist in source but were not run.
