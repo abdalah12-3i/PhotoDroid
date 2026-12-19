@@ -848,6 +848,7 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Added source regression tests for Crop Tool and Free Transform phone-vs-desktop handle tolerance. The tests have **not** been run, in keeping with the project release gate.
 - Preset workflows also had undersized phone controls: the Custom Shape picker and swatches now scale to finger-sized cells, Tool Presets rows/footer actions use phone hit targets, and Clone Source slot/transform controls use touch-sized actions. The Custom Shape popup height is constrained to the available screen height.
 - Crop dimension text fields now grow vertically to the phone hit-target size, the width/height swap control is touch-sized, and the contextual Crop task bar enlarges its controls (including Straighten, Cancel and Done) on phones.
+- Artboard and measurement-tool options bars now apply the same 44-point minimum interaction height to their dropdowns, numeric fields and buttons. Floating measurement/analysis panels also inherit touch-sized controls while retaining their existing horizontal-scroll fallback on narrow screens.
 - Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, popup placement, horizontal clipping, overlap with nearby controls, and stylus behavior remain unverified on the Galaxy A02.
 
 
