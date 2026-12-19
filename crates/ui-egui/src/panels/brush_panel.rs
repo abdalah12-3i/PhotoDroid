@@ -474,13 +474,13 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         };
         let (r, _) = ui.allocate_exact_size(preview_size, Sense::hover());
         ui.painter().rect_filled(r, t.radius_sm, t.field);
-        let tex = brush_preview::stroke_texture(ui.ctx(), "settings-strip", &b, STRIP.0, STRIP.1, t.text);
+        let tex = brush_preview::stroke_texture(ui.ctx(), "settings-strip", b, STRIP.0, STRIP.1, t.text);
         ui.painter().image(tex.id(), r, full_uv(), Color32::WHITE);
         let action_size = if phone { 44.0 } else { 24.0 };
         let mut actions = |ui: &mut egui::Ui| {
             let new = icons::button(ui, "square-plus", action_size, false, tl!("Create new brush from these settings"));
             if crate::brush_picker::named(new, "Create new brush from these settings").clicked() {
-                crate::brush_preset_dialog::open(app, Some(&b));
+                crate::brush_preset_dialog::open(app, Some(&*b));
             }
             if icons::button(ui, "undo-2", action_size, false, tl!("Reset the brush to the defaults")).clicked() {
                 *b = BrushSettings { color: b.color, background: b.background, smoothing: b.smoothing.clone(), locks: b.locks.clone(), ..Default::default() };
@@ -491,7 +491,7 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let update = ui.add_enabled_ui(current.is_some(), |ui| icons::button(ui, "check", action_size, false, tl!("Update the current brush with these settings"))).inner;
             update.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, current.is_some(), "Update the current brush with these settings"));
             if update.clicked() {
-                run_or_status(app, "brush.presets.update", json!({ "brush": serde_json::to_value(&b).unwrap_or(Value::Null) }));
+                run_or_status(app, "brush.presets.update", json!({ "brush": serde_json::to_value(&*b).unwrap_or(Value::Null) }));
             }
         };
         if phone {
