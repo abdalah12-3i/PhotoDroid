@@ -901,6 +901,7 @@ No tests, builds, APKs or workflows were run. The source review does not establi
 - Artboard and measurement-tool options bars now apply the same 44-point minimum interaction height to their dropdowns, numeric fields and buttons. Floating measurement/analysis panels also inherit touch-sized controls while retaining their existing horizontal-scroll fallback on narrow screens.
 - Shape, Pen, Curvature Pen, Freeform Pen, anchor-editing and Path Selection options now inherit the 44-point phone interaction height, covering their numeric fields, dropdowns and checkboxes as well as the already touch-sized stroke editor. Eyedropper sample-size/source dropdowns and the sampling-ring checkbox now use the same minimum height.
 - Gradient Editor now fits the available phone width and applies touch-sized controls throughout its stop/property editor and footer actions.
+- The advanced transform surfaces were also checked: distortion/Perspective Crop handles use the shared 22-point phone radius, Puppet Warp options use 44-point controls, Perspective Crop commit/cancel buttons are touch-sized, and Liquify's property/brush panels use 44-point interaction heights.
 - Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, popup placement, horizontal clipping, overlap with nearby controls, and stylus behavior remain unverified on the Galaxy A02.
 
 
