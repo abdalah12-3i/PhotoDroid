@@ -768,7 +768,7 @@ This pass continues the source-only review. It does not claim runtime or device 
 - Select & Mask: the canvas hit region no longer extends under the Properties sheet; landscape mode places Properties at the side so the preview retains usable height.
 - Layers: phone rows retain a minimum 44-point height; footer and contextual actions use larger touch targets.
 - Channels: rows use the shared touch-aware row sense so a finger swipe scrolls rather than initiating channel reordering; mouse drag reordering remains available. Visibility hit regions and footer controls are enlarged.
-- Brush Settings: the fixed 540-point desktop width is replaced by a screen-relative phone width; section navigation becomes a horizontally scrollable touch strip; settings content scrolls in the available area; preview and action controls are enlarged. The Brushes control switches to the existing Brushes tab in the same panel.
+- Brush Settings: the fixed 540-point desktop width is replaced by a screen-relative phone width with a narrow-viewport fallback; section navigation becomes a horizontally scrollable touch strip; settings content scrolls in the available area; the preview/action row wraps on narrow screens; preview and action controls are enlarged. The Brushes control switches to the existing Brushes tab in the same panel.
 - Brush Preset picker: compact settings/new-preset/gear actions use touch-sized targets on phone layouts.
 - Smart Filter dialog: phone interaction sizing no longer reads and writes the same UI spacing value in one expression.
 
