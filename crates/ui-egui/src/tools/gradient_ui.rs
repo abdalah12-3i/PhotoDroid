@@ -610,7 +610,8 @@ pub fn paint_thumbnail(ui: &egui::Ui, layer: LayerId, f: &Fill, rect: Rect) -> b
 pub fn preset_swatch(app: &mut PhotocraftApp, ui: &mut egui::Ui) -> bool {
     let t = Tokens::get(ui.ctx());
     let stops = app.session.presets.gradient.resolve(app.session.tools.foreground, app.session.tools.background);
-    let (r, resp) = ui.allocate_exact_size(vec2(96.0, 20.0), Sense::click());
+    let height = crate::mobile::touch_control_size(ui.ctx(), 20.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(96.0, height), Sense::click());
     paint_ramp(ui.painter(), r, |u| photocraft_algo::paint::sample_stops(&stops, u));
     ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
     // Name the control for accessibility (and so tests and agents can find it).
@@ -918,10 +919,12 @@ fn stop_strip(ui: &mut egui::Ui, key: egui::Id, f: &Fill, midpoints: bool, pendi
     let opacity_count = if opacity_stops.is_empty() { 2 } else { opacity_stops.len() };
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width().max(120.0);
-    let (outer, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click_and_drag());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let strip_height = if phone { 72.0 } else { 58.0 };
+    let (outer, resp) = ui.allocate_exact_size(vec2(w, strip_height), Sense::click_and_drag());
     // Name the strip for accessibility (and so tests and agents can find it).
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!("Gradient stops")));
-    let top = outer.top() + 16.0;
+    let top = outer.top() + if phone { 22.0 } else { 16.0 };
     let bar = Rect::from_min_max(pos2(outer.left() + 8.0, top), pos2(outer.right() - 8.0, top + 24.0));
     let x_of = |loc: f32| bar.left() + loc.clamp(0.0, 1.0) * bar.width();
     let loc_of = |x: f32| ((x - bar.left()) / bar.width().max(1.0)).clamp(0.0, 1.0);
