@@ -343,6 +343,9 @@ pub fn draw_overlay(app: &PhotocraftApp, painter: &egui::Painter, xf: &ViewXform
 /// The Artboard tool's options bar: the size preset, W/H, Make Portrait / Make Landscape, the
 /// background, Add New Artboard, the Align panel and the gear menu (the new controls are in `bar`).
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if tool != Tool::Artboard {
         add_mode::leave(app);
         return false;
