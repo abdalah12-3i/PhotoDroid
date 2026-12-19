@@ -129,7 +129,11 @@ fn filter_event_before_tool(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::
         && !crate::move_ui::moves_selected_pixels_with(app, event_tool(app, mods))
         && selection_drag_kind(app, app.ui.tool, [x, y], mods) != Some(true)
     {
-        let _ = app.run("select.drop", json!({}));
+        if let Err(e) = app.run("select.drop", json!({})) {
+            app.ui.status = e;
+            app.ui.status_error = true;
+            return None;
+        }
     }
     let ev = crate::snap_ui::filter_event(app, ev, mods);
     // Free Transform picks the handle under the press where the user clicked: the snapped press
@@ -267,28 +271,46 @@ fn handle_move_pointer(app: &mut PhotocraftApp, ev: ToolEvent, tool: Tool, mods:
                 // A locked layer under the pointer (the Background) can't move. Photoshop draws
                 // the layer marquee instead of reporting the lock (#4058). Probe without
                 // selecting so a locked hit doesn't become the selection first.
-                let probe = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "select": false}));
-                let locked_hit = probe.as_ref().ok().and_then(|v| v["layer"].as_u64()).is_some_and(|id| {
+                let probe = match app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "select": false})) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                        return true;
+                    }
+                };
+                let locked_hit = probe["layer"].as_u64().is_some_and(|id| {
                     app.session.active().is_some_and(|st| {
                         let id = photocraft_doc::LayerId(id);
                         let locks = st.doc.effective_locks(id);
                         locks.position || locks.all || st.doc.is_background(id)
                     })
                 });
-                if locked_hit || (probe.as_ref().is_ok_and(|v| v["layer"].is_null()) && crate::move_box::empty_at(app, [x, y])) {
+                if locked_hit || (probe["layer"].is_null() && crate::move_box::empty_at(app, [x, y])) {
                     if locked_hit {
                         // A click still selects the locked layer, as in Photoshop; a drag's
                         // marquee then replaces that selection on release.
-                        let _ = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode}));
-                        note_move_pick(app, active_before);
+                        if let Err(error) = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode})) {
+                            app.ui.status = error;
+                            app.ui.status_error = true;
+                        } else {
+                            note_move_pick(app, active_before);
+                        }
                     }
                     crate::move_box::begin(app, [x, y], mods.shift);
                     return true;
                 }
-                let picked = app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode}));
+                let picked = match app.run("layer.pickAt", json!({"x": x, "y": y, "target": target, "mode": mode})) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                        return true;
+                    }
+                };
                 // No pixels there at all (an empty spot, or off the canvas): drag a marquee that
                 // selects the layers it touches instead (move_box.rs).
-                if picked.is_ok_and(|v| v["layer"].is_null()) && crate::move_box::empty_at(app, [x, y]) {
+                if picked["layer"].is_null() && crate::move_box::empty_at(app, [x, y]) {
                     crate::move_box::begin(app, [x, y], mods.shift);
                     return true;
                 }
@@ -487,11 +509,15 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
             }
             match tool {
                 Tool::PathSelection => {
-                    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+                    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS)
+                        / f64::from(app.point_zoom().max(0.01));
                     if let Some(st) = app.session.active()
                         && let Some(id) = crate::vector_ui::pick_shape_at(&st.doc, [x, y], tol)
+                        && let Err(e) = app.run("layer.select", json!({"layer": id.0}))
                     {
-                        let _ = app.run("layer.select", json!({"layer": id.0}));
+                        app.ui.status = e;
+                        app.ui.status_error = true;
+                        return;
                     }
                     // The component pressed is selected, so the drag moves it (and the others selected).
                     crate::path_components::press(app, [x, y], mods.shift);
@@ -513,7 +539,10 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
                 Tool::MagicWand => {
                     let o = app.ui.tool_options.clone();
                     let mode = selection_mode(app, mods);
-                    let _ = app.run("select.magicWand", json!({"x": x.floor(), "y": y.floor(), "tolerance": o.tolerance, "contiguous": o.contiguous, "antiAlias": o.anti_alias, "sampleAllLayers": o.sample_all.magic_wand, "mode": mode}));
+                    if let Err(e) = app.run("select.magicWand", json!({"x": x.floor(), "y": y.floor(), "tolerance": o.tolerance, "contiguous": o.contiguous, "antiAlias": o.anti_alias, "sampleAllLayers": o.sample_all.magic_wand, "mode": mode})) {
+                        app.ui.status = e;
+                        app.ui.status_error = true;
+                    }
                     return;
                 }
                 Tool::MagicEraser => {
@@ -524,12 +553,15 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
                     let o = app.ui.tool_options.clone();
                     let contents = if o.bucket_fill_pattern { "pattern" } else { "foreground" };
                     let mode = if o.bucket_clear { "clear" } else { o.bucket_blend_mode.label() };
-                    let _ = app.run("paint.bucket", json!({"x": x.floor(), "y": y.floor(), "tolerance": o.tolerance, "contiguous": o.contiguous, "antiAlias": o.anti_alias, "sampleAllLayers": o.sample_all.paint_bucket, "opacity": o.fill_opacity, "contents": contents, "mode": mode, "target": paint_target(app)}));
+                    if let Err(e) = app.run("paint.bucket", json!({"x": x.floor(), "y": y.floor(), "tolerance": o.tolerance, "contiguous": o.contiguous, "antiAlias": o.anti_alias, "sampleAllLayers": o.sample_all.paint_bucket, "opacity": o.fill_opacity, "contents": contents, "mode": mode, "target": paint_target(app)})) {
+                        app.ui.status = e;
+                        app.ui.status_error = true;
+                    }
                     return;
                 }
                 Tool::RedEye => {
                     let o = app.ui.tool_options.clone();
-                    let _ = app.run(
+                    if let Err(e) = app.run(
                         "paint.redEye",
                         json!({
                             "x": x.floor(),
@@ -538,7 +570,10 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
                             "darken": o.red_eye_darken.clamp(0.0, 100.0),
                             "target": paint_target(app),
                         }),
-                    );
+                    ) {
+                        app.ui.status = e;
+                        app.ui.status_error = true;
+                    }
                     return;
                 }
                 Tool::PolygonLasso => {

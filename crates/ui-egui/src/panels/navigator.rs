@@ -109,6 +109,7 @@ pub(super) fn navigator(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            let row_h = crate::mobile::touch_control_size(ui.ctx(), NAV_ROW_H);
             let set = |app: &mut PhotocraftApp, zoom: f32, animate: bool| {
                 let target = crate::zoom_levels::clamp(zoom, v.doc_size);
                 if target != app.ui.views[idx].zoom {
@@ -118,25 +119,25 @@ pub(super) fn navigator(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 app.ui.views[idx].fit_pending = false;
             };
             let mut pct = v.zoom * 100.0;
-            let field = widgets::compact_wrapping_value_field(ui, &mut pct, crate::zoom_levels::percent_range(&app.ui.views[idx]), "%", vec2(64.0, NAV_ROW_H))
+            let field = widgets::compact_wrapping_value_field(ui, &mut pct, crate::zoom_levels::percent_range(&app.ui.views[idx]), "%", vec2(64.0, row_h))
                 .accessible_name(tl!("Zoom"));
             if field.changed() {
                 let animated = app.session.prefs().general.animated_zoom;
                 crate::zoom_levels::set_from_field(&mut app.ui.views[idx], field.dragged() || field.drag_started(), pct, animated);
             }
-            let out = crate::brush_picker::named(icons::button(ui, "minus", NAV_ROW_H, false, tl!("Zoom Out")), "Zoom Out");
+            let out = crate::brush_picker::named(icons::button(ui, "minus", row_h, false, tl!("Zoom Out")), "Zoom Out");
             if out.clicked() {
                 set(app, crate::zoom_levels::step(v.zoom, -1, v.doc_size), true);
             }
             // The whole zoom range, and always the current zoom: a narrower slider would pull it back.
             let (lo, hi) = (crate::zoom_levels::min(v.doc_size).min(v.zoom).log2(), crate::zoom_levels::MAX.max(v.zoom).log2());
             let mut lz = v.zoom.log2();
-            let slider_w = (ui.available_width() - NAV_ROW_H - 4.0).max(60.0);
-            let slid = ui.allocate_ui(vec2(slider_w, NAV_ROW_H), |ui| lz.is_finite() && widgets::slider(ui, &mut lz, lo..=hi, None).changed()).inner;
+            let slider_w = (ui.available_width() - row_h - 4.0).max(60.0);
+            let slid = ui.allocate_ui(vec2(slider_w, row_h), |ui| lz.is_finite() && widgets::slider(ui, &mut lz, lo..=hi, None).changed()).inner;
             if slid {
                 set(app, 2f32.powf(lz), false);
             }
-            let zin = crate::brush_picker::named(icons::button(ui, "plus", NAV_ROW_H, false, tl!("Zoom In")), "Zoom In");
+            let zin = crate::brush_picker::named(icons::button(ui, "plus", row_h, false, tl!("Zoom In")), "Zoom In");
             if zin.clicked() {
                 set(app, crate::zoom_levels::step(v.zoom, 1, v.doc_size), true);
             }

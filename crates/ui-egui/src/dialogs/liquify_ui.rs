@@ -1062,15 +1062,16 @@ fn draw_tool_strip(ui: &mut egui::Ui, painter: &egui::Painter, t: &Tokens, d: &m
     let left = ERect::from_min_size(body.min, vec2(LEFT_W, body.height()));
     painter.rect_filled(left, 0.0, t.dock);
     painter.line_segment([left.right_top(), left.right_bottom()], Stroke::new(1.0, t.separator));
-    let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink2(vec2(6.0, 8.0))));
-    strip.spacing_mut().item_spacing.y = 4.0;
+    let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink2(vec2(4.0, 8.0))));
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    strip.spacing_mut().item_spacing.y = if phone { 2.0 } else { 4.0 };
     for tool in LiquifyTool::ALL {
         let tip = match tool {
             // The lasso works on the same freeze mask as Freeze/Thaw.
             LiquifyTool::LassoMask => tl!("Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)").to_string(),
             _ => format!("{} ({})", tl!(tool.label()), shortcut(tool)),
         };
-        if crate::icons::button(&mut strip, tool_icon(tool), 34.0, d.opts.tool == tool, &tip).clicked() {
+        if crate::icons::button(&mut strip, tool_icon(tool), if phone { 44.0 } else { 34.0 }, d.opts.tool == tool, &tip).clicked() {
             d.opts.tool = tool;
         }
         if matches!(tool, LiquifyTool::Smooth | LiquifyTool::PushLeft | LiquifyTool::Thaw) {
@@ -1163,7 +1164,6 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         let stacked = stack_panels(body.width());
         let split = body.top() + stacked_preview_height(body.height());
         // Left tool strip.
-        // Left tool strip.
         let left = draw_tool_strip(ui, &painter, &t, d, body);
         // Right properties panel.
         let right = if stacked {
@@ -1178,11 +1178,16 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
             painter.line_segment([right.left_top(), right.left_bottom()], Stroke::new(1.0, t.separator));
         }
         // The properties scroll above the footer buttons, so the last rows never hide under them.
-        let props_rect = ERect::from_min_max(right.min + vec2(14.0, 12.0), (right.max - vec2(14.0, 56.0)).max(right.min + vec2(15.0, 13.0)));
         let props_rect = ERect::from_min_max(right.min + vec2(14.0, 12.0), pos2(right.right() - 14.0, (right.bottom() - 84.0).max(right.top() + 12.0)));
         let mut props = ui.new_child(egui::UiBuilder::new().max_rect(props_rect));
+        if crate::mobile::gestures_on(ctx) {
+            props.spacing_mut().interact_size.y = 44.0;
+        }
         egui::ScrollArea::vertical().id_salt("liquify-props").show(&mut props, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
+            if crate::mobile::gestures_on(ctx) {
+                ui.spacing_mut().interact_size.y = 44.0;
+            }
             widgets::section_label(ui, tl!("Brush Tool Options"));
             widgets::slider_row(ui, tl!("Size"), &mut d.opts.size, 1.0..=3000.0, "", None);
             widgets::slider_row(ui, tl!("Density"), &mut d.opts.density, 0.0..=100.0, "", None);
@@ -1258,15 +1263,25 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         // Preview, centred above OK and Cancel as in Photoshop (#7905).
         let label_w = ui.fonts_mut(|f| f.layout_no_wrap(tl!("Preview").to_owned(), egui::TextStyle::Body.resolve(ui.style()), t.text).size().x);
         let row_w = (label_w + 30.0).min(RIGHT_W - 28.0);
-        let preview_row = ERect::from_center_size(pos2(right.center().x, right.bottom() - 64.0), vec2(row_w, 24.0));
+        let phone = crate::mobile::gestures_on(ctx);
+        let preview_height = if phone { 44.0 } else { 24.0 };
+        let preview_offset = if phone { 72.0 } else { 64.0 };
+        let preview_row = ERect::from_center_size(pos2(right.center().x, right.bottom() - preview_offset), vec2(row_w.max(if phone { 110.0 } else { 0.0 }), preview_height));
         let mut pr = ui.new_child(egui::UiBuilder::new().max_rect(preview_row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        if phone {
+            pr.spacing_mut().interact_size.y = 44.0;
+        }
         let mut preview = d.preview;
         if widgets::checkbox(&mut pr, &mut preview, tl!("Preview")).changed() {
             d.set_preview(preview);
         }
         // Footer buttons.
-        let foot = ERect::from_min_size(pos2(right.left() + 14.0, right.bottom() - 48.0), vec2((right.width() - 28.0).max(1.0), 32.0));
+        let footer_height = if phone { 44.0 } else { 32.0 };
+        let foot = ERect::from_min_size(pos2(right.left() + 14.0, right.bottom() - 48.0), vec2((right.width() - 28.0).max(1.0), footer_height));
         let mut fb = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        if phone {
+            fb.spacing_mut().interact_size.y = 44.0;
+        }
         if let Some(role) = widgets::dialog_buttons(
             &mut fb,
             &[

@@ -171,7 +171,7 @@ pub fn finish_stroke(app: &mut PhotocraftApp, tool: Tool, points: &[[f64; 3]], m
         },
         Tool::QuickSelection => {
             let size = app.session.tools.brush.size;
-            let mode = if mods.alt { "subtract" } else { "add" };
+            let mode = crate::tool_feedback::document_selection_mode(app, Tool::QuickSelection, mods);
             let xy: Vec<[f64; 2]> = points.iter().map(|q| [q[0], q[1]]).collect();
             let (sample_all, enhance) = (o.sample_all.quick_selection, o.enhance_edge);
             let r = app.run("select.quick", json!({"points": xy, "size": size, "mode": mode, "enhanceEdge": enhance, "sampleAllLayers": sample_all}));
@@ -571,9 +571,16 @@ pub fn report_smart_result(app: &mut PhotocraftApp, res: Result<Value, String>, 
 
 /// ⌥-click with Clone Stamp / Healing Brush sets the source.
 pub fn set_source(app: &mut PhotocraftApp, x: f64, y: f64) {
-    app.ui.clone_source = Some([x.round(), y.round()]);
+    let source = [x.round(), y.round()];
+    // The engine is authoritative: don't show a successful source marker or clear the aligned
+    // offset until the command has actually accepted the new source.
+    if let Err(error) = app.run("cloneSource.set", json!({"source": source})) {
+        app.ui.status = error;
+        app.ui.status_error = true;
+        return;
+    }
+    app.ui.clone_source = Some(source);
     app.ui.clone_offset = None;
-    let _ = app.run("cloneSource.set", json!({"source": [x.round(), y.round()]}));
     let template = "Clone source set at {x}, {y}";
     app.ui.status = crate::i18n::fmt(tl!(template), &[("x", &format!("{x:.0}")), ("y", &format!("{y:.0}"))]);
     app.ui.status_error = false;
@@ -654,7 +661,9 @@ fn cam_integer_popup(ui: &mut egui::Ui, id: &str, name: &str, value: &mut f32, l
 
 /// The ▾ beside a Content-Aware Move amount: its pop-up slider snaps to whole numbers in `lo..=hi`.
 fn cam_amount_slider(ui: &mut egui::Ui, name: &str, value: &mut f32, lo: f32, hi: f32, tip: &str) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(14.0, 22.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 14.0);
+    let (rect, resp) = ui.allocate_exact_size(if phone { vec2(target, target) } else { vec2(14.0, 22.0) }, egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
     let resp = resp.on_hover_text(tl!(tip));
     let popup = egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -721,12 +730,12 @@ fn content_aware_move_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // Cancel sits just to its left.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let tip = crate::i18n::fmt(tl!("Commit transform ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]);
-            let commit = crate::icons::button(ui, "check", 26.0, false, &tip);
+            let commit = crate::icons::button(ui, "check", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, &tip);
             commit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Commit transform"));
             if commit.clicked() {
                 crate::cam_transform::commit(app);
             }
-            let cancel = crate::icons::button(ui, "ban", 26.0, false, tl!("Cancel transform (Esc)"));
+            let cancel = crate::icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Cancel transform (Esc)"));
             cancel.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cancel transform"));
             if cancel.clicked() {
                 crate::cam_transform::cancel(app);
@@ -739,13 +748,59 @@ fn content_aware_move_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 
 /// Options bar for the retouching and smart-selection tools. Returns false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if !tool.is_brushlike() && !matches!(tool, Tool::QuickSelection | Tool::ObjectSelection | Tool::Patch | Tool::ContentAwareMove | Tool::RedEye)
-        || matches!(tool, Tool::Brush | Tool::Pencil | Tool::MixerBrush | Tool::Eraser)
+        || matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser)
     {
         return false;
     }
     if tool == Tool::ContentAwareMove {
         content_aware_move_bar(app, ui);
+        return true;
+    }
+    if tool == Tool::MixerBrush {
+        let before = app.session.tools.brush.clone();
+        let (mut wet, mut load, mut mix, mut flow) = {
+            let m = &app.session.tools.brush.mixer;
+            (m.wet * 100.0, m.load * 100.0, m.mix * 100.0, m.flow * 100.0)
+        };
+        opt(ui, tl!("Wet:"));
+        crate::widgets::value_field(ui, &mut wet, 0.0..=100.0, "%", 52.0);
+        opt(ui, tl!("Load:"));
+        crate::widgets::value_field(ui, &mut load, 0.0..=100.0, "%", 52.0);
+        opt(ui, tl!("Mix:"));
+        crate::widgets::value_field(ui, &mut mix, 0.0..=100.0, "%", 52.0);
+        opt(ui, tl!("Flow:"));
+        crate::widgets::value_field(ui, &mut flow, 0.0..=100.0, "%", 52.0);
+        {
+            let m = &mut app.session.tools.brush.mixer;
+            m.wet = wet / 100.0;
+            m.load = load / 100.0;
+            m.mix = mix / 100.0;
+            m.flow = flow / 100.0;
+            crate::widgets::checkbox(ui, &mut m.sample_all_layers, tl!("Sample All Layers"));
+            crate::widgets::checkbox(ui, &mut m.clean_after_stroke, tl!("Clean After Stroke"));
+            crate::widgets::checkbox(ui, &mut m.load_after_stroke, tl!("Load After Stroke"));
+        }
+        let after = app.session.tools.brush.clone();
+        crate::brush_panel::commit_gesture(app, ui.ctx(), &before, &after);
+        crate::widgets::vline(ui, 22.0);
+        if crate::widgets::secondary_button(ui, tl!("Load Brush"), 0.0).clicked() {
+            if let Err(e) = app.run("brush.mixer.load", json!({})) {
+                app.ui.status = e;
+                app.ui.status_error = true;
+            }
+        }
+        if crate::widgets::secondary_button(ui, tl!("Clean Brush"), 0.0).clicked() {
+            if let Err(e) = app.run("brush.mixer.clean", json!({})) {
+                app.ui.status = e;
+                app.ui.status_error = true;
+            }
+        }
+        let loaded = app.session.tools.mixer.reservoir.is_some();
+        opt(ui, if loaded { tl!("Reservoir: Loaded") } else { tl!("Reservoir: Empty") });
         return true;
     }
     let composite = crate::canvas::paint_target(app).as_str() == Some("pixels");
@@ -770,12 +825,12 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             crate::widgets::checkbox(ui, &mut o.remove_after_each_stroke, tl!("Remove after each stroke"));
             if !app.remove_pending.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::primary_button(ui, "✓", 32.0)
+                    if crate::widgets::primary_button(ui, "✓", crate::mobile::touch_control_size(ui.ctx(), 32.0))
                         .on_hover_text(crate::i18n::fmt(tl!("Apply the removal ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
                         .clicked()
                     {
                         remove_pending_commit(app);
-                    } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
+                    } else if crate::widgets::secondary_button(ui, "⊘", crate::mobile::touch_control_size(ui.ctx(), 32.0)).on_hover_text(tl!("Cancel (Esc)")).clicked() {
                         remove_pending_cancel(app);
                     }
                 });
@@ -867,7 +922,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 ("once", "circle-dot", "Sampling: Once"),
                 ("backgroundSwatch", "square", "Sampling: Background Swatch"),
             ] {
-                if crate::brush_picker::named(crate::icons::button(ui, icon, 24.0, o.cr_sampling == k, tl!(tip)), tip).clicked() {
+                if crate::brush_picker::named(crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), o.cr_sampling == k, tl!(tip)), tip).clicked() {
                     o.cr_sampling = k.into();
                 }
             }
@@ -927,6 +982,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             opt(ui, tl!("Stylized dabs from a history state"));
         }
         Tool::QuickSelection => {
+            crate::panels::selection_mode_buttons(&mut app.ui.selection_mode, ui);
+            crate::widgets::vline(ui, 22.0);
             crate::widgets::checkbox(ui, &mut o.sample_all.quick_selection, tl!("Sample All Layers"));
             crate::widgets::checkbox(ui, &mut o.enhance_edge, tl!("Enhance Edge"));
             opt(ui, &crate::i18n::fmt(tl!("{key} to subtract"), &[("key", &crate::shortcuts::pretty("Alt"))]));
@@ -978,8 +1035,11 @@ fn pattern_stamp_options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::widgets::value_field(ui, &mut o.pattern_stamp_scale, 1.0..=1000.0, "%", 58.0);
     opt(ui, tl!("Angle:"));
     crate::widgets::value_field(ui, &mut o.pattern_stamp_angle, -180.0..=180.0, "°", 58.0);
-    if picked {
-        let _ = app.run("pattern.presets.select", json!({"pattern": pat}));
+    if picked
+        && let Err(error) = app.run("pattern.presets.select", json!({"pattern": pat}))
+    {
+        app.ui.status = error;
+        app.ui.status_error = true;
     }
 }
 

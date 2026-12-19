@@ -118,8 +118,8 @@ fn magic_eraser_samples_all_layers_and_paints_background_under_a_transparency_lo
     assert_eq!(alpha(&s, 50, 15), 1.0, "the composite band is split by the black square");
     let mut s = session("rgb", 8);
     band(&mut s);
-    s.execute("paint.magicEraser", json!({"x": 2, "y": 15, "tolerance": 0, "antiAlias": false})).unwrap();
-    assert_eq!(alpha(&s, 50, 15), 0.0, "the layer's own band is one region");
+    s.execute("paint.magicEraser", json!({"x": 2, "y": 15, "tolerance": 0, "sampleAllLayers": false, "antiAlias": false})).unwrap();
+    assert_eq!(alpha(&s, 50, 15), 0.0, "without Sample All Layers, the active layer's own band is one region");
 
     // A normal layer with locked transparency gets the background colour instead.
     let mut s = session("rgb", 8);

@@ -437,6 +437,8 @@ pub struct SelectMaskWorkspace {
     hover: Option<[f64; 2]>,
     preview: Preview,
     pub error: Option<String>,
+    /// Background final refinement job; the workspace stays open until it actually completes.
+    commit_job: Option<photocraft_engine::jobs::JobId>,
 }
 
 impl SelectMaskWorkspace {
@@ -458,6 +460,7 @@ impl SelectMaskWorkspace {
             "previewReady": (self.preview.tex.is_some() || self.preview.pending.is_some()) && self.preview.shown == self.preview.want,
             "previewError": self.preview.error,
             "error": self.error,
+            "commitPending": self.commit_job.is_some(),
         })
     }
 
@@ -784,6 +787,7 @@ pub fn open(app: &mut PhotocraftApp) -> Result<(), String> {
         hover: None,
         preview: Preview::default(),
         error: None,
+        commit_job: None,
     };
     w.stale();
     app.distort.select_mask = Some(w);
@@ -841,10 +845,22 @@ fn remember(app: &mut PhotocraftApp, opts: &SmOpts) {
 pub fn commit(app: &mut PhotocraftApp) -> Result<Value, String> {
     drop_stale(app)?;
     let w = app.distort.select_mask.as_mut().ok_or("Select and Mask is not open")?;
+    if w.commit_job.is_some() {
+        return Err("Select and Mask refinement is already running".into());
+    }
     w.end_gesture();
     w.close_polygon();
     let (p, opts) = (commit_params(w), w.opts.clone());
     match app.run(CMD, p) {
+        // Native background jobs return {"job": id}; inline / web execution returns the
+        // completed command result directly. The job manager does not add a "pending" flag.
+        Ok(v) if v.get("job").and_then(Value::as_u64).is_some() => {
+            let id = v.get("job").and_then(Value::as_u64).ok_or("Select and Mask job returned no identifier")?;
+            if let Some(w) = app.distort.select_mask.as_mut() {
+                w.commit_job = Some(photocraft_engine::jobs::JobId(id));
+            }
+            Ok(v)
+        }
         Ok(v) => {
             remember(app, &opts);
             close(app);
@@ -868,6 +884,9 @@ pub fn cancel(app: &mut PhotocraftApp) {
 
 fn close(app: &mut PhotocraftApp) {
     if let Some(w) = app.distort.select_mask.take() {
+        if let Some(job) = w.commit_job {
+            crate::jobs_ui::cancel(app, job);
+        }
         cancel_preview(w);
     }
 }
@@ -1530,13 +1549,14 @@ fn section(ui: &mut egui::Ui, id: &str, title: &str, body: impl FnOnce(&mut egui
 /// The options bar of the current tool.
 fn options_bar(ui: &mut egui::Ui, w: &mut SelectMaskWorkspace) -> Option<Value> {
     let mut edit = None;
-    crate::icons::button(ui, w.tool.icon(), 26.0, false, &w.tool.tip());
+    let hit_size = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 26.0 };
+    crate::icons::button(ui, w.tool.icon(), hit_size, false, &w.tool.tip());
     ui.add_space(6.0);
     if w.tool.edits() {
-        if crate::icons::button(ui, "plus", 26.0, w.add, tl!("Add")).clicked() {
+        if crate::icons::button(ui, "plus", hit_size, w.add, tl!("Add")).clicked() {
             w.add = true;
         }
-        if crate::icons::button(ui, "minus", 26.0, !w.add, tl!("Subtract")).clicked() {
+        if crate::icons::button(ui, "minus", hit_size, !w.add, tl!("Subtract")).clicked() {
             w.add = false;
         }
         ui.add_space(8.0);
@@ -1899,8 +1919,247 @@ fn canvas_input(
     }
 }
 
+/// A phone-first Select and Mask layout: horizontal tools, full-width preview, a
+/// collapsible properties sheet and a persistent action bar. The desktop workspace keeps its
+/// three-column arrangement below.
+fn show_mobile_workspace(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    app: &mut PhotocraftApp,
+    full: ERect,
+    t: &Tokens,
+    properties_open: &mut bool,
+    action: &mut Option<&'static str>,
+    events: &mut Vec<ToolEvent>,
+    mods: &mut egui::Modifiers,
+    edit: &mut Option<Value>,
+    do_reset: &mut bool,
+) {
+    let Some(w) = app.distort.select_mask.as_mut() else { return };
+    let before = (w.opts.clone(), w.sample_all);
+    w.texture_limit = ctx.input(|i| i.max_texture_side);
+    let painter = ui.painter().clone();
+
+    const PHONE_BAR: f32 = 44.0;
+    const PHONE_TOOLS: f32 = 48.0;
+    const PHONE_FOOTER: f32 = 48.0;
+
+    let bar = ERect::from_min_size(full.min, vec2(full.width(), PHONE_BAR));
+    painter.rect_filled(bar, 0.0, t.dock);
+    painter.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, t.separator));
+
+    // The options can be wider than the phone. Scroll them independently from the Properties
+    // switch so the switch never disappears at the far end of the row.
+    let properties_width = 48.0;
+    let options_rect = ERect::from_min_max(bar.min + vec2(6.0, 2.0), pos2(bar.right() - properties_width, bar.bottom() - 2.0));
+    let mut options = ui.new_child(
+        egui::UiBuilder::new().max_rect(options_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    options.spacing_mut().interact_size.y = 44.0;
+    egui::ScrollArea::horizontal()
+        .id_salt("select-mask-phone-options")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut options, |ui| {
+            if let Some(e) = options_bar(ui, w) {
+                *edit = Some(e);
+            }
+        });
+
+    let mut property_button = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(ERect::from_min_max(pos2(bar.right() - properties_width, bar.top()), bar.right_bottom()))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    if crate::icons::button(&mut property_button, "sliders-horizontal", 40.0, *properties_open, "Properties").clicked() {
+        *properties_open = !*properties_open;
+    }
+
+    let tool_bar = ERect::from_min_size(pos2(full.left(), bar.bottom()), vec2(full.width(), PHONE_TOOLS));
+    painter.rect_filled(tool_bar, 0.0, t.dock);
+    painter.line_segment([tool_bar.left_bottom(), tool_bar.right_bottom()], Stroke::new(1.0, t.separator));
+    let mut strip = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(tool_bar.shrink2(vec2(6.0, 4.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    egui::ScrollArea::horizontal()
+        .id_salt("select-mask-phone-tools")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut strip, |ui| {
+            ui.horizontal(|ui| {
+                for slot in [SmTool::Quick, SmTool::RefineEdge, SmTool::Brush, SmTool::Object, w.l_tool, SmTool::Hand, SmTool::Zoom] {
+                    let response = crate::icons::button(ui, slot.icon(), 44.0, w.tool == slot, &slot.tip());
+                    if response.clicked() {
+                        w.pick(slot);
+                    }
+                    if matches!(slot, SmTool::Lasso | SmTool::PolygonalLasso) {
+                        response.context_menu(|ui| {
+                            for lasso in [SmTool::Lasso, SmTool::PolygonalLasso] {
+                                if ui.selectable_label(w.tool == lasso, lasso.tip()).clicked() {
+                                    w.pick(lasso);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        });
+
+    let footer = ERect::from_min_size(pos2(full.left(), full.bottom() - PHONE_FOOTER), vec2(full.width(), PHONE_FOOTER));
+    let work_bottom = footer.top();
+    let landscape = full.width() > full.height();
+    let (panel, area) = if *properties_open && landscape {
+        // In landscape, a bottom sheet would consume nearly all the already-short canvas height.
+        // Put Properties at the side instead, leaving a useful full-height preview beside it.
+        let side_width = (full.width() * 0.42).clamp(240.0, 360.0).min((full.width() - 160.0).max(0.0));
+        let panel = ERect::from_min_max(pos2(full.right() - side_width, tool_bar.bottom()), pos2(full.right(), work_bottom));
+        let area = ERect::from_min_max(pos2(full.left(), tool_bar.bottom()), pos2(panel.left(), work_bottom));
+        (panel, area)
+    } else {
+        let panel_height = if *properties_open {
+            let available = (work_bottom - tool_bar.bottom() - 90.0).max(0.0);
+            (full.height() * 0.48).clamp(140.0, 360.0).min(available)
+        } else {
+            0.0
+        };
+        let panel = ERect::from_min_size(pos2(full.left(), work_bottom - panel_height), vec2(full.width(), panel_height));
+        let canvas_bottom = if *properties_open { panel.top() } else { work_bottom };
+        let area = ERect::from_min_max(pos2(full.left(), tool_bar.bottom()), pos2(full.right(), canvas_bottom.max(tool_bar.bottom())));
+        (panel, area)
+    };
+    painter.rect_filled(area, 0.0, t.canvas);
+
+    let (cw, ch) = (w.canvas.width() as f32, w.canvas.height() as f32);
+    if w.zoom <= 0.0 {
+        w.zoom = ((area.width() - 40.0) / cw.max(1.0))
+            .min((area.height() - 40.0) / ch.max(1.0))
+            .clamp(0.01, 4.0);
+    }
+    let response = ui.interact(area, egui::Id::unique("select-mask-phone-view"), Sense::click_and_drag());
+    if response.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            if let Some(pointer) = response.hover_pos() {
+                let before = View { area, zoom: w.zoom, center: w.center }.to_doc(pointer);
+                w.zoom = (w.zoom * (scroll / 200.0).exp()).clamp(0.01, 32.0);
+                let after = View { area, zoom: w.zoom, center: w.center }.to_doc(pointer);
+                w.center = [w.center[0] + before[0] - after[0], w.center[1] + before[1] - after[1]];
+            }
+        }
+    }
+    if response.hovered()
+        && !ctx.text_edit_focused()
+        && let Some(focus) = ctx.memory(|memory| memory.focused())
+    {
+        ctx.memory_mut(|memory| memory.surrender_focus(focus));
+    }
+    let view = View { area, zoom: w.zoom, center: w.center };
+    paint_canvas(ui, ctx, w, t, &painter, &response, area);
+    let pan = ui.input(|i| i.key_down(egui::Key::Space) || i.pointer.middle_down()) || w.tool == SmTool::Hand;
+    paint_cursor(ctx, w, &painter.with_clip_rect(area), &response, view, pan, ui.input(|i| i.modifiers.alt));
+    canvas_input(ui, ctx, w, &response, view, pan, events, mods);
+
+    if *properties_open {
+        painter.rect_filled(panel, 0.0, t.dock);
+        painter.line_segment([panel.left_top(), panel.right_top()], Stroke::new(1.0, t.separator));
+        let header = ERect::from_min_size(panel.min, vec2(panel.width(), 42.0));
+        let mut header_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(header.shrink2(vec2(8.0, 1.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        header_ui.label(egui::RichText::new(tl!("Properties")).strong());
+        header_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::icons::button(ui, "x", 44.0, false, "Close Properties").clicked() {
+                *properties_open = false;
+            }
+        });
+        painter.line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, t.separator));
+        let props_rect = ERect::from_min_max(header.left_bottom() + vec2(10.0, 6.0), panel.right_bottom() - vec2(10.0, 8.0));
+        let mut props = ui.new_child(egui::UiBuilder::new().max_rect(props_rect));
+        props.spacing_mut().interact_size.y = 44.0;
+        egui::ScrollArea::vertical()
+            .id_salt("select-mask-phone-properties")
+            .auto_shrink([false, false])
+            .show(&mut props, |ui| {
+                if let Some(e) = properties(ui, w, t) {
+                    *edit = Some(e);
+                }
+            });
+    }
+
+    painter.rect_filled(footer, 0.0, t.dock);
+    painter.line_segment([footer.left_top(), footer.right_top()], Stroke::new(1.0, t.separator));
+    let mut footer_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(footer.shrink2(vec2(8.0, 2.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    footer_ui.spacing_mut().interact_size.y = 44.0;
+    if widgets::secondary_button(&mut footer_ui, tl!("Reset"), 72.0).clicked() {
+        *do_reset = true;
+    }
+    footer_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if widgets::primary_button(ui, tl!("OK"), 64.0).clicked() {
+            *action = Some("ok");
+        }
+        if widgets::secondary_button(ui, tl!("Cancel"), 72.0).clicked() {
+            *action = Some("cancel");
+        }
+    });
+
+    if (w.opts.clone(), w.sample_all) != before {
+        w.stale();
+    }
+}
+
 /// Draws the workspace (a full-window layer over the app).
 pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    // A background OK is not a successful commit until poll_jobs applies its result. Keep the
+    // workspace (and its edits/brush strokes) alive so a failed or cancelled job can be retried.
+    let commit_id = app.distort.select_mask.as_ref().and_then(|w| w.commit_job);
+    let mut commit_progress = None;
+    if let Some(id) = commit_id
+        && let Some(info) = app.session.jobs_with_recent().into_iter().find(|job| job.id == id)
+    {
+        match info.state {
+            "running" => commit_progress = Some(info),
+            "done" => {
+                if let Some(opts) = app.distort.select_mask.as_ref().map(|w| w.opts.clone()) {
+                    remember(app, &opts);
+                }
+                // The job has already been applied successfully; do not send a redundant cancel
+                // request while closing the workspace.
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                }
+                close(app);
+                return;
+            }
+            "failed" => {
+                let error = info.error.map(|error| error.to_string()).unwrap_or_else(|| "Select and Mask refinement failed".into());
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                    w.error = Some(error.clone());
+                }
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+            "cancelled" => {
+                let error = "Select and Mask refinement was cancelled; your edits are still here".to_owned();
+                if let Some(w) = app.distort.select_mask.as_mut() {
+                    w.commit_job = None;
+                    w.error = Some(error.clone());
+                }
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+            _ => {}
+        }
+    }
     follow_revision(app);
     upload(app, ctx);
     let title = app.distort.select_mask.as_ref().map(|w| {
@@ -1912,18 +2171,36 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
     });
     let t = Tokens::get(ctx);
     let screen = ctx.content_rect();
-    let mut action: Option<&str> = None;
+    let mut action: Option<&'static str> = None;
     let mut events: Vec<ToolEvent> = Vec::new();
     let mut mods = egui::Modifiers::NONE;
     let mut edit: Option<Value> = None;
     let mut do_reset = false;
+    let phone_layout = app.phone_layout && crate::mobile::fits_phone(screen.size());
+    let properties_id = egui::Id::new("select-mask-phone-properties-open");
+    let mut show_mobile_properties = ctx.data(|d| d.get_temp::<bool>(properties_id)).unwrap_or(false);
     egui::Area::new(egui::Id::unique("select-mask-workspace")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-        let Some(w) = app.distort.select_mask.as_mut() else { return };
-        let before = (w.opts.clone(), w.sample_all);
-        w.texture_limit = ctx.input(|i| i.max_texture_side);
         let (full, _) = ui.allocate_exact_size(screen.size(), Sense::hover());
         let painter = ui.painter().clone();
         painter.rect_filled(full, 0.0, t.chrome);
+        if phone_layout {
+            show_mobile_workspace(
+                ui,
+                ctx,
+                app,
+                full,
+                &t,
+                &mut show_mobile_properties,
+                &mut action,
+                &mut events,
+                &mut mods,
+                &mut edit,
+                &mut do_reset,
+            );
+        } else {
+            let Some(w) = app.distort.select_mask.as_mut() else { return };
+            let before = (w.opts.clone(), w.sample_all);
+            w.texture_limit = ctx.input(|i| i.max_texture_side);
         // The options bar across the top, as Photoshop's.
         let bar = ERect::from_min_size(full.min, vec2(full.width(), BAR_H));
         painter.rect_filled(bar, 0.0, t.dock);
@@ -2036,25 +2313,40 @@ pub fn show(app: &mut PhotocraftApp, ctx: &egui::Context) {
         if (w.opts.clone(), w.sample_all) != before {
             w.stale();
         }
+        if let Some(job) = &commit_progress {
+            painter.rect_filled(full, 0.0, Color32::from_black_alpha(155));
+            let title = if job.message.is_empty() { "Refining selection…".to_owned() } else { job.message.clone() };
+            painter.text(full.center() - vec2(0.0, 18.0), Align2::CENTER_CENTER, title, FontId::proportional(16.0), Color32::WHITE);
+            painter.text(full.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, format!("{:.0}% · Press Esc to cancel", job.progress * 100.0), FontId::proportional(12.0), Color32::LIGHT_GRAY);
+        }
+        }
     });
-    for ev in events {
-        pointer(app, ev, mods);
+    if phone_layout {
+        ctx.data_mut(|d| d.insert_temp(properties_id, show_mobile_properties));
     }
-    if let Some(w) = app.distort.select_mask.as_mut() {
-        if let Some(e) = edit {
-            w.add_edit(e);
+    if commit_progress.is_none() {
+        for ev in events {
+            pointer(app, ev, mods);
         }
-        if do_reset {
-            reset(w);
+        if let Some(w) = app.distort.select_mask.as_mut() {
+            if let Some(e) = edit {
+                w.add_edit(e);
+            }
+            if do_reset {
+                reset(w);
+            }
         }
-    }
-    drive_preview(app, ctx);
-    match action {
-        Some("ok") => {
-            let _ = commit(app);
+        drive_preview(app, ctx);
+        match action {
+            Some("ok") => {
+                let _ = commit(app);
+            }
+            Some("cancel") => cancel(app),
+            _ => {}
         }
-        Some("cancel") => cancel(app),
-        _ => {}
+    } else {
+        // Keep repainting the progress layer even if the rest of the app is idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 

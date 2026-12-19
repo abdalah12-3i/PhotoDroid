@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 use photocraft_cms::{Builtin, ColorSpace, GamutCheck, Intent, Lut3d, Profile, SampleKind, Transform};
 use photocraft_color::{Color, ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{DocId, Document, Duotone, Effect, Fill, FxPaint, Layer, LayerContent, TextStyles};
-use photocraft_raster::Surface;
+use photocraft_raster::{Interrupt, Surface};
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
@@ -948,21 +948,64 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
 /// Out-of-gamut mask of the document composite against `setup`'s profile: one byte per
 /// canvas pixel (255 = out of gamut, transparent pixels never are), plus the count.
 pub fn gamut_mask(doc: &Document, setup: &ProofSetup, threshold: f32) -> Result<(Vec<u8>, usize)> {
+    gamut_mask_with_interrupt(doc, setup, threshold, &Interrupt::NONE)
+}
+
+/// Interruptible, row-chunked gamut analysis. Rendering strips avoids holding a second full-canvas
+/// RGBA composite in memory while the mask is being built; cancellation is checked between strips
+/// and periodically during the per-pixel profile checks.
+pub fn gamut_mask_with_interrupt(
+    doc: &Document,
+    setup: &ProofSetup,
+    threshold: f32,
+    interrupt: &Interrupt,
+) -> Result<(Vec<u8>, usize)> {
+    const ROWS_PER_CHUNK: i32 = 64;
+    const CHECK_INTERVAL: usize = 4096;
+
+    interrupt.check().map_err(|_| EngineError::Cancelled)?;
+    let area = doc.bounds();
+    let width = usize::try_from(area.width()).map_err(|_| EngineError::Other("invalid document width".into()))?;
+    let height = usize::try_from(area.height()).map_err(|_| EngineError::Other("invalid document height".into()))?;
+    let len = width.checked_mul(height).ok_or_else(|| EngineError::Other("gamut mask dimensions overflow".into()))?;
     let check = GamutCheck::new(&composite_profile(doc), &setup.profile, threshold).map_err(cms_err)?;
-    let buf = photocraft_compose::flatten(doc);
-    let mut count = 0;
-    let mask = buf
-        .px
-        .iter()
-        .map(|p| {
-            if p[3] > 0.0 && check.out_of_gamut(&p[..3]) {
-                count += 1;
-                255
-            } else {
-                0
+    let mut mask = Vec::new();
+    mask.try_reserve_exact(len).map_err(|_| EngineError::Other("not enough memory for the gamut mask".into()))?;
+    mask.resize(len, 0);
+    if len == 0 {
+        return Ok((mask, 0));
+    }
+
+    let mut count = 0usize;
+    let mut y = area.y0;
+    while y < area.y1 {
+        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+        let y1 = y.saturating_add(ROWS_PER_CHUNK).min(area.y1);
+        let strip = photocraft_geom::Rect::new(area.x0, y, area.x1, y1);
+        let rendered = photocraft_compose::render(doc, strip);
+        let rows = usize::try_from(y1 - y).map_err(|_| EngineError::Other("invalid gamut chunk height".into()))?;
+        let expected = width.checked_mul(rows).ok_or_else(|| EngineError::Other("gamut chunk dimensions overflow".into()))?;
+        if rendered.px.len() != expected {
+            return Err(EngineError::Other("compositor returned an incomplete gamut-analysis strip".into()));
+        }
+        let row_offset = usize::try_from(y - area.y0).map_err(|_| EngineError::Other("invalid gamut mask offset".into()))?.checked_mul(width)
+            .ok_or_else(|| EngineError::Other("gamut mask offset overflow".into()))?;
+        for (index, pixel) in rendered.px.iter().enumerate() {
+            if index % CHECK_INTERVAL == 0 {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
             }
-        })
-        .collect();
+            let out_of_gamut = pixel[3] > 0.0 && check.out_of_gamut(&pixel[..3]);
+            if out_of_gamut {
+                count += 1;
+            }
+            if let Some(value) = mask.get_mut(row_offset + index) {
+                *value = if out_of_gamut { 255 } else { 0 };
+            }
+        }
+        y = y1;
+        interrupt.progress((y - area.y0) as f32 / height.max(1) as f32);
+    }
+    interrupt.check().map_err(|_| EngineError::Cancelled)?;
     Ok((mask, count))
 }
 

@@ -9,10 +9,13 @@ use super::{GradientChoices, LayerContent, PaintChange, PhotocraftApp, Tokens, T
 
 /// Options bar for vector tools; false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if !(is_shape_tool(tool)
         || matches!(
             tool,
-            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::PathSelection | Tool::DirectSelection
+            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::ConvertPoint | Tool::PathSelection | Tool::DirectSelection
         ))
     {
         return false;
@@ -40,6 +43,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             &crate::i18n::fmt(
                 tl!("Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath"),
                 &[("shift", &shift), ("alt", &alt)],
+            ),
+        );
+        return true;
+    }
+    if tool == Tool::ConvertPoint {
+        let shift = crate::shortcuts::pretty("Alt");
+        lbl(
+            ui,
+            &crate::i18n::fmt(
+                tl!("Click an anchor to switch between corner and smooth · Drag a handle to reshape it · {alt} keeps handle movement independent"),
+                &[("alt", &shift)],
             ),
         );
         return true;
@@ -137,7 +151,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
     // Photoshop-style arrowhead settings at the right of Line options.
     if tool == Tool::Line {
         crate::widgets::vline(ui, 22.0);
-        ui.menu_image_button(crate::icons::image("settings", 18.0, t.icon), |ui| {
+        let settings = crate::icons::button(
+            ui,
+            "settings",
+            crate::mobile::touch_control_size(ui.ctx(), 24.0),
+            false,
+            tl!("Arrowhead options"),
+        );
+        egui::Popup::menu(&settings).show(|ui| {
             let o = &mut app.ui.tool_options;
             ui.set_min_width(170.0);
             ui.label(tl!("Arrowheads"));

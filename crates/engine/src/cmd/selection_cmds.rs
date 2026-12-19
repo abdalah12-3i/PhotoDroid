@@ -3,9 +3,9 @@
 //! Selections are grayscale coverage surfaces clipped to the canvas.
 
 use photocraft_algo::selection::{self as sel, SelectionMode};
-use photocraft_doc::Document;
+use photocraft_doc::{Document, LayerId};
 use photocraft_geom::Rect;
-use photocraft_raster::Surface;
+use photocraft_raster::{Interrupt, Surface};
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
@@ -51,10 +51,52 @@ fn scope_color_range(mask: &mut [f32], doc: &Document, area: Rect, m: SelectionM
     }
 }
 
+fn scope_color_range_with_interrupt(
+    mask: &mut [f32],
+    doc: &Document,
+    area: Rect,
+    m: SelectionMode,
+    interrupt: &Interrupt,
+) -> std::result::Result<(), photocraft_raster::Cancelled> {
+    if m != SelectionMode::Replace {
+        return Ok(());
+    }
+    if let Some(selection) = doc.selection.as_ref() {
+        let previous = sel::mask_from_surface(Some(selection), area);
+        for (index, (value, bound)) in mask.iter_mut().zip(previous).enumerate() {
+            if index & 16_383 == 0 {
+                interrupt.check()?;
+            }
+            *value = value.min(bound);
+        }
+    }
+    interrupt.check()?;
+    Ok(())
+}
+
+fn color_range_map_chunks(
+    px: &[[f32; 4]],
+    interrupt: &Interrupt,
+    mut map: impl FnMut(&[[f32; 4]]) -> Vec<f32>,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+    const CHUNK: usize = 32_768;
+    let mut out = Vec::with_capacity(px.len());
+    for (index, chunk) in px.chunks(CHUNK).enumerate() {
+        interrupt.check()?;
+        let values = map(chunk);
+        if values.len() != chunk.len() {
+            return Err(photocraft_raster::Cancelled);
+        }
+        out.extend(values);
+        interrupt.progress((index + 1) as f32 / px.len().div_ceil(CHUNK).max(1) as f32 * 0.75);
+    }
+    interrupt.check()?;
+    Ok(out)
+}
+
 /// RGBA pixels the tools sample: the composite, or the active layer.
-fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let area = window.map_or(d.doc.bounds(), |r| r.intersect(&d.doc.bounds()));
+fn sample_pixels_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
+    let area = window.map_or(doc.bounds(), |r| r.intersect(&doc.bounds()));
     // Match the decoders' raster budget before either the layer or composite path allocates.
     let len = area.size().area();
     let max_bytes: u64 = if cfg!(target_pointer_width = "64") { 8 << 30 } else { 2 << 30 };
@@ -64,20 +106,25 @@ fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<
     if area.is_empty() {
         return Ok((area, Vec::new()));
     }
-    let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
+    let layer = active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface());
     match (all_layers, layer) {
-        (false, Some(surf)) => {
+        (false, Some(surface)) => {
             let len = usize::try_from(len).map_err(|_| EngineError::Other("the canvas is too large to sample for a selection".into()))?;
-            let mut px = crate::allocation::filled(len, [0.0f32; 4], "sampling pixels for a selection")?;
-            surf.read_rgba_into(area, &mut px);
-            Ok((area, px))
+            let mut pixels = crate::allocation::filled(len, [0.0f32; 4], "sampling pixels for a selection")?;
+            surface.read_rgba_into(area, &mut pixels);
+            Ok((area, pixels))
         }
         _ => {
             // The composite allocates inside compose; report a failure at its boundary.
             crate::allocation::checkpoint("sampling pixels for a selection")?;
-            Ok((area, photocraft_compose::render(&d.doc, area).into_px()))
+            Ok((area, photocraft_compose::render(doc, area).into_px()))
         }
     }
+}
+
+fn sample_pixels(s: &Session, all_layers: bool, window: Option<Rect>) -> Result<(Rect, Vec<[f32; 4]>)> {
+    let state = s.active().ok_or(EngineError::NoDocument)?;
+    sample_pixels_doc(&state.doc, state.active_layer, all_layers, window)
 }
 
 fn set_selection(s: &mut Session, label: &str, area: Rect, mask: Vec<f32>, m: SelectionMode) -> Result<Value> {
@@ -93,70 +140,113 @@ fn current_mask(doc: &Document) -> (Rect, Vec<f32>) {
     (area, sel::mask_from_surface(doc.selection.as_ref(), area))
 }
 
-/// Grayscale the canvas is actually showing, as opaque RGBA, when that is not the colour
-/// composite: a gray layer-mask view, or — with every colour channel hidden — the first
-/// visible alpha, Quick Mask, or the active layer's mask. The Magic Wand selects from this
-/// so a white alpha stays one region instead of breaking up along the RGB underneath.
-fn shown_gray(s: &Session) -> Option<(Rect, Vec<[u8; 4]>)> {
-    let st = s.active()?;
-    let doc = &st.doc;
-    let area = doc.bounds();
-    let v = &st.channel_view;
-    let colors_off = v.visible_colors(crate::channel_cmds::color_count(doc)) == 0;
-    let surf = if let Some((mask, crate::mask_view_cmds::MaskViewMode::Gray)) = v.shown_layer_mask(doc) {
-        &mask.surface
-    } else if colors_off {
-        if let Some(i) = (0..doc.channels.len()).find(|i| v.alpha_shown(*i)) {
-            &doc.channels[i].surface
-        } else if let Some(q) = doc.quick_mask.as_ref().filter(|_| !v.quick_mask_hidden) {
-            &q.surface
-        } else if let Some((mask, _)) = v.shown_layer_mask(doc) {
-            &mask.surface
-        } else {
-            &st.active_layer.and_then(|id| doc.layer(id))?.mask.as_ref()?.surface
-        }
-    } else {
-        return None;
-    };
-    Some((area, sel::rgba8_image(surf, area)))
+/// Read one grayscale surface as opaque RGBA8, with the engine's allocation guard.
+fn gray_surface_rgba8(surface: &Surface, area: Rect) -> Result<Vec<[u8; 4]>> {
+    let w = area.width() as usize;
+    let h = area.height() as usize;
+    let len = w.checked_mul(h).ok_or_else(|| EngineError::Other("Magic Wand image dimensions overflow".into()))?;
+    let mut pixels = crate::allocation::filled(len, [0u8; 4], "sampling pixels for Magic Wand")?;
+    surface.read_rgba8_into(area, &mut pixels);
+    Ok(pixels)
 }
 
-/// 8-bit RGBA of the active layer (or the composite with `all_layers`) over the canvas.
-pub(crate) fn sample_rgba8(s: &Session, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let area = d.doc.bounds();
-    let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
-    match (all_layers, layer) {
-        (false, Some(surf)) => Ok((area, sel::rgba8_image(surf, area))),
+/// Grayscale the canvas is actually showing, as opaque RGBA, when that is not the colour
+/// composite: a gray layer-mask view, or — with every colour channel hidden — the first
+/// visible alpha, Quick Mask, or the active layer's mask.
+fn shown_gray_doc(
+    doc: &Document,
+    view: &crate::channel_cmds::ChannelView,
+    active_layer: Option<LayerId>,
+) -> Result<Option<(Rect, Vec<[u8; 4]>)>> {
+    let area = doc.bounds();
+    let colors_off = view.visible_colors(crate::channel_cmds::color_count(doc)) == 0;
+    let surface = if let Some((mask, crate::mask_view_cmds::MaskViewMode::Gray)) = view.shown_layer_mask(doc) {
+        Some(&mask.surface)
+    } else if colors_off {
+        if let Some(i) = (0..doc.channels.len()).find(|i| view.alpha_shown(*i)) {
+            Some(&doc.channels[i].surface)
+        } else if let Some(q) = doc.quick_mask.as_ref().filter(|_| !view.quick_mask_hidden) {
+            Some(&q.surface)
+        } else if let Some((mask, _)) = view.shown_layer_mask(doc) {
+            Some(&mask.surface)
+        } else {
+            active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.mask.as_ref()).map(|mask| &mask.surface)
+        }
+    } else {
+        None
+    };
+    surface.map(|surface| gray_surface_rgba8(surface, area).map(|pixels| (area, pixels))).transpose()
+}
+
+/// Active-layer RGBA8 pixels, or the composite, captured from an immutable document snapshot.
+pub(crate) fn sample_rgba8_doc(doc: &Document, active_layer: Option<LayerId>, all_layers: bool) -> Result<(Rect, Vec<[u8; 4]>)> {
+    let area = doc.bounds();
+    let surface = active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface());
+    match (all_layers, surface) {
+        (false, Some(surface)) => Ok((area, gray_surface_rgba8(surface, area)?)),
         _ => {
+            crate::allocation::checkpoint("sampling pixels for Magic Wand")?;
             let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            Ok((area, photocraft_compose::render(&d.doc, area).px.iter().map(|p| p.map(q)).collect()))
+            Ok((area, photocraft_compose::render(doc, area).px.iter().map(|pixel| pixel.map(q)).collect()))
         }
     }
 }
 
 fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
     let (x, y) = (f(p, "x", 0.0).floor() as i32, f(p, "y", 0.0).floor() as i32);
-    let (area, img) = match shown_gray(s) {
-        Some(plane) => plane,
-        None => sample_rgba8(s, b(p, "sampleAllLayers", false))?,
-    };
-    let m = mode(p);
+    let all_layers = b(p, "sampleAllLayers", false);
+    let contiguous = b(p, "contiguous", true);
+    let tolerance = f(p, "tolerance", 32.0);
+    let anti_alias = b(p, "antiAlias", true);
+    let selection_mode = mode(p);
+    let st = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&st.doc);
+    let layer = st.active_layer;
+    let channel_view = st.channel_view.clone();
+    let selection = st.doc.selection.clone();
     // Subtract and Intersect grow the region from the seed through the selection only (#11779).
     // A global match (Contiguous off) ignores the limit, so it skips the full-area mask.
-    let contiguous = b(p, "contiguous", true);
-    let within = (contiguous && matches!(m, SelectionMode::Subtract | SelectionMode::Intersect))
-        .then(|| s.active().and_then(|st| st.doc.selection.as_ref()).map(|sel| sel::mask_from_surface(Some(sel), area)))
-        .flatten();
-    let region = sel::wand_region_within(&img, area, (x, y), f(p, "tolerance", 32.0), contiguous, b(p, "antiAlias", true), within.as_deref());
-    drop(img);
-    let selected = s.edit("Magic Wand", |doc, _| {
-        doc.selection = sel::combine_region(doc.selection.as_ref(), region.as_ref(), m);
-        Ok(doc.selection.is_some())
-    })?;
-    Ok(json!({ "selected": selected }))
+    crate::jobs::run(
+        s,
+        "Magic Wand",
+        true,
+        move |ctx| {
+            ctx.check()?;
+            let (area, image) = match shown_gray_doc(&doc, &channel_view, layer)? {
+                Some(plane) => plane,
+                None => sample_rgba8_doc(&doc, layer, all_layers)?,
+            };
+            let within = (contiguous && matches!(selection_mode, SelectionMode::Subtract | SelectionMode::Intersect))
+                .then(|| selection.as_ref().map(|mask| sel::mask_from_surface(Some(mask), area)))
+                .flatten();
+            let region = ctx.stage(0.0, 1.0, "Magic Wand", |interrupt| {
+                sel::wand_region_by_with_interrupt(
+                    &image,
+                    area,
+                    (x, y),
+                    tolerance,
+                    contiguous,
+                    anti_alias,
+                    within.as_deref(),
+                    sel::ColorDistance::LargestChannel,
+                    interrupt,
+                )
+                .map_err(|_| EngineError::Cancelled)
+            })?;
+            if ctx.cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            Ok(region)
+        },
+        move |s, region| {
+            let selected = s.edit("Magic Wand", |doc, _| {
+                doc.selection = sel::combine_region(doc.selection.as_ref(), region.as_ref(), selection_mode);
+                Ok(doc.selection.is_some())
+            })?;
+            Ok(json!({ "selected": selected }))
+        },
+    )
 }
-
 fn parse_color(p: &Value) -> [f32; 3] {
     match p.get("color") {
         Some(Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0) as f32),
@@ -170,11 +260,15 @@ fn parse_color(p: &Value) -> [f32; 3] {
 }
 
 /// Composite RGB (the compositor's output profile for the document) → CIE Lab D50.
-fn lab_transform(s: &Session) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
-    let d = s.active().ok_or(EngineError::NoDocument)?;
-    let src = crate::color_cmds::composite_profile(&d.doc);
+fn lab_transform_doc(doc: &Document) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
+    let src = crate::color_cmds::composite_profile(doc);
     photocraft_cms::cached(&src, photocraft_cms::Builtin::LabD50.profile(), photocraft_cms::TransformOptions::default())
         .map_err(|e| EngineError::Other(format!("colour management: {e}")))
+}
+
+fn lab_transform(s: &Session) -> Result<std::sync::Arc<photocraft_cms::Transform>> {
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    lab_transform_doc(doc)
 }
 
 /// The Lab profile's normalised encoding (ICC v4) → L 0–100, a and b −128–127.
@@ -200,6 +294,32 @@ fn pixels_to_lab(t: &photocraft_cms::Transform, px: &[[f32; 4]]) -> Vec<[f32; 4]
     out
 }
 
+/// Chunked colour conversion avoids keeping a second full-image RGBA scratch copy alive on ARM32.
+fn pixels_to_lab_with_interrupt(
+    t: &photocraft_cms::Transform,
+    px: &[[f32; 4]],
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<[f32; 4]>, photocraft_raster::Cancelled> {
+    const CHUNK: usize = 32_768;
+    let mut out = Vec::with_capacity(px.len());
+    for (index, chunk) in px.chunks(CHUNK).enumerate() {
+        interrupt.check()?;
+        let src: Vec<[f32; 4]> = chunk.iter().map(|pixel| {
+            [pixel[0].clamp(0.0, 1.0), pixel[1].clamp(0.0, 1.0), pixel[2].clamp(0.0, 1.0), pixel[3]]
+        }).collect();
+        let mut converted = vec![[0.0f32; 4]; chunk.len()];
+        t.convert_f32(src.as_flattened(), 4, converted.as_flattened_mut(), 4, true);
+        for pixel in &mut converted {
+            let [l, a, b] = decode_lab([pixel[0], pixel[1], pixel[2]]);
+            *pixel = [l, a, b, pixel[3]];
+        }
+        out.extend(converted);
+        interrupt.progress((index + 1) as f32 / px.len().div_ceil(CHUNK).max(1) as f32 * 0.65);
+    }
+    interrupt.check()?;
+    Ok(out)
+}
+
 /// Prepared Sampled Colors query shared by the command and its interactive preview.
 /// Samples always come from the original document; reducing an image must not change them.
 pub struct ColorRangeSamples {
@@ -215,12 +335,19 @@ impl ColorRangeSamples {
     /// Prepare the query without allocating a full-resolution composite. Point samples use
     /// exactly the same compositor/profile as the final selection.
     pub fn new(s: &Session, p: &Value) -> Result<Self> {
-        let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+        let state = s.active().ok_or(EngineError::NoDocument)?;
+        let [r, g, b, _] = s.tools.foreground;
+        Self::new_for_doc(&state.doc, state.active_layer, [r, g, b], p)
+    }
+
+    /// Prepare the query against an immutable document snapshot so a final Color Range selection
+    /// can be computed on a worker without reading the live Session.
+    pub(crate) fn new_for_doc(doc: &Document, active_layer: Option<LayerId>, foreground: [f32; 3], p: &Value) -> Result<Self> {
         let area = doc.bounds();
         let bad = |msg: String| EngineError::BadParams { cmd: "select.colorRange".into(), msg };
         let sample = |key: &str| -> Result<Vec<sel::RangeSample>> {
             let Some(pts) = p.get(key) else { return Ok(Vec::new()) };
-            let pts = pts.as_array().ok_or_else(|| bad(format!("`{key}` must be [[x, y], …]")))?;
+            let pts = pts.as_array().ok_or_else(|| bad(format!("\x60{key}\x60 must be [[x, y], …]")))?;
             let mut samples = Vec::new();
             for point in pts {
                 let q = point.as_array().and_then(|v| match v.as_slice() {
@@ -228,17 +355,17 @@ impl ColorRangeSamples {
                     _ => None,
                 });
                 let Some((x, y)) = q.filter(|(x, y)| x.is_finite() && y.is_finite()) else {
-                    return Err(bad(format!("bad point {point} in `{key}` (want [x, y])")));
+                    return Err(bad(format!("bad point {point} in \x60{key}\x60 (want [x, y])")));
                 };
                 let (x, y) = (x.floor() as i32, y.floor() as i32);
                 if !area.contains(x, y) {
-                    return Err(bad(format!("point [{x}, {y}] in `{key}` is outside the canvas")));
+                    return Err(bad(format!("point [{x}, {y}] in \x60{key}\x60 is outside the canvas")));
                 }
                 let r = Rect::from_xywh(x, y, 1, 1);
                 let pixel = if !b(p, "sampleAllLayers", true) {
-                    s.active().and_then(|d| d.active_layer.and_then(|id| d.doc.layer(id))).and_then(|l| l.surface()).map(|surf| {
+                    active_layer.and_then(|id| doc.layer(id)).and_then(|layer| layer.surface()).map(|surface| {
                         let mut px = [[0.0; 4]];
-                        surf.read_rgba_into(r, &mut px);
+                        surface.read_rgba_into(r, &mut px);
                         px[0]
                     })
                 } else {
@@ -252,10 +379,23 @@ impl ColorRangeSamples {
             }
             Ok(samples)
         };
-        Self::with_samples(s, p, area, &sample("points")?, &sample("subtractPoints")?)
+        Self::with_samples_doc(doc, foreground, p, area, &sample("points")?, &sample("subtractPoints")?)
     }
 
     fn with_samples(s: &Session, p: &Value, area: Rect, plus: &[sel::RangeSample], minus: &[sel::RangeSample]) -> Result<Self> {
+        let [r, g, b, _] = s.tools.foreground;
+        let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+        Self::with_samples_doc(doc, [r, g, b], p, area, plus, minus)
+    }
+
+    fn with_samples_doc(
+        doc: &Document,
+        foreground: [f32; 3],
+        p: &Value,
+        area: Rect,
+        plus: &[sel::RangeSample],
+        minus: &[sel::RangeSample],
+    ) -> Result<Self> {
         let bad = |msg: String| EngineError::BadParams { cmd: "select.colorRange".into(), msg };
         let fuzz = |d: f32| f(p, "fuzziness", d).max(0.0);
         // The order the eyedropper clicks came in ("+" a point, "-" a subtracted point):
@@ -263,17 +403,17 @@ impl ColorRangeSamples {
         let order: Vec<bool> = match p.get("order") {
             None => std::iter::repeat_n(true, plus.len()).chain(std::iter::repeat_n(false, minus.len())).collect(),
             Some(o) => {
-                let o = o.as_array().ok_or_else(|| bad("`order` must be a list of \"+\" and \"-\"".into()))?;
+                let o = o.as_array().ok_or_else(|| bad(r#"`order` must be a list of "+" and "-""#.into()))?;
                 let order = o
                     .iter()
                     .map(|v| match v.as_str() {
                         Some("+") => Ok(true),
                         Some("-") => Ok(false),
-                        _ => Err(bad(format!("bad entry {v} in `order` (want \"+\" or \"-\")"))),
+                        _ => Err(bad(format!(r#"bad entry {v} in `order` (want "+" or "-")"#))),
                     })
                     .collect::<Result<Vec<bool>>>()?;
                 if order.iter().filter(|x| **x).count() != plus.len() || order.iter().filter(|x| !**x).count() != minus.len() {
-                    return Err(bad("`order` must list each of `points` (\"+\") and `subtractPoints` (\"-\") once".into()));
+                    return Err(bad(r#"`order` must list each of `points` ("+") and `subtractPoints` ("-") once"#.into()));
                 }
                 order
             }
@@ -281,7 +421,7 @@ impl ColorRangeSamples {
         let mut fixed: Vec<[f32; 3]> = Vec::new();
         if let Some(cs) = p.get("colors") {
             let cs = cs.as_array().ok_or_else(|| bad("`colors` must be a list of colours".into()))?;
-            fixed.extend(cs.iter().map(|c| parse_color(&json!({ "color": c }))));
+            fixed.extend(cs.iter().map(|color| parse_color(&json!({ "color": color }))));
         }
         if p.get("color").is_some() {
             fixed.push(parse_color(p));
@@ -299,29 +439,25 @@ impl ColorRangeSamples {
         // Photoshop compares colours in Lab, through the document's profile
         // (sel::lab_range_coverage). The samples span one Lab box; "Add to Sample" grows it,
         // "Subtract from Sample" reshapes it (sel::LabRange::subtract).
-        let to_lab = lab_transform(s)?;
-        // 8-bit documents are compared on the 8-bit Lab grid, samples and pixels alike.
-        let grid = s.active().is_some_and(|d| d.doc.depth == photocraft_doc::SampleType::U8);
+        let to_lab = lab_transform_doc(doc)?;
+        let grid = doc.depth == photocraft_doc::SampleType::U8;
         let q = |c: [f32; 3]| if grid { sel::quantize_lab8(c) } else { c };
-        let colour_to_lab = |t: &photocraft_cms::Transform, c: [f32; 3]| q(colour_to_lab(t, c));
-        let foreground = || {
-            let [r, g, b, _] = s.tools.foreground;
-            sel::LabRange::point(colour_to_lab(&to_lab, [r, g, b]))
-        };
-        let fixed_lab: Vec<[f32; 3]> = fixed.iter().map(|c| colour_to_lab(&to_lab, *c)).collect();
+        let colour_to_lab = |t: &photocraft_cms::Transform, color: [f32; 3]| q(colour_to_lab(t, color));
+        let foreground_range = || sel::LabRange::point(colour_to_lab(&to_lab, foreground));
+        let fixed_lab: Vec<[f32; 3]> = fixed.iter().map(|color| colour_to_lab(&to_lab, *color)).collect();
         let mut range = sel::LabRange::spanning(&fixed_lab);
         let (mut pi, mut mi) = (plus.iter(), minus.iter());
         for add in order {
             if add {
-                if let Some(x) = pi.next() {
-                    let c = colour_to_lab(&to_lab, x.color);
-                    range = Some(range.map_or(sel::LabRange::point(c), |r| r.grow(&c)));
+                if let Some(sample) = pi.next() {
+                    let color = colour_to_lab(&to_lab, sample.color);
+                    range = Some(range.map_or(sel::LabRange::point(color), |r| r.grow(&color)));
                 }
-            } else if let Some(x) = mi.next() {
-                range = Some(range.unwrap_or_else(foreground).subtract(&colour_to_lab(&to_lab, x.color), fuzz(40.0)));
+            } else if let Some(sample) = mi.next() {
+                range = Some(range.unwrap_or_else(foreground_range).subtract(&colour_to_lab(&to_lab, sample.color), fuzz(40.0)));
             }
         }
-        let range = range.unwrap_or_else(foreground);
+        let range = range.unwrap_or_else(foreground_range);
         Ok(Self { to_lab, range, grid, fuzziness: fuzz(40.0), localized, plus_at })
     }
 
@@ -338,6 +474,43 @@ impl ColorRangeSamples {
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let points: Vec<_> = self.plus_at.iter().map(|(x, y)| ((x - origin[0]) / scale, (y - origin[1]) / scale)).collect();
         sel::color_range_lab(&lab, width, &self.range, self.fuzziness, self.grid, self.localized.map(|r| (r / scale, points.as_slice())))
+    }
+
+    pub(crate) fn coverage_with_interrupt(
+        &self,
+        px: &[[f32; 4]],
+        width: usize,
+        scale: f32,
+        origin: [f32; 2],
+        interrupt: &Interrupt,
+    ) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+        let mut lab = pixels_to_lab_with_interrupt(&self.to_lab, px, interrupt)?;
+        if self.grid {
+            for (index, pixel) in lab.iter_mut().enumerate() {
+                if index & 8191 == 0 {
+                    interrupt.check()?;
+                }
+                let [l, a, b] = sel::quantize_lab8([pixel[0], pixel[1], pixel[2]]);
+                *pixel = [l, a, b, pixel[3]];
+            }
+        }
+        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let points: Vec<_> = self.plus_at.iter().map(|(x, y)| ((x - origin[0]) / scale, (y - origin[1]) / scale)).collect();
+        interrupt.progress(0.65);
+        // Lab coverage is a separate stage: map its 0..1 progress into 0.65..0.90 so
+        // the outer job never jumps backwards after the chunked colour conversion.
+        let cancelled = || interrupt.cancelled();
+        let progress = |fraction: f32| interrupt.progress(0.65 + fraction * 0.25);
+        let coverage_interrupt = Interrupt::new(&cancelled, &progress);
+        sel::color_range_lab_with_interrupt(
+            &lab,
+            width,
+            &self.range,
+            self.fuzziness,
+            self.grid,
+            self.localized.map(|radius| (radius / scale, points.as_slice())),
+            &coverage_interrupt,
+        )
     }
 }
 
@@ -360,91 +533,153 @@ fn color_range_area(doc: &Document, m: SelectionMode) -> Rect {
 
 fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "select.colorRange";
+    const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
     let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
-    let preset = p.get("select").map_or(Some("sampledColors"), Value::as_str).ok_or_else(|| bad("`select` must be a string".into()))?;
+    let preset = p.get("select").map_or(Some("sampledColors"), Value::as_str).ok_or_else(|| bad("`select` must be a string".into()))?.to_owned();
     let invert = b(p, "invert", false);
     let selection_mode = mode(p);
-    let fuzz = |d: f32| f(p, "fuzziness", d).max(0.0);
+    let fuzziness = f(p, "fuzziness", 40.0).max(0.0);
     // Photoshop's Detect Faces needs a face detector, which there is none of yet (#4455).
     if b(p, "detectFaces", false) {
         return Err(bad("detectFaces: face detection isn't available yet; select without it".into()));
     }
-    let area = color_range_area(&s.active().ok_or(EngineError::NoDocument)?.doc, selection_mode);
-    let (area, mut mask) = match preset {
-        "sampledColors" => {
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            let w = area.width() as usize;
-            // The dialog's eyedroppers: colours picked on the image, at their positions.
-            // Like Photoshop's, they may sample anywhere on the canvas: an active selection only
-            // limits the result (scope_color_range), not where colours are picked (#5244).
-            let query = ColorRangeSamples::new(s, p)?;
-            let mask = query.coverage(&px, w, 1.0, [area.x0 as f32, area.y0 as f32]);
-            (area, mask)
-        }
-        "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" => {
-            let center = match preset {
-                "reds" => 0.0,
-                "yellows" => 60.0,
-                "greens" => 120.0,
-                "cyans" => 180.0,
-                "blues" => 240.0,
-                _ => 300.0,
-            };
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::hue_range(&px, center))
-        }
-        "skinTones" => {
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::skin_tones(&px, fuzz(40.0).min(200.0)))
-        }
-        "highlights" | "midtones" | "shadows" => {
-            // Range in levels (Highlights / Shadows: one value, Midtones: [low, high]); Fuzziness
-            // is a percentage of the tonal scale.
-            let level = |v: &Value| v.as_f64().filter(|x| (0.0..=255.0).contains(x)).map(|x| x as f32);
-            let r = p.get("tonalRange");
-            let (lo, hi) = match (preset, r) {
-                ("shadows", None) => (0.0, 65.0),
-                ("highlights", None) => (190.0, 255.0),
-                (_, None) => (105.0, 150.0),
-                ("shadows", Some(v)) => (0.0, level(v).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {v})")))?),
-                ("highlights", Some(v)) => (level(v).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {v})")))?, 255.0),
-                (_, Some(v)) => v
-                    .as_array()
-                    .and_then(|a| match a.as_slice() {
-                        [l, h] => Some((level(l)?, level(h)?)),
-                        _ => None,
-                    })
-                    .filter(|(l, h)| l <= h)
-                    .ok_or_else(|| bad(format!("tonalRange: want [low, high] levels 0..255 (got {v})")))?,
-            };
-            let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", true), Some(area))?;
-            (area, sel::tone_range(&px, lo, hi, fuzz(20.0).min(100.0) / 100.0 * 255.0))
-        }
-        "outOfGamut" => {
-            // Pixels the current proof setup (View › Proof Setup) can't reproduce, as the gamut
-            // warning shows them: judged on the composite.
-            let d = s.active().ok_or(EngineError::NoDocument)?;
-            let pv = s.color.proof(d.doc.id);
-            let (m, _) = crate::color_cmds::gamut_mask(&d.doc, &pv.setup, pv.gamut_threshold)?;
-            (d.doc.bounds(), m.iter().map(|v| f32::from(*v) / 255.0).collect())
-        }
-        other => {
-            return Err(bad(format!(
-                "unknown select `{other}` (sampledColors, reds, yellows, greens, cyans, blues, magentas, highlights, midtones, shadows, skinTones, outOfGamut)"
-            )));
-        }
+    let state = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    let layer = state.active_layer;
+    let foreground = [s.tools.foreground[0], s.tools.foreground[1], s.tools.foreground[2]];
+    let proof = s.color.proof(state.doc.id);
+    let params = p.clone();
+    // Parse the selected tonal preset before dispatch so invalid values fail at the command boundary.
+    let tonal = if matches!(preset.as_str(), "highlights" | "midtones" | "shadows") {
+        let level = |value: &Value| value.as_f64().filter(|value| (0.0..=255.0).contains(value)).map(|value| value as f32);
+        let range = params.get("tonalRange");
+        Some(match (preset.as_str(), range) {
+            ("shadows", None) => (0.0, 65.0),
+            ("highlights", None) => (190.0, 255.0),
+            (_, None) => (105.0, 150.0),
+            ("shadows", Some(value)) => (0.0, level(value).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {value})")))?),
+            ("highlights", Some(value)) => (level(value).ok_or_else(|| bad(format!("tonalRange: want a level 0..255 (got {value})")))?, 255.0),
+            (_, Some(value)) => value
+                .as_array()
+                .and_then(|values| match values.as_slice() {
+                    [low, high] => Some((level(low)?, level(high)?)),
+                    _ => None,
+                })
+                .filter(|(low, high)| low <= high)
+                .ok_or_else(|| bad(format!("tonalRange: want [low, high] levels 0..255 (got {value})")))?,
+        })
+    } else {
+        None
     };
-    if invert {
-        for v in &mut mask {
-            *v = 1.0 - *v;
-        }
+    if !matches!(
+        preset.as_str(),
+        "sampledColors" | "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" |
+        "skinTones" | "highlights" | "midtones" | "shadows" | "outOfGamut"
+    ) {
+        return Err(bad(format!(
+            "unknown select `{preset}` (sampledColors, reds, yellows, greens, cyans, blues, magentas, highlights, midtones, shadows, skinTones, outOfGamut)"
+        )));
     }
-    // Invert the colour result first, then constrain it to the original selection.
-    // Add mode must still be able to extend an existing selection intentionally.
-    scope_color_range(&mut mask, &s.active().ok_or(EngineError::NoDocument)?.doc, area, selection_mode);
-    set_selection(s, "Color Range", area, mask, selection_mode)
-}
 
+    crate::jobs::run(
+        s,
+        "Color Range",
+        true,
+        move |ctx| {
+            let area = if preset == "outOfGamut" { doc.bounds() } else { color_range_area(&doc, selection_mode) };
+            let pixels = area.size().area();
+            if pixels > MAX_PIXELS {
+                return Err(EngineError::Other(format!(
+                    "Color Range area exceeds this device's safe memory budget ({MAX_PIXELS} pixels); reduce the selected area or use a smaller image"
+                )));
+            }
+            if area.is_empty() {
+                return Ok((area, None));
+            }
+            let selection = ctx.stage(0.0, 1.0, "Color Range", |interrupt| {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                let all_layers = b(&params, "sampleAllLayers", true);
+                let mut mask = match preset.as_str() {
+                    "sampledColors" => {
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        let query = ColorRangeSamples::new_for_doc(&doc, layer, foreground, &params)?;
+                        let width = area.width() as usize;
+                        query.coverage_with_interrupt(
+                            &px,
+                            width,
+                            1.0,
+                            [area.x0 as f32, area.y0 as f32],
+                            interrupt,
+                        ).map_err(|_| EngineError::Cancelled)?
+                    }
+                    "reds" | "yellows" | "greens" | "cyans" | "blues" | "magentas" => {
+                        let center = match preset.as_str() {
+                            "reds" => 0.0,
+                            "yellows" => 60.0,
+                            "greens" => 120.0,
+                            "cyans" => 180.0,
+                            "blues" => 240.0,
+                            _ => 300.0,
+                        };
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        color_range_map_chunks(&px, interrupt, |chunk| sel::hue_range(chunk, center))
+                            .map_err(|_| EngineError::Cancelled)?
+                    }
+                    "skinTones" => {
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        color_range_map_chunks(&px, interrupt, |chunk| sel::skin_tones(chunk, fuzziness.min(200.0)))
+                            .map_err(|_| EngineError::Cancelled)?
+                    }
+                    "highlights" | "midtones" | "shadows" => {
+                        let (low, high) = tonal.ok_or_else(|| bad("missing tonal range".into()))?;
+                        let (_, px) = sample_pixels_doc(&doc, layer, all_layers, Some(area))?;
+                        let tone_fuzziness = f(&params, "fuzziness", 20.0).max(0.0).min(100.0);
+                        color_range_map_chunks(&px, interrupt, |chunk| {
+                            sel::tone_range(chunk, low, high, (tone_fuzziness / 100.0) * 255.0)
+                        }).map_err(|_| EngineError::Cancelled)?
+                    }
+                    "outOfGamut" => {
+                        let cancelled = || interrupt.cancelled();
+                        let progress = |fraction: f32| interrupt.progress(fraction * 0.9);
+                        let gamut_interrupt = Interrupt::new(&cancelled, &progress);
+                        let (mask, _) = crate::color_cmds::gamut_mask_with_interrupt(
+                            &doc,
+                            &proof.setup,
+                            proof.gamut_threshold,
+                            &gamut_interrupt,
+                        )?;
+                        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                        interrupt.progress(0.9);
+                        mask.into_iter().map(|value| f32::from(value) / 255.0).collect()
+                    }
+                    _ => return Err(bad(format!("unknown select `{preset}`"))),
+                };
+                if invert {
+                    let total = mask.len().max(1);
+                    for (index, value) in mask.iter_mut().enumerate() {
+                        if index & 16_383 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(0.95 + 0.05 * index as f32 / total as f32);
+                        }
+                        *value = 1.0 - *value;
+                    }
+                }
+                scope_color_range_with_interrupt(&mut mask, &doc, area, selection_mode, interrupt)
+                    .map_err(|_| EngineError::Cancelled)?;
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                Ok(sel::combine(doc.selection.as_ref(), &mask, area, selection_mode))
+            })?;
+            Ok((area, selection))
+        },
+        move |s, (_area, selection)| {
+            let selected = s.edit("Color Range", |doc, _| {
+                doc.selection = selection;
+                Ok(doc.selection.is_some())
+            })?;
+            Ok(json!({ "selected": selected }))
+        },
+    )
+}
 fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     // The dialogs' ranges (Photoshop's limits); anything else is refused, never clamped silently.
     let (min, max): (f32, f32) = match op {
@@ -452,104 +687,162 @@ fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
         "feather" => (0.1, 1000.0),
         _ => (1.0, 500.0),
     };
-    let r = f(p, "radius", 1.0);
-    // Below the dialog's minimum (a negative or zero radius, #993) or above its maximum is
-    // refused: a clamp to 0 left the selection alone (Expand, Contract) or cleared it (Border)
-    // while reporting success.
-    if !(min..=max).contains(&r) {
+    let radius = f(p, "radius", 1.0);
+    if !(min..=max).contains(&radius) {
         return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: format!("radius must be a number in {min}..{max}") });
     }
-    // Photoshop's "Apply effect at canvas bounds": when on, the canvas edge is a selection edge
-    // (Select All then Contract shrinks from the edges); when off, the selection is taken to
-    // continue past the canvas. Border has no such option: its band always follows the canvas edge,
-    // or a Select All would border to nothing.
     let at_bounds = op == "border" || b(p, "applyAtCanvasBounds", false);
-    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
-    let canvas = doc.bounds();
-    if canvas.size().area() > MAX_MODIFY_PIXELS as u64 {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    }
-    // Feather reaches ⌈3σ⌉ (σ = r, as in Photoshop); the others reach at most ceil(r).
-    let reach = if op == "feather" { sel::feather_reach(r) } else { r.ceil() as usize };
-    // Keep both mask conversion and tiled replacement within the affected region. The
-    // zero halo makes internal window edges inert; nonzero edges can only be canvas edges,
-    // so the existing Apply effect at canvas bounds padding still has the same meaning.
-    let area = modify_window::area(doc, reach as f32);
-    let m = sel::mask_from_surface(doc.selection.as_ref(), area);
-    let (w, h) = (area.width() as usize, area.height() as usize);
-    // A margin past the reach keeps the padded edge out of reach. A selection clear of the
-    // canvas edge needs none: both readings agree there.
-    let pad = if touches_edge(&m, w, h) { reach.saturating_add(2) } else { 0 };
-    let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
-    let (Some(pw), Some(ph)) = (grown(w), grown(h)) else {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    };
-    if pw.checked_mul(ph).is_none_or(|n| n > MAX_MODIFY_PIXELS) {
-        return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
-    }
-    // Unpadded (the usual case) the mask is used as it is: two serial full-canvas copies were
-    // most of a 24 MP Feather or Smooth (#211).
-    let padded = if pad == 0 { m } else { pad_mask(&m, w, h, pad, at_bounds) };
-    let out = match op {
-        "expand" => sel::expand(&padded, pw, ph, r),
-        "contract" => sel::contract(&padded, pw, ph, r),
-        "border" => sel::border(&padded, pw, ph, r),
-        "smooth" => sel::smooth(&padded, pw, ph, r),
-        _ => sel::feather(&padded, pw, ph, r),
-    };
-    let out = if pad == 0 { out } else { crop_mask(&out, pw, pad, w, h) };
-    let label = match op {
+    let label: &'static str = match op {
         "expand" => "Expand Selection",
         "contract" => "Contract Selection",
         "border" => "Border Selection",
         "smooth" => "Smooth Selection",
         _ => "Feather Selection",
     };
-    set_selection(s, label, area, out, SelectionMode::Replace)
+    let op = op.to_owned();
+    let state = s.active().cloned().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    crate::jobs::run(
+        s,
+        label,
+        true,
+        move |ctx| {
+            ctx.stage(0.0, 1.0, label, |interrupt| {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                // Photoshop's Feather reaches ⌈3σ⌉ (σ = radius); the other operations reach ceil(r).
+                let reach = if op == "feather" { sel::feather_reach(radius) } else { radius.ceil() as usize };
+                let area = modify_window::area(&doc, reach as f32);
+                if area.size().area() > MAX_MODIFY_PIXELS as u64 {
+                    return Err(EngineError::BadParams {
+                        cmd: format!("select.modify.{op}"),
+                        msg: "the selected area is too large to modify on this device".into(),
+                    });
+                }
+                let mask = sel::mask_from_surface(doc.selection.as_ref(), area);
+                let (width, height) = (area.width() as usize, area.height() as usize);
+                // A margin past the reach keeps the padded edge out of reach. A selection clear of
+                // the canvas edge needs none: both readings agree there.
+                let pad = if touches_edge(&mask, width, height, interrupt).map_err(|_| EngineError::Cancelled)? { reach.saturating_add(2) } else { 0 };
+                let grown = |n: usize| pad.checked_mul(2).and_then(|p| n.checked_add(p));
+                let (Some(padded_width), Some(padded_height)) = (grown(width), grown(height)) else {
+                    return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
+                };
+                if padded_width.checked_mul(padded_height).is_none_or(|count| count > MAX_MODIFY_PIXELS) {
+                    return Err(EngineError::BadParams { cmd: format!("select.modify.{op}"), msg: "the selection is too large to modify".into() });
+                }
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(0.15);
+                // Unpadded, the mask is used as-is: two serial full-canvas copies were most of a
+                // 24 MP Feather or Smooth (#211).
+                let padded = if pad == 0 { mask } else { pad_mask(&mask, width, height, pad, at_bounds, interrupt).map_err(|_| EngineError::Cancelled)? };
+                let output = match op.as_str() {
+                    "expand" => sel::expand_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "contract" => sel::contract_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "border" => sel::border_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    "smooth" => sel::smooth_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                    _ => sel::feather_with_interrupt(&padded, padded_width, padded_height, radius, interrupt),
+                }
+                .map_err(|_| EngineError::Cancelled)?;
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                let output = if pad == 0 { output } else { crop_mask(&output, padded_width, pad, width, height, interrupt).map_err(|_| EngineError::Cancelled)? };
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(1.0);
+                Ok((area, output))
+            })
+        },
+        move |s, (area, output)| set_selection(s, label, area, output, SelectionMode::Replace),
+    )
 }
 
-/// The largest padded mask Modify works on (a 300000 × 300000 canvas is 9e10 pixels; this caps a
-/// padded copy at ~4 GB of f32, beyond which the edit is refused rather than aborting on allocation).
-const MAX_MODIFY_PIXELS: usize = 1 << 30;
+/// Maximum working mask area for Expand / Contract / Border / Smooth / Feather.
+/// These filters keep multiple floating-point masks alive at once. On 32-bit phones, a 4 MP
+/// ceiling keeps the temporary masks and the original document comfortably below address-space
+/// pressure; 64-bit devices receive a larger but still bounded workspace.
+const MAX_MODIFY_PIXELS: usize = if cfg!(target_pointer_width = "32") {
+    4_000_000
+} else {
+    32_000_000
+};
 
 /// Whether any pixel on the outermost rows or columns of `m` (`w`×`h`) is selected.
-fn touches_edge(m: &[f32], w: usize, h: usize) -> bool {
-    let sel = |x: usize, y: usize| m.get(y * w + x).is_some_and(|v| *v > 0.0);
-    (0..w).any(|x| sel(x, 0) || sel(x, h.saturating_sub(1))) || (0..h).any(|y| sel(0, y) || sel(w.saturating_sub(1), y))
+fn touches_edge(m: &[f32], w: usize, h: usize, interrupt: &Interrupt) -> std::result::Result<bool, photocraft_raster::Cancelled> {
+    if w == 0 || h == 0 { return Ok(false); }
+    let row_selected = |y: usize| -> std::result::Result<bool, photocraft_raster::Cancelled> {
+        let start = y.saturating_mul(w);
+        let Some(row) = m.get(start..start.saturating_add(w)) else { return Ok(false) };
+        for (x, value) in row.iter().enumerate() {
+            if x & 4095 == 0 { interrupt.check().map_err(|_| photocraft_raster::Cancelled)?; }
+            if *value > 0.0 { return Ok(true); }
+        }
+        Ok(false)
+    };
+    if row_selected(0)? || row_selected(h - 1)? { return Ok(true); }
+    for y in 0..h {
+        if y & 4095 == 0 { interrupt.check().map_err(|_| photocraft_raster::Cancelled)?; }
+        if m.get(y * w).is_some_and(|value| *value > 0.0)
+            || m.get(y * w + (w - 1)).is_some_and(|value| *value > 0.0)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `m` (`w`×`h`) with a `pad`-pixel margin: unselected when `outside_empty`, else the nearest
 /// edge pixel repeated (the selection continues past the canvas).
-fn pad_mask(m: &[f32], w: usize, h: usize, pad: usize, outside_empty: bool) -> Vec<f32> {
+fn pad_mask(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    pad: usize,
+    outside_empty: bool,
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
+    interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
     let pw = w + 2 * pad;
     let mut out = vec![0.0f32; pw * (h + 2 * pad)];
     if w == 0 || h == 0 {
-        return out;
+        return Ok(out);
     }
-    // Row by row (a copy and two fills), not sample by sample (#211).
     for (py, row) in out.chunks_exact_mut(pw).enumerate() {
-        if outside_empty && !(pad..pad + h).contains(&py) {
-            continue;
-        }
+        interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+        if outside_empty && !(pad..pad + h).contains(&py) { continue; }
         let y = py.saturating_sub(pad).min(h - 1);
         let (Some(src), Some((left, rest))) = (m.get(y * w..(y + 1) * w), row.split_at_mut_checked(pad)) else { continue };
         let Some((mid, right)) = rest.split_at_mut_checked(w) else { continue };
-        mid.copy_from_slice(src);
+        for (index, destination) in mid.chunks_mut(4096).enumerate() {
+            interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+            let start = index * 4096;
+            let Some(source) = src.get(start..start + destination.len()) else { continue };
+            destination.copy_from_slice(source);
+        }
         if !outside_empty {
             left.fill(src.first().copied().unwrap_or(0.0));
             right.fill(src.last().copied().unwrap_or(0.0));
         }
     }
-    out
+    Ok(out)
 }
 
 /// The `w`×`h` centre of a mask padded by `pad_mask`.
-fn crop_mask(m: &[f32], pw: usize, pad: usize, w: usize, h: usize) -> Vec<f32> {
+fn crop_mask(
+    m: &[f32],
+    pw: usize,
+    pad: usize,
+    w: usize,
+    h: usize,
+    interrupt: &Interrupt,
+) -> std::result::Result<Vec<f32>, photocraft_raster::Cancelled> {
     let mut out = Vec::with_capacity(w.saturating_mul(h));
     for row in m.chunks_exact(pw.max(1)).skip(pad).take(h) {
-        out.extend_from_slice(row.get(pad..pad + w).unwrap_or_default());
+        interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+        let Some(source) = row.get(pad..pad + w) else { continue };
+        for chunk in source.chunks(4096) {
+            interrupt.check().map_err(|_| photocraft_raster::Cancelled)?;
+            out.extend_from_slice(chunk);
+        }
     }
-    out
+    Ok(out)
 }
 
 /// Pushes a pixel onto the grow frontier, reporting an allocation failure instead of aborting.
@@ -560,64 +853,101 @@ fn try_push(stack: &mut Vec<usize>, i: usize) -> Result<()> {
 /// Grow (contiguous) / Similar (anywhere): pixels whose colour lies within
 /// tolerance of any selected pixel (indexed via ColorMatcher BVH).
 fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
-    let tol = f(p, "tolerance", 32.0) / 255.0;
-    let (area, px) = sample_pixels(s, b(p, "sampleAllLayers", false), None)?;
-    let (_, m) = current_mask(&s.active().ok_or(EngineError::NoDocument)?.doc);
-    let matcher =
-        sel::ColorMatcher::new(px.iter().zip(&m).filter_map(|(q, v)| (*v >= 0.5).then_some(*q)), tol).map_err(|message| EngineError::Other(message.into()))?;
-    if matcher.is_empty() {
-        return Err(EngineError::Other("selection is empty".into()));
-    }
-    let (w, h) = (area.width() as usize, area.height() as usize);
-    let mut out = crate::allocation::filled(m.len(), 0.0f32, "growing a selection")?;
-    for (o, v) in out.iter_mut().zip(&m) {
-        *o = if *v >= 0.5 { 1.0 } else { 0.0 };
-    }
-    if contiguous {
-        // Frontier stack: only push selected pixels adjacent to at least one unselected pixel.
-        // Every push goes through `try_push` so a canvas-sized stack fails instead of aborting.
-        let mut stack: Vec<usize> = Vec::new();
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
-                if out[i] == 0.0 {
-                    continue;
+    let tolerance = f(p, "tolerance", 32.0) / 255.0;
+    let all_layers = b(p, "sampleAllLayers", false);
+    let state = s.active().ok_or(EngineError::NoDocument)?;
+    let doc = std::sync::Arc::clone(&state.doc);
+    let layer = state.active_layer;
+    let label = if contiguous { "Grow" } else { "Similar" };
+    crate::jobs::run(
+        s,
+        label,
+        true,
+        move |ctx| {
+            ctx.stage(0.0, 1.0, label, |interrupt| {
+                let (area, pixels) = sample_pixels_doc(&doc, layer, all_layers, None)?;
+                let (_, selected_mask) = current_mask(&doc);
+                let matcher = sel::ColorMatcher::new(
+                    pixels.iter().zip(&selected_mask).filter_map(|(pixel, coverage)| (*coverage >= 0.5).then_some(*pixel)),
+                    tolerance,
+                )
+                .map_err(|message| EngineError::Other(message.into()))?;
+                if matcher.is_empty() {
+                    return Err(EngineError::Other("selection is empty".into()));
                 }
-                let has_unselected_neighbor =
-                    (x > 0 && out[i - 1] == 0.0) || (x + 1 < w && out[i + 1] == 0.0) || (y > 0 && out[i - w] == 0.0) || (y + 1 < h && out[i + w] == 0.0);
-                if has_unselected_neighbor {
-                    try_push(&mut stack, i)?;
+                let (width, height) = (area.width() as usize, area.height() as usize);
+                let mut out = crate::allocation::filled(selected_mask.len(), 0.0f32, "growing a selection")?;
+                for (value, selected) in out.iter_mut().zip(&selected_mask) {
+                    *value = if *selected >= 0.5 { 1.0 } else { 0.0 };
                 }
-            }
-        }
-        while let Some(i) = stack.pop() {
-            let (x, y) = (i % w, i / w);
-            let n = [(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)];
-            for j in n.into_iter().flatten() {
-                if out[j] == 0.0 && matcher.matches(px[j]) {
-                    out[j] = 1.0;
-                    try_push(&mut stack, j)?;
+                if contiguous {
+                    // Frontier stack: only push selected pixels adjacent to at least one unselected pixel.
+                    let mut stack: Vec<usize> = Vec::new();
+                    let mut visited = 0usize;
+                    for y in 0..height {
+                        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                        for x in 0..width {
+                            let i = y * width + x;
+                            if out[i] == 0.0 {
+                                continue;
+                            }
+                            let has_unselected_neighbor =
+                                (x > 0 && out[i - 1] == 0.0) || (x + 1 < width && out[i + 1] == 0.0) || (y > 0 && out[i - width] == 0.0) || (y + 1 < height && out[i + width] == 0.0);
+                            if has_unselected_neighbor {
+                                try_push(&mut stack, i)?;
+                            }
+                            visited += 1;
+                            if visited & 8191 == 0 {
+                                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                                interrupt.progress(0.15 * visited as f32 / (width.saturating_mul(height).max(1) as f32));
+                            }
+                        }
+                    }
+                    let mut expanded = 0usize;
+                    while let Some(i) = stack.pop() {
+                        if expanded & 1023 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(0.15 + 0.8 * expanded as f32 / (width.saturating_mul(height).max(1) as f32));
+                        }
+                        expanded += 1;
+                        let (x, y) = (i % width, i / width);
+                        let neighbors = [(x > 0).then(|| i - 1), (x + 1 < width).then(|| i + 1), (y > 0).then(|| i - width), (y + 1 < height).then(|| i + width)];
+                        for j in neighbors.into_iter().flatten() {
+                            if out[j] == 0.0 && matcher.matches(pixels[j]) {
+                                out[j] = 1.0;
+                                try_push(&mut stack, j)?;
+                            }
+                        }
+                    }
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        use rayon::prelude::*;
+                        out.par_iter_mut().zip(pixels.par_iter()).for_each(|(value, pixel)| {
+                            if !interrupt.cancelled() && *value == 0.0 && matcher.matches(*pixel) {
+                                *value = 1.0;
+                            }
+                        });
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let total = out.len().max(1);
+                    for (index, (value, pixel)) in out.iter_mut().zip(&pixels).enumerate() {
+                        if index & 8191 == 0 {
+                            interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                            interrupt.progress(index as f32 / total as f32);
+                        }
+                        if *value == 0.0 && matcher.matches(*pixel) {
+                            *value = 1.0;
+                        }
+                    }
                 }
-            }
-        }
-    } else {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            use rayon::prelude::*;
-            out.par_iter_mut().zip(px.par_iter()).for_each(|(o, q)| {
-                if *o == 0.0 && matcher.matches(*q) {
-                    *o = 1.0;
-                }
-            });
-        }
-        #[cfg(target_arch = "wasm32")]
-        for (o, q) in out.iter_mut().zip(&px) {
-            if *o == 0.0 && matcher.matches(*q) {
-                *o = 1.0;
-            }
-        }
-    }
-    set_selection(s, if contiguous { "Grow" } else { "Similar" }, area, out, SelectionMode::Replace)
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
+                interrupt.progress(1.0);
+                Ok((area, out))
+            })
+        },
+        move |s, (area, mask)| set_selection(s, label, area, mask, SelectionMode::Replace),
+    )
 }
 
 fn lasso(s: &mut Session, p: &Value) -> Result<Value> {

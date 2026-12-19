@@ -97,7 +97,8 @@ fn spacing(app: &PhotocraftApp, held: bool) -> f64 {
 
 /// Within this distance of the first point (document px), a click closes the border.
 fn close_radius(app: &PhotocraftApp) -> f64 {
-    8.0 / f64::from(app.point_zoom().max(0.01))
+    crate::mobile::canvas_hit_radius(app.phone_layout, 8.0, 22.0)
+        / f64::from(app.point_zoom().max(0.01))
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -356,8 +357,14 @@ fn commit(app: &mut PhotocraftApp) {
     }
     let o = &app.ui.tool_options;
     let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode };
-    let p = json!({"points": m.path, "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
-    let _ = app.run("select.magneticLasso", p);
+    let p = json!({"points": m.path.clone(), "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
+    if let Err(error) = app.run("select.magneticLasso", p) {
+        // Keep the user's carefully traced outline available for correction or another commit.
+        // The edge source is lazily rebuilt on the next pointer event.
+        app.ui.magnetic = m;
+        app.ui.status = error;
+        app.ui.status_error = true;
+    }
 }
 
 /// Esc: drop the border.

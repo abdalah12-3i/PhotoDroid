@@ -394,14 +394,20 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
     let Some([dx, dy]) = path_selection_offset(start, end) else {
         let Some(st) = app.session.active() else { return };
         if let Some(id) = pick_shape_at(&st.doc, start, tol) {
-            let _ = app.run("layer.select", json!({"layer": id.0}));
+            if let Err(error) = app.run("layer.select", json!({"layer": id.0})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         return;
     };
     if target_path(app).is_none() {
         let Some(st) = app.session.active() else { return };
         if let Some(id) = pick_shape_at(&st.doc, start, tol) {
-            let _ = app.run("layer.select", json!({"layer": id.0}));
+            if let Err(error) = app.run("layer.select", json!({"layer": id.0})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
     }
     // Selected components move on their own (`path_components`); with none, the whole path.
@@ -413,7 +419,7 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
         return;
     }
     let Some((target, path)) = target_path(app) else { return };
-    let _ = match target {
+    let result = match target {
         PathTarget::Shape(id) => app.run("shape.edit", json!({"layer": id, "move": [dx, dy]})),
         PathTarget::VectorMask(id) => {
             let moved = path.transform(&Affine::translate(dx, dy));
@@ -428,4 +434,8 @@ pub fn path_selection_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64
             app.run("path.set", json!({"name": name, "path": photocraft_engine::vector_cmds::path_json(&moved)}))
         }
     };
+    if let Err(e) = result {
+        app.ui.status = e;
+        app.ui.status_error = true;
+    }
 }

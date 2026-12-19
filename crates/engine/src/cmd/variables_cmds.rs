@@ -162,6 +162,71 @@ fn data_sets(s: &mut Session, p: &Value) -> Result<Value> {
     list(s)
 }
 
+/// Replace the Variables dialog's definitions and data sets as one operation. When a
+/// data set is requested, its file reads and layer replacements are validated/applied inside the
+/// same document transaction, so a bad image path cannot leave half of the dialog committed.
+fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "image.variables.commit";
+    let st = s.active().ok_or(EngineError::NoDocument)?;
+    let doc = st.doc.clone();
+
+    let defs_in = p.get("defs").and_then(Value::as_array).ok_or_else(|| bad(cmd, "need `defs`"))?;
+    let mut defs = Vec::with_capacity(defs_in.len());
+    for d in defs_in {
+        let name = d.get("name").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a def needs `name`"))?;
+        let layer = LayerId(d.get("layer").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "a def needs `layer`"))?);
+        if doc.layer(layer).is_none() {
+            return Err(EngineError::NoLayer(layer));
+        }
+        let kind = parse_kind(d).ok_or_else(|| bad(cmd, "a def needs a valid `type`"))?;
+        if defs.iter().any(|entry: &VariableDef| entry.name == name) {
+            return Err(bad(cmd, format!("duplicate variable `{name}`")));
+        }
+        defs.push(VariableDef { name: name.to_string(), layer, kind });
+    }
+
+    let rows = p.get("dataSets").and_then(Value::as_array).ok_or_else(|| bad(cmd, "need `dataSets`"))?;
+    let mut sets = Vec::with_capacity(rows.len());
+    for row in rows {
+        let name = row.get("name").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a data set needs `name`"))?;
+        let mut values = Vec::new();
+        for value in row.get("values").and_then(Value::as_array).into_iter().flatten() {
+            let variable = value.get("variable").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a value needs `variable`"))?;
+            let parsed = parse_value(value).ok_or_else(|| bad(cmd, "a value needs `kind` and `value`"))?;
+            values.push(DataValue { variable: variable.to_string(), value: parsed });
+        }
+        sets.push(DataSet { name: name.to_string(), values });
+    }
+
+    let mut staged = doc.variables.clone();
+    staged.defs = defs;
+    staged.data_sets = sets;
+    if staged.active.is_some_and(|index| index >= staged.data_sets.len()) {
+        staged.active = None;
+    }
+
+    let apply_name = match p.get("apply") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.as_str()),
+        Some(_) => return Err(bad(cmd, "`apply` must be a data-set name")),
+    };
+
+    if let Some(name) = apply_name {
+        let index = staged.data_set_index(name).ok_or_else(|| bad(cmd, format!("no data set `{name}`")))?;
+        let set = staged.data_sets[index].clone();
+        authorize_pixel_paths(s, &set)?;
+        staged.active = Some(index);
+        s.edit(&format!("Apply Data Set \"{}\"", set.name), |document, _| {
+            document.variables = staged.clone();
+            apply_to_doc(document, &staged, &set)
+        })?;
+        Ok(json!({"defined": true, "applied": set.name, "index": index}))
+    } else {
+        set_vars(s, |variables| *variables = staged)?;
+        Ok(json!({"defined": true}))
+    }
+}
+
 /// Apply one data set's values to the document (visibility, text, pixels). A history step.
 fn apply_to_doc(doc: &mut Document, vars: &Variables, set: &DataSet) -> Result<()> {
     for dv in &set.values {
@@ -524,6 +589,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name|index} → {applied, index}: sets layer visibility/text/pixels from the data set (one history step)",
             has_data_sets,
             |s, p| apply_data_set(s, p)
+        ),
+        spec!(
+            "image.variables.commit",
+            "Commit Variables",
+            &[],
+            "{defs:[…], dataSets:[…], apply?:name}: replaces the dialog's variables and optionally applies one data set as a single atomic operation",
+            |s, p| commit_dialog(s, p)
         ),
         spec!(
             "file.import.variableDataSets",

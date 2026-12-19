@@ -255,12 +255,13 @@ fn pattern_texture(ctx: &egui::Context, pat: &photocraft_doc::Pattern) -> Textur
 /// pattern.
 pub(crate) fn pattern_picker(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &str) -> Option<String> {
     const SWATCH: f32 = 40.0;
+    let swatch = crate::mobile::touch_control_size(ui.ctx(), SWATCH);
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
     let pats = &app.session.patterns.items;
     let current = pats.iter().find(|p| p.id == selected);
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-    let (r, resp) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(swatch, swatch), Sense::click());
     if let Some(p) = current {
         ui.painter().image(pattern_texture(&ctx, p).id(), r, uv, Color32::WHITE);
     }
@@ -279,15 +280,16 @@ pub(crate) fn pattern_picker(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &
 /// replacing an already-open paint popup with a second memory-backed popup.
 pub(crate) fn pattern_grid(app: &PhotocraftApp, ui: &mut egui::Ui, selected: &str) -> Option<String> {
     const SWATCH: f32 = 40.0;
+    let swatch = crate::mobile::touch_control_size(ui.ctx(), SWATCH);
     let t = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     let mut picked = None;
-    ui.set_max_width(6.0 * (SWATCH + 4.0));
+    ui.set_max_width(6.0 * (swatch + 4.0));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for p in &app.session.patterns.items {
-            let (r, cell) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+            let (r, cell) = ui.allocate_exact_size(vec2(swatch, swatch), Sense::click());
             ui.painter().image(pattern_texture(&ctx, p).id(), r, uv, Color32::WHITE);
             let (w, c) = if p.id == selected { (2.0, t.accent) } else { (1.0, t.field_border) };
             ui.painter().rect_stroke(r, 0.0, Stroke::new(w, c), egui::StrokeKind::Outside);
@@ -375,11 +377,16 @@ struct GroupHeaderContext<'a> {
     state: &'a mut PresetUi,
     tokens: &'a Tokens,
     events: &'a mut Vec<Ev>,
+    group_names: Vec<String>,
+    previous: Option<String>,
+    next_after: Option<String>,
+    has_next: bool,
 }
 
 fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderContext<'_>) -> (Rect, Option<Pos2>, Option<Pos2>) {
-    let GroupHeaderContext { panel, open, state, tokens, events } = context;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click_and_drag());
+    let GroupHeaderContext { panel, open, state, tokens, events, group_names, previous, next_after, has_next } = context;
+    let header_height = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), header_height), crate::mobile::row_sense(ui.ctx()));
     if response.hovered() || response.dragged() {
         ui.painter().rect_filled(rect, 2.0, tokens.hover.gamma_multiply(0.5));
     }
@@ -396,6 +403,21 @@ fn draw_group_header(ui: &mut egui::Ui, group: &GroupView, context: GroupHeaderC
         }
     }
     response.context_menu(|ui| {
+        // Touch rows are click-only so a swipe scrolls the browser. Long-press opens this menu,
+        // which retains the group-reorder operations that mouse users can do by dragging headers.
+        if crate::mobile::touch_screen(ui.ctx()) {
+            if ui.add_enabled(previous.is_some(), egui::Button::new(tl!("Move Up"))).clicked() {
+                if let Some(before) = previous.as_deref() {
+                    state.move_group(panel, &group_names, &group.name, Some(before));
+                }
+                ui.close();
+            }
+            if ui.add_enabled(has_next, egui::Button::new(tl!("Move Down"))).clicked() {
+                state.move_group(panel, &group_names, &group.name, next_after.as_deref());
+                ui.close();
+            }
+            ui.separator();
+        }
         if ui.button(tl!("Rename Group…")).clicked() {
             state.renaming = Some((panel.to_string(), format!("group:{}", group.name), group.name.clone()));
             ui.close();
@@ -422,10 +444,16 @@ pub(crate) fn browser(
     thumb: &mut dyn FnMut(&egui::Ui, Rect, usize, usize),
 ) -> Vec<Ev> {
     let t = Tokens::get(ui.ctx());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let Place { canvas, max_h, new_tip, flush } = place;
     let mut ev = Vec::new();
     let size = *st.sizes.get(panel).unwrap_or(&40.0);
+    let cell_size = if phone { size.max(44.0) } else { size };
     let list = size <= MIN_THUMB + 0.5;
+    let list_row_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
     let selected = st.selected.get(panel).cloned();
     // Rename field (Photoshop opens a small dialog; inline keeps the panel modeless).
     if let Some((p, key, mut text)) = st.renaming.clone().filter(|r| r.0 == panel) {
@@ -468,10 +496,25 @@ pub(crate) fn browser(
         ui,
         |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-            for &gi in &display {
+            for (display_index, &gi) in display.iter().enumerate() {
                 let Some(g) = groups.get(gi) else { continue };
+                let previous = display_index.checked_sub(1).and_then(|index| display.get(index))
+                    .and_then(|index| groups.get(*index)).map(|group| group.name.clone());
+                let next_after = display.get(display_index + 2)
+                    .and_then(|index| groups.get(*index)).map(|group| group.name.clone());
                 let open = group_open(st, panel, gi, &g.name);
-                let (hr, header_drag, header_release) = draw_group_header(ui, g, GroupHeaderContext { panel, open, state: st, tokens: &t, events: &mut ev });
+                let context = GroupHeaderContext {
+                    panel,
+                    open,
+                    state: st,
+                    tokens: &t,
+                    events: &mut ev,
+                    group_names: group_names.clone(),
+                    previous,
+                    next_after,
+                    has_next: display_index + 1 < display.len(),
+                };
+                let (hr, header_drag, header_release) = draw_group_header(ui, g, context);
                 if let Some(position) = header_drag {
                     drag = Some((gi, position));
                 }
@@ -486,10 +529,10 @@ pub(crate) fn browser(
                 let pad = if list { 0.0 } else { GRID_INSET };
                 let gap = if list || flush { 0.0 } else { GRID_GAP };
                 let (cell, cols) = if list {
-                    (vec2(w, 24.0), 1)
+                    (vec2(w, list_row_height), 1)
                 } else {
-                    let cols = ((w - pad + gap) / (size + gap)).floor().max(1.0) as usize;
-                    (vec2(size, size), cols)
+                    let cols = ((w - pad + gap) / (cell_size + gap)).floor().max(1.0) as usize;
+                    (vec2(cell_size, cell_size), cols)
                 };
                 let rows = g.items.len().div_ceil(cols);
                 let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (cell.y + gap) + 2.0), Sense::hover());
@@ -611,22 +654,22 @@ pub(crate) fn browser(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut s = size;
-        ui.add_sized(vec2(90.0, 18.0), egui::Slider::new(&mut s, MIN_THUMB..=96.0).show_value(false))
+        ui.add_sized(vec2(90.0, crate::mobile::touch_control_size(ui.ctx(), 18.0)), egui::Slider::new(&mut s, MIN_THUMB..=96.0).show_value(false))
             .accessible_name(tl!("Thumbnail size (smallest: list)"))
             .on_hover_text(tl!("Thumbnail size (smallest: list)"));
         if (s - size).abs() > 0.01 {
             st.sizes.insert(panel.to_string(), s);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, crate::icons::FOOTER_DELETE, crate::icons::FOOTER_SIZE, false, tl!("Delete")).clicked()
+            if crate::icons::button(ui, crate::icons::FOOTER_DELETE, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, tl!("Delete")).clicked()
                 && let Some(k) = selected.clone()
             {
                 ev.push(Ev::Delete(k));
             }
-            if crate::icons::button(ui, crate::icons::FOOTER_NEW, crate::icons::FOOTER_SIZE, false, new_tip).clicked() {
+            if crate::icons::button(ui, crate::icons::FOOTER_NEW, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, new_tip).clicked() {
                 ev.push(Ev::New);
             }
-            if crate::icons::button(ui, crate::icons::FOOTER_NEW_GROUP, crate::icons::FOOTER_SIZE, false, tl!("Create new group")).clicked() {
+            if crate::icons::button(ui, crate::icons::FOOTER_NEW_GROUP, crate::mobile::touch_control_size(ui.ctx(), crate::icons::FOOTER_SIZE), false, tl!("Create new group")).clicked() {
                 ev.push(Ev::NewGroup);
             }
         });

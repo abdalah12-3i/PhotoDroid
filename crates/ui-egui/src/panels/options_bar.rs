@@ -32,6 +32,12 @@ pub(super) fn reveal_focused_control(ui: &egui::Ui) {
 
 /// Options bar height: Preferences ▸ Workspace ▸ Enable Narrow Options Bar trims it, as in
 /// Photoshop, leaving the document more room.
+/// Icon controls in the phone options strip need finger-sized hit regions. The desktop
+/// options bar retains its compact controls, and the glyph itself remains scaled by icons::button.
+fn option_icon_hit_size(ui: &egui::Ui, desktop: f32) -> f32 {
+    if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { desktop }
+}
+
 pub(super) fn options_bar_height(pro: bool, narrow: bool) -> f32 {
     match (pro, narrow) {
         (true, false) => 36.0,
@@ -45,12 +51,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::vector_ui::track_arrow_default_selection(app, ui.ctx());
     let t = Tokens::get(ui.ctx());
     let narrow = app.session.prefs().workspace.narrow_options_bar();
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let height = if phone { 46.0 } else { options_bar_height(t.pro, narrow) };
     egui::Panel::top("options_bar")
-        .exact_size(options_bar_height(t.pro, narrow))
+        .exact_size(height)
         .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(10, 0)))
         .show(ui, |ui| {
             ui.style_mut().spacing.scroll = egui::style::ScrollStyle { bar_width: 4.0, ..egui::style::ScrollStyle::floating() };
             egui::ScrollArea::horizontal().id_salt("tool-options").auto_shrink([false, false]).show(ui, |ui| {
+                if phone {
+                    ui.spacing_mut().interact_size.y = 44.0;
+                }
                 // Font ink can extend beyond its advance width at fractional positions.
                 // Include its gutter in the container layout, including right-aligned actions.
                 egui::Frame::NONE.inner_margin(egui::Margin { right: 2, ..Default::default() }).show(ui, |ui| {
@@ -108,9 +119,16 @@ fn brush_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: Tokens,
                 } else if eraser_percent(ui, tl!("Flow"), &mut b.flow) {
                     range_alert(&mut app.ui, ONE_TO_100);
                 }
-                let airbrush = icons::button(ui, "sparkles", 24.0, b.build_up, tl!("Enable airbrush-style build-up effects"));
+                let airbrush = icons::button(ui, "sparkles", option_icon_hit_size(ui, 24.0), b.build_up, tl!("Enable airbrush-style build-up effects"));
                 if crate::brush_picker::named(airbrush, "Enable airbrush-style build-up effects").clicked() {
                     b.build_up = !b.build_up;
+                }
+                if brush && b.build_up {
+                    opt_label(ui, tl!("Rate"));
+                    tip(
+                        widgets::value_field(ui, &mut b.build_up_rate, 1.0..=200.0, "/s", 54.0),
+                        tl!("Set the airbrush paint build-up rate"),
+                    );
                 }
             });
             opt_label(ui, tl!("Smoothing"));
@@ -199,7 +217,7 @@ fn brush_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: Tokens,
                 ("brush", &mut m.load_after_stroke, tl!("Load the brush after each stroke")),
                 ("brush-cleaning", &mut m.clean_after_stroke, tl!("Clean the brush after each stroke")),
             ] {
-                if icons::button(ui, icon, 24.0, *on, tip).clicked() {
+                if icons::button(ui, icon, option_icon_hit_size(ui, 24.0), *on, tip).clicked() {
                     *on = !*on;
                 }
             }
@@ -231,7 +249,7 @@ fn marquee_options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     .iter()
     .enumerate()
     {
-        if icons::button(ui, icon, 24.0, app.ui.selection_mode == i as u8, tip).clicked() {
+        if icons::button(ui, icon, option_icon_hit_size(ui, 24.0), app.ui.selection_mode == i as u8, tip).clicked() {
             app.ui.selection_mode = i as u8;
         }
     }
@@ -263,7 +281,7 @@ fn marquee_options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         } else {
             widgets::value_field(ui, &mut o.marquee_width, crate::tool_memory::style_range(&o.marquee_style), "", 62.0);
         }
-        if icons::button(ui, "arrow-left-right", 22.0, false, tl!("Swaps height and width")).clicked() {
+        if icons::button(ui, "arrow-left-right", option_icon_hit_size(ui, 22.0), false, tl!("Swaps height and width")).clicked() {
             std::mem::swap(&mut o.marquee_width, &mut o.marquee_height);
         }
         opt_label(ui, tl!("Height"));
@@ -298,7 +316,7 @@ fn lasso_options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             .on_hover_text(tl!("Higher values follow only edges that contrast sharply with their surroundings"));
         opt_label(ui, tl!("Frequency"));
         widgets::value_field(ui, &mut o.magnetic_frequency, 0.0..=100.0, "", 50.0).on_hover_text(tl!("How often fastening points are placed by themselves"));
-        if icons::button(ui, "circle-dot", 24.0, o.magnetic_pressure, tl!("Use tablet pressure to change pen width")).clicked() {
+        if icons::button(ui, "circle-dot", option_icon_hit_size(ui, 24.0), o.magnetic_pressure, tl!("Use tablet pressure to change pen width")).clicked() {
             o.magnetic_pressure = !o.magnetic_pressure;
         }
         widgets::vline(ui, 22.0);
@@ -391,7 +409,7 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
                 ("reflected", "arrow-left-right", tl!("Reflected Gradient")),
                 ("diamond", "diamond", tl!("Diamond Gradient")),
             ] {
-                if icons::button(ui, icon, 24.0, app.ui.tool_options.gradient_style == style, tip).clicked() {
+                if icons::button(ui, icon, option_icon_hit_size(ui, 24.0), app.ui.tool_options.gradient_style == style, tip).clicked() {
                     app.ui.tool_options.gradient_style = style.into();
                 }
             }
@@ -438,7 +456,7 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
                 let (mut rw, mut rh) = crate::crop_size::custom_ratio_fields(o, doc_size);
                 let decimals = crate::crop_size::RATIO_DECIMALS;
                 let fw = widgets::value_field_prec(ui, &mut rw, 0.0..=99_999.0, "", 54.0, decimals);
-                let swap = icons::button(ui, "arrow-left-right", 22.0, false, tl!("Swaps height and width")).clicked();
+                let swap = icons::button(ui, "arrow-left-right", option_icon_hit_size(ui, 22.0), false, tl!("Swaps height and width")).clicked();
                 let fh = widgets::value_field_prec(ui, &mut rh, 0.0..=99_999.0, "", 54.0, decimals);
                 let (cw, ch) = (fw.changed(), fh.changed());
                 if swap {
@@ -498,7 +516,7 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
                 if icons::button(
                     ui,
                     "check",
-                    26.0,
+                    option_icon_hit_size(ui, 26.0),
                     false,
                     &crate::i18n::fmt(tl!("Commit current crop operation  ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]),
                 )
@@ -506,12 +524,12 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
                 {
                     crate::canvas::commit_crop(app);
                 }
-                if icons::button(ui, "ban", 26.0, false, tl!("Cancel current crop operation  (Esc)")).clicked() {
+                if icons::button(ui, "ban", option_icon_hit_size(ui, 26.0), false, tl!("Cancel current crop operation  (Esc)")).clicked() {
                     crate::crop_ui::dismiss(app);
                 }
                 // Resets the box to its first frame; nothing to reset until it is changed.
                 let changed = crate::crop_ui::modified(app);
-                if ui.add_enabled_ui(changed, |ui| icons::button(ui, "undo-2", 26.0, false, tl!("Reset"))).inner.clicked() {
+                if ui.add_enabled_ui(changed, |ui| icons::button(ui, "undo-2", option_icon_hit_size(ui, 26.0), false, tl!("Reset"))).inner.clicked() {
                     crate::crop_ui::reset(app);
                 }
             });
@@ -769,7 +787,7 @@ fn percent_field(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::op
 /// A pressure toggle named `name` (for screen readers and tests); its tooltip is `name`, unless
 /// `own_tip` leaves the tooltip to the caller (the Brush's own texts, #11813).
 fn pressure_button(ui: &mut egui::Ui, on: bool, name: &str, own_tip: bool) -> egui::Response {
-    icons::button_with_icon_size_tip(ui, "circle-dot", 24.0, (24.0f32 * 0.52).round(), on, name, !own_tip)
+    icons::button_with_icon_size_tip(ui, "circle-dot", option_icon_hit_size(ui, 24.0), (option_icon_hit_size(ui, 24.0) * 0.52).round(), on, name, !own_tip)
 }
 
 /// The reference's alerts for an Eraser Opacity or Flow, and Smoothing, typed out of range (#11938).
@@ -823,7 +841,7 @@ pub(crate) fn options_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             crate::chrome_ui::home_button(app, ui);
                             widgets::vline(ui, 22.0);
                         }
-                        let tool_icon = icons::button(ui, icons::tool_icon(app.ui.tool), if t.pro { 26.0 } else { 28.0 }, !t.pro, tl!(app.ui.tool.label()));
+                        let tool_icon = icons::button(ui, icons::tool_icon(app.ui.tool), option_icon_hit_size(ui, if t.pro { 26.0 } else { 28.0 }), !t.pro, tl!(app.ui.tool.label()));
                         // Photoshop: right-click the tool icon for Reset Tool / Reset All Tools (#2825).
                         let mut reset = None;
                         tool_icon.context_menu(|ui| {

@@ -677,7 +677,8 @@ pub fn folder_drop(src_group: &str, src_folder: &[String], group: &str, folder: 
 fn group_header(ui: &mut egui::Ui, label: &str, key: &str, folder: &[String], open: bool, count: usize, acts: &mut Vec<Action>) {
     let t = Tokens::get(ui.ctx());
     let sense = crate::mobile::row_sense(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense);
+    let header_height = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), header_height), sense);
     if resp.hovered() {
         ui.painter().rect_filled(r, t.radius_sm, t.hover);
     }
@@ -1000,7 +1001,7 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.label(RichText::new(tl!("Size")).color(t.text_dim));
         let slider_w = (ui.available_width() - 90.0).clamp(100.0, 260.0);
         let mut lv = b.size.max(1.0).ln();
-        ui.add_sized(vec2(slider_w, 18.0), |ui: &mut egui::Ui| {
+        ui.add_sized(vec2(slider_w, if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 18.0 }), |ui: &mut egui::Ui| {
             let r = widgets::slider(ui, &mut lv, 0.0..=MAX_BRUSH_SIZE.ln(), None);
             if r.changed() {
                 b.size = lv.exp().round().clamp(1.0, MAX_BRUSH_SIZE);
@@ -1023,10 +1024,10 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let view = &mut app.ui.brushes_panel.view;
             let grid_tip = "Grid view";
             let list_tip = "List view";
-            if icons::button(ui, "grid-2x2", 24.0, *view == BrushesView::Grid, tl!(grid_tip)).clicked() {
+            if icons::button(ui, "grid-2x2", if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 }, *view == BrushesView::Grid, tl!(grid_tip)).clicked() {
                 *view = BrushesView::Grid;
             }
-            if icons::button(ui, "align-justify", 24.0, *view == BrushesView::List, tl!(list_tip)).clicked() {
+            if icons::button(ui, "align-justify", if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 }, *view == BrushesView::List, tl!(list_tip)).clicked() {
                 *view = BrushesView::List;
             }
         });
@@ -1037,7 +1038,7 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         icons::paint(ui, egui::Rect::from_min_size(ui.cursor().min + vec2(0.0, 3.0), vec2(16.0, 16.0)), "image", 14.0, t.text_faint);
         ui.add_space(20.0);
         let w = (inner_w - 112.0).clamp(90.0, inner_w - 40.0);
-        ui.allocate_ui_with_layout(vec2(w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(w, if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 18.0 }), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let scale = &mut app.ui.brushes_panel.scale;
             let resp = widgets::slider(ui, scale, PREVIEW_SCALE_RANGE, None).on_hover_text(tl!("Preview size"));
             if resp.changed() {
@@ -1058,16 +1059,16 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // The current preset by identity: editing the brush after picking must not deselect it.
             let current = app.session.tools.current_preset.clone().filter(|n| app.session.tools.presets.iter().any(|p| p.name.eq_ignore_ascii_case(n)));
-            if ui.add_enabled_ui(current.is_some(), |ui| icons::button(ui, "trash", 24.0, false, "Delete brush")).inner.clicked()
+            if ui.add_enabled_ui(current.is_some(), |ui| icons::button(ui, "trash", if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 }, false, "Delete brush")).inner.clicked()
                 && let Some(name) = current
             {
                 run_or_status(app, "brush.presets.delete", json!({ "name": name }));
             }
-            let new = icons::button(ui, "square-plus", 24.0, false, "Create new brush from the current settings");
+            let new = icons::button(ui, "square-plus", if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 }, false, "Create new brush from the current settings");
             if crate::brush_picker::named(new, "Create new brush from the current settings").clicked() {
                 crate::brush_preset_dialog::open(app, None);
             }
-            if icons::button(ui, "folder-open", 24.0, false, "Import Brushes… (.abr or image)").clicked() {
+            if icons::button(ui, "folder-open", if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 24.0 }, false, "Import Brushes… (.abr or image)").clicked() {
                 let _ = crate::preset_files_ui::import_brushes(app);
             }
         });

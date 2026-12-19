@@ -31,6 +31,12 @@ const LIST_HEIGHT: f32 = 200.0;
 /// Height of a type button along the top.
 const TYPE_BUTTON: f32 = 26.0;
 
+/// Hit size for the paint popover: retain compact desktop swatches, but let a finger
+/// select every type, recent colour and library colour comfortably.
+fn touch_hit_side(ui: &egui::Ui, desktop: f32) -> f32 {
+    if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { desktop }
+}
+
 /// The popover's paint types, in Photoshop's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -131,7 +137,8 @@ fn kind_of(fill: Option<&photocraft_doc::Fill>) -> Kind {
 fn type_button(ui: &mut egui::Ui, on: bool, enabled: bool, label: &str, tip: &str, draw: impl FnOnce(&egui::Ui, Rect, &Tokens)) -> bool {
     let t = Tokens::get(ui.ctx());
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (r, resp) = ui.allocate_exact_size(vec2(TYPE_BUTTON + 6.0, TYPE_BUTTON), sense);
+    let side = touch_hit_side(ui, TYPE_BUTTON);
+    let (r, resp) = ui.allocate_exact_size(vec2(side + 6.0, side), sense);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label));
     // Photoshop frames the selected type; the chrome paints the selected and hover states.
     crate::icons::button_chrome(ui, r, on, resp.hovered() && enabled);
@@ -182,7 +189,9 @@ fn draw_pattern(ui: &egui::Ui, r: Rect, t: &Tokens) {
 fn picker_button(ui: &mut egui::Ui) -> bool {
     let t = Tokens::get(ui.ctx());
     let label = tl!("Color Picker");
-    let (r, resp) = ui.allocate_exact_size(vec2(TYPE_BUTTON, TYPE_BUTTON), Sense::click());
+    let side = touch_hit_side(ui, TYPE_BUTTON);
+    let (hit_rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+    let r = Rect::from_center_size(hit_rect.center(), vec2(TYPE_BUTTON, TYPE_BUTTON));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     let inner = r.shrink(4.0);
     let mut mesh = egui::Mesh::default();
@@ -207,11 +216,13 @@ fn picker_button(ui: &mut egui::Ui) -> bool {
 /// One swatch cell; true when clicked.
 fn cell(ui: &mut egui::Ui, color: Color32, label: &str, selected: bool) -> bool {
     let t = Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(vec2(CELL, CELL), Sense::click());
+    let hit_side = touch_hit_side(ui, CELL);
+    let (hit_rect, resp) = ui.allocate_exact_size(vec2(hit_side, hit_side), Sense::click());
+    let r = Rect::from_center_size(hit_rect.center(), vec2(CELL, CELL));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     ui.painter().rect_filled(r, 0.0, color);
     if selected || resp.hovered() || resp.has_focus() {
-        ui.painter().rect_stroke(r, 0.0, Stroke::new(1.5, if selected { t.accent } else { t.text }), StrokeKind::Inside);
+        ui.painter().rect_stroke(hit_rect, 0.0, Stroke::new(1.5, if selected { t.accent } else { t.text }), StrokeKind::Inside);
     }
     resp.on_hover_text(label).clicked()
 }
@@ -219,14 +230,15 @@ fn cell(ui: &mut egui::Ui, color: Color32, label: &str, selected: bool) -> bool 
 /// A folder row (disclosure triangle, folder icon, name); flips `open` when clicked.
 fn folder_row(ui: &mut egui::Ui, name: &str, open: &mut bool) {
     let t = Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+    let row_height = touch_hit_side(ui, 24.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, ui.is_enabled(), *open, name));
     if resp.hovered() {
         ui.painter().rect_filled(r, t.radius_sm, t.hover);
     }
-    let chevron = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(16.0, 16.0));
+    let chevron = Rect::from_min_size(r.min + vec2(4.0, (r.height() - 16.0) * 0.5), vec2(16.0, 16.0));
     crate::icons::paint(ui, chevron, if *open { "chevron-down" } else { "chevron-right" }, 12.0, t.text_dim);
-    let folder = Rect::from_min_size(r.min + vec2(22.0, 3.0), vec2(18.0, 18.0));
+    let folder = Rect::from_min_size(r.min + vec2(22.0, (r.height() - 18.0) * 0.5), vec2(18.0, 18.0));
     crate::icons::paint(ui, folder, "folder", 16.0, t.text_dim);
     ui.painter().text(pos2(r.left() + 46.0, r.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.5), t.text);
     if resp.clicked() {
@@ -308,8 +320,12 @@ pub(crate) fn body(
             ui.label(egui::RichText::new(tl!("Recently Used Colors")).color(t.text_dim).size(12.0));
             ui.add_space(2.0);
             // One row, kept the same height while it is still empty.
-            ui.allocate_ui(vec2(WIDTH, CELL), |ui| {
-                ui.set_min_height(CELL);
+            let cell_side = touch_hit_side(ui, CELL);
+            let columns = ((WIDTH + GAP) / (cell_side + GAP)).floor().max(1.0) as usize;
+            let rows = lib.recent.len().div_ceil(columns).max(1);
+            let recent_height = rows as f32 * cell_side + (rows.saturating_sub(1) as f32 * GAP);
+            ui.allocate_ui(vec2(WIDTH, recent_height), |ui| {
+                ui.set_min_height(recent_height);
                 grid(ui, lib.recent.len(), |ui, i| {
                     let Some(&rgb) = lib.recent.get(i) else { return };
                     let selected = solid_now.is_some_and(|c| crate::color_picker_ui::hex(c) == crate::color_picker_ui::hex(rgb));

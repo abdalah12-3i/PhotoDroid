@@ -129,7 +129,7 @@ fn crossings(pts: &[(f64, f64)], at: [f64; 2]) -> usize {
 /// selected component keeps the selection, so the drag moves all of it; pressing off every
 /// component deselects, unless ⇧ is held.
 pub(crate) fn press(app: &mut PhotocraftApp, at: [f64; 2], shift: bool) {
-    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
     let Some((r, path)) = target(app) else {
         app.ui.direct_selection = DirectSelection::default();
         return;

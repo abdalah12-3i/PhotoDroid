@@ -29,6 +29,7 @@
 //! constants were fitted to Photoshop's masks.
 
 use photocraft_geom::Rect;
+use photocraft_raster::{Cancelled, Interrupt};
 
 use super::{FREE, HARD_FG, Region, RgbImage, Sampler};
 
@@ -87,6 +88,25 @@ pub fn quick_select_with(sampler: &dyn Sampler, canvas: Rect, points: &[(f32, f3
     quick_select_using::<true>(sampler, canvas, points, size, t)
 }
 
+/// Interruptible Quick Selection for background jobs. Cancellation is checked while the multilevel
+/// graph cuts are running, not just before or after the complete selection.
+pub fn quick_select_with_interrupt(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    points: &[(f32, f32)],
+    size: f32,
+    interrupt: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    interrupt.check()?;
+    let result = quick_select_batched_interruptible::<true>(sampler, canvas, points, size, &Tuning::default(), SPECULATE, interrupt)
+        .map(|(region, _)| region);
+    if interrupt.cancelled() {
+        return Err(Cancelled);
+    }
+    interrupt.progress(1.0);
+    Ok(result)
+}
+
 pub(super) fn quick_select_using<const OPTIMIZED: bool>(sampler: &dyn Sampler, canvas: Rect, points: &[(f32, f32)], size: f32, t: &Tuning) -> Option<Region> {
     quick_select_batched::<OPTIMIZED>(sampler, canvas, points, size, t, SPECULATE).map(|(region, _)| region)
 }
@@ -101,7 +121,19 @@ pub(super) fn quick_select_batched<const OPTIMIZED: bool>(
     t: &Tuning,
     batch: usize,
 ) -> Option<(Region, usize)> {
-    if points.is_empty() || canvas.is_empty() {
+    quick_select_batched_interruptible::<OPTIMIZED>(sampler, canvas, points, size, t, batch, &Interrupt::NONE)
+}
+
+fn quick_select_batched_interruptible<const OPTIMIZED: bool>(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    points: &[(f32, f32)],
+    size: f32,
+    t: &Tuning,
+    batch: usize,
+    interrupt: &Interrupt,
+) -> Option<(Region, usize)> {
+    if interrupt.cancelled() || points.is_empty() || canvas.is_empty() {
         return None;
     }
     let r = size.max(1.0) / 2.0;
@@ -125,7 +157,7 @@ pub(super) fn quick_select_batched<const OPTIMIZED: bool>(
     // Index of the smallest window kept so far in this batch: larger ones stop cutting.
     let kept = std::sync::atomic::AtomicUsize::new(usize::MAX);
     let attempt = |index: usize, margin: i32| -> Attempt {
-        let cancel = || kept.load(std::sync::atomic::Ordering::Relaxed) < index;
+        let cancel = || interrupt.cancelled() || kept.load(std::sync::atomic::Ordering::Relaxed) < index;
         if cancel() {
             return Attempt::Cancelled;
         }
@@ -165,6 +197,9 @@ pub(super) fn quick_select_batched<const OPTIMIZED: bool>(
         // them one after another, without waiting for the smaller ones to fail first. Once one is
         // kept, the larger ones still cutting stop, so a stroke settled by a small window costs
         // about what that window alone costs.
+        if interrupt.cancelled() {
+            return None;
+        }
         let batch = margins_to_try(margin, bbox, canvas, batch);
         kept.store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
         #[cfg(not(target_arch = "wasm32"))]
@@ -174,6 +209,10 @@ pub(super) fn quick_select_batched<const OPTIMIZED: bool>(
         };
         #[cfg(target_arch = "wasm32")]
         let results: Vec<Attempt> = batch.iter().enumerate().map(|(i, &m)| attempt(i, m)).collect();
+        if interrupt.cancelled() {
+            return None;
+        }
+        interrupt.progress(0.15 + 0.65 * (sizes as f32 / (sizes + results.len().max(1)) as f32));
         for result in results {
             sizes += 1;
             match result {
@@ -182,7 +221,23 @@ pub(super) fn quick_select_batched<const OPTIMIZED: bool>(
                 // first in this order, so a cancelled attempt is never reached.
                 Attempt::Touches | Attempt::Cancelled => continue,
                 Attempt::Done { window, low, lw, lh } => {
-                    let mask = upsample(&low, lw, lh, step as usize, window.width() as usize, window.height() as usize);
+                    if interrupt.cancelled() {
+                        return None;
+                    }
+                    let Ok(mask) = upsample_with_interrupt(
+                        &low,
+                        lw,
+                        lh,
+                        step as usize,
+                        window.width() as usize,
+                        window.height() as usize,
+                        interrupt,
+                    ) else {
+                        return None;
+                    };
+                    if interrupt.cancelled() {
+                        return None;
+                    }
                     return super::trim_region(Region { bbox: window, mask }).map(|region| (region, sizes));
                 }
             }
@@ -346,13 +401,37 @@ pub fn stroke_mask(pts: &[(f32, f32)], radius: f32, w: usize, h: usize) -> Vec<b
 /// Bilinear upsampling (pixel centres aligned, edges clamped) of a working-resolution selection
 /// to 8-bit coverage, as Photoshop scales its half-resolution result.
 pub fn upsample(low: &[bool], lw: usize, lh: usize, step: usize, w: usize, h: usize) -> Vec<u8> {
+    upsample_with_interrupt(low, lw, lh, step, w, h, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Interruptible full-resolution conversion of a working-resolution Quick Selection mask.
+pub fn upsample_with_interrupt(
+    low: &[bool],
+    lw: usize,
+    lh: usize,
+    step: usize,
+    w: usize,
+    h: usize,
+    interrupt: &Interrupt,
+) -> Result<Vec<u8>, Cancelled> {
+    interrupt.check()?;
     if step == 1 {
-        return low.iter().map(|b| if *b { 255 } else { 0 }).collect();
+        let mut out = Vec::with_capacity(low.len());
+        for chunk in low.chunks(16_384) {
+            interrupt.check()?;
+            out.extend(chunk.iter().map(|selected| if *selected { 255 } else { 0 }));
+        }
+        interrupt.progress(1.0);
+        return Ok(out);
     }
     let at = |x: i64, y: i64| -> f32 { if low[(y.clamp(0, lh as i64 - 1) as usize) * lw + x.clamp(0, lw as i64 - 1) as usize] { 1.0 } else { 0.0 } };
     let s = step as f32;
     let mut out = vec![0u8; w * h];
     for y in 0..h {
+        if y & 31 == 0 {
+            interrupt.check()?;
+            interrupt.progress(y as f32 / h.max(1) as f32);
+        }
         let fy = (y as f32 + 0.5) / s - 0.5;
         let (iy, ty) = (fy.floor() as i64, fy - fy.floor());
         for x in 0..w {
@@ -362,5 +441,7 @@ pub fn upsample(low: &[bool], lw: usize, lh: usize, step: usize, w: usize, h: us
             out[y * w + x] = (v * 255.0).round() as u8;
         }
     }
-    out
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(out)
 }

@@ -303,6 +303,9 @@ fn row_presentation(row: Row, context: &RowPresentationContext<'_>, mask_visible
 }
 
 pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     // Greyed in the rows' menu as in the panel menu and the command palette.
     let merge_enabled = crate::menus::is_enabled(app, "channel.merge");
     let t = Tokens::get(ui.ctx());
@@ -363,8 +366,11 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().max_height(rows_h).min_scrolled_height(if fill { rows_h } else { 0.0 }).auto_shrink([false, !fill]).show(ui, |ui| {
         for row in rows {
             let RowPresentation { name, thumb_idx, slot, visible, selected } = row_presentation(row, &row_context, mask_view.is_some());
-            let row_h = if t.pro { 36.0 } else { 40.0 };
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click_and_drag());
+            let phone = crate::mobile::gestures_on(ui.ctx());
+            let row_h = if phone { 44.0 } else if t.pro { 36.0 } else { 40.0 };
+            // A finger drag belongs to the ScrollArea, not channel reordering. Mouse drags retain
+            // the existing alpha/spot-channel reorder gesture.
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), crate::mobile::row_sense(&ctx));
             if let Row::Alpha(0) = row {
                 alphas_top = Some(rect.top());
             }
@@ -378,8 +384,14 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             }
             let painter = ui.painter_at(rect.expand(1.0));
             paint_row_background(&painter, &t, rect, selected, resp.hovered());
+            // Keep the eye artwork compact, but give it a full finger-sized hit region on phones.
             let eye = Rect::from_min_size(pos2(rect.left() + 6.0, rect.center().y - 11.0), vec2(22.0, 22.0));
-            let eye_resp = ui.interact(eye, ui.scope_id().with(("chan-eye", format!("{:?}", row.reference()))), Sense::click());
+            let eye_hit = if phone {
+                Rect::from_center_size(eye.center(), vec2(44.0, 44.0)).intersect(rect)
+            } else {
+                eye
+            };
+            let eye_resp = ui.interact(eye_hit, ui.scope_id().with(("chan-eye", format!("{:?}", row.reference()))), Sense::click());
             // Like Photoshop, the temporary mask row's eye is empty until the mask is shown.
             if row != Row::LayerMask || visible || eye_resp.hovered() {
                 icons::paint(ui, eye, if visible { "eye" } else { "eye-off" }, 14.0, if visible { t.icon } else { t.text_faint });
@@ -475,20 +487,21 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // Photoshop's order from the left: Load as selection, Save selection, New, Delete.
     widgets::panel_footer(ui, |ui| {
         let target_ref = target_reference(view.target);
-        let trash = icons::button(ui, "trash", 26.0, false, tl!("Delete current channel"));
+        let footer_icon_size = if crate::mobile::gestures_on(ui.ctx()) { 44.0 } else { 26.0 };
+        let trash = icons::button(ui, "trash", footer_icon_size, false, tl!("Delete current channel"));
         if trash.clicked() {
             actions.push(("channel.delete".into(), json!({})));
         }
         actions.extend(drop(ui, &trash, Footer::Delete));
-        let new = icons::button(ui, "plus", 26.0, false, tl!("Create new channel"));
+        let new = icons::button(ui, "plus", footer_icon_size, false, tl!("Create new channel"));
         if new.clicked() {
             actions.push(("channel.new".into(), json!({})));
         }
         actions.extend(drop(ui, &new, Footer::New));
-        if icons::button(ui, "square-dashed", 26.0, false, tl!("Save selection as channel")).clicked() {
+        if icons::button(ui, "square-dashed", footer_icon_size, false, tl!("Save selection as channel")).clicked() {
             actions.push(("select.saveSelection".into(), json!({})));
         }
-        let load = icons::button(ui, "circle-dashed", 26.0, false, tl!("Load channel as selection"));
+        let load = icons::button(ui, "circle-dashed", footer_icon_size, false, tl!("Load channel as selection"));
         if load.clicked() {
             // The selected mask row can coexist with a Composite engine target while mask
             // painting is active. The footer follows the row the user sees as targeted.
@@ -533,7 +546,10 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             crate::channel_options_ui::open(app, &p);
             continue;
         }
-        let _ = app.run(&id, p);
+        if let Err(error) = app.run(&id, p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     if let Some(on) = mask_click {
         app.ui.mask_target = on;

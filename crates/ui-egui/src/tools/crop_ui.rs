@@ -35,8 +35,10 @@ use crate::PhotocraftApp;
 use crate::canvas::ToolEvent;
 use crate::state::Tool;
 
-/// How far (screen points) from an edge the pointer still grabs it.
+/// How far (screen points) from an edge the pointer still grabs it on desktop.
 const HANDLE_PX: f64 = 8.0;
+/// Finger-friendly reach for crop edges and corners on the phone layout.
+const PHONE_HANDLE_PX: f64 = crate::mobile::PHONE_CANVAS_HANDLE_RADIUS;
 /// Smallest frame (document px) a gesture may leave behind.
 const MIN_FRAME: f64 = 1.0;
 
@@ -819,7 +821,8 @@ pub fn press(app: &mut PhotocraftApp) -> bool {
 }
 
 pub(crate) fn tolerance(app: &PhotocraftApp) -> f64 {
-    HANDLE_PX / (app.point_zoom() as f64).max(0.01)
+    let reach = if app.phone_layout { PHONE_HANDLE_PX } else { HANDLE_PX };
+    reach / (app.point_zoom() as f64).max(0.01)
 }
 
 /// The pending frame's angle (degrees), 0 when it isn't a finite number.

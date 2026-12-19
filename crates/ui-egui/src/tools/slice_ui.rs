@@ -148,6 +148,17 @@ fn new_rect(app: &PhotocraftApp, start: [f64; 2], cur: [f64; 2]) -> photocraft_g
     rect_from(corner, [corner[0] + dir[0] * size[0], corner[1] + dir[1] * size[1]])
 }
 
+fn report_command_error(app: &mut PhotocraftApp, result: Result<Value, String>) -> Option<Value> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            app.ui.status = error;
+            app.ui.status_error = true;
+            None
+        }
+    }
+}
+
 /// Pointer input for the two slice tools. Returns true when the event was theirs.
 pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -> bool {
     let tool = app.ui.tool;
@@ -169,7 +180,8 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -
                 app.ui.slices.drag = Some(SliceDrag::New { start: [x, y], cur: [x, y] });
             } else {
                 // A handle of the selected user slice resizes it (#7863).
-                let reach = HANDLE_REACH / f64::from(app.point_zoom().max(0.01));
+                let reach = crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_REACH, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS)
+        / f64::from(app.point_zoom().max(0.01));
                 let grabbed = app.ui.slices.selected.filter(|_| !locked).and_then(|n| {
                     let r = slices::resolve(&doc).into_iter().find(|r| r.number == n && r.origin == SliceOrigin::User)?;
                     Some((r.id?, r.rect, handle_at(r.rect, [x, y], reach)?))
@@ -199,7 +211,8 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -
                 // by a click, at any size.
                 let fixed_size = app.ui.tool_options.slice_style == "fixedSize";
                 if r.width() >= 1 && r.height() >= 1 && (fixed_size || r.width() > 2 || r.height() > 2) {
-                    if let Ok(v) = app.run("slice.new", json!({"rect": [r.x0, r.y0, r.width(), r.height()]})) {
+                    let result = app.run("slice.new", json!({"rect": [r.x0, r.y0, r.width(), r.height()]}));
+                    if let Some(v) = report_command_error(app, result) {
                         app.ui.slices.selected = v.get("number").and_then(Value::as_u64).map(|n| n as usize);
                     }
                 } else {
@@ -210,7 +223,8 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -
                 let (dx, dy) = ((x - start[0]).round() as i32, (y - start[1]).round() as i32);
                 if dx != 0 || dy != 0 {
                     let r = rect.translate(dx, dy);
-                    if app.run("slice.set", json!({"slice": id, "rect": [r.x0, r.y0, r.width(), r.height()]})).is_ok() {
+                    let result = app.run("slice.set", json!({"slice": id, "rect": [r.x0, r.y0, r.width(), r.height()]}));
+                    if report_command_error(app, result).is_some() {
                         let d = app.session.active().map(|d| d.doc.clone());
                         app.ui.slices.selected = d.and_then(|d| slices::resolve(&d).into_iter().find(|s| s.id == Some(id)).map(|s| s.number));
                     }
@@ -218,9 +232,12 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, _mods: egui::Modifiers) -
             }
             Some(SliceDrag::Resize { id, handle, start, rect, .. }) => {
                 let r = resized(rect, handle, (x - start[0]).round() as i32, (y - start[1]).round() as i32);
-                if r != rect && app.run("slice.set", json!({"slice": id, "rect": [r.x0, r.y0, r.width(), r.height()]})).is_ok() {
-                    let d = app.session.active().map(|d| d.doc.clone());
-                    app.ui.slices.selected = d.and_then(|d| slices::resolve(&d).into_iter().find(|s| s.id == Some(id)).map(|s| s.number));
+                if r != rect {
+                    let result = app.run("slice.set", json!({"slice": id, "rect": [r.x0, r.y0, r.width(), r.height()]}));
+                    if report_command_error(app, result).is_some() {
+                        let d = app.session.active().map(|d| d.doc.clone());
+                        app.ui.slices.selected = d.and_then(|d| slices::resolve(&d).into_iter().find(|s| s.id == Some(id)).map(|s| s.number));
+                    }
                 }
             }
             None => {}
@@ -333,7 +350,14 @@ fn selected_id(app: &mut PhotocraftApp, promote: bool) -> Option<u32> {
     let r = slices::resolve(&doc).into_iter().find(|r| r.number == n)?;
     match r.id {
         Some(id) => Some(id),
-        None if promote => app.run("slice.promote", json!({"number": n})).ok()?.get("slice")?.as_u64().map(|v| v as u32),
+        None if promote => match app.run("slice.promote", json!({"number": n})) {
+            Ok(value) => value.get("slice").and_then(Value::as_u64).map(|v| v as u32),
+            Err(error) => {
+                app.ui.status = error;
+                app.ui.status_error = true;
+                None
+            }
+        },
         None => None,
     }
 }
@@ -435,7 +459,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         ui.add_enabled_ui(o.slice_style != "normal", |ui| {
             crate::panels::opt_label(ui, tl!("Width"));
             field(ui, &mut o.slice_width);
-            if crate::icons::button(ui, "arrow-left-right", 22.0, false, tl!("Swaps height and width")).clicked() {
+            if crate::icons::button(ui, "arrow-left-right", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Swaps height and width")).clicked() {
                 std::mem::swap(&mut o.slice_width, &mut o.slice_height);
             }
             crate::panels::opt_label(ui, tl!("Height"));
@@ -443,29 +467,41 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         });
         crate::widgets::vline(ui, 22.0);
         if ui.add_enabled_ui(has_doc && !locked, |ui| crate::widgets::secondary_button(ui, tl!("Slices From Guides"), 0.0)).inner.clicked() {
-            let _ = app.run("slice.fromGuides", json!({}));
+            let result = app.run("slice.fromGuides", json!({}));
+            report_command_error(app, result);
         }
     } else {
         let sel = app.ui.slices.selected.is_some();
         let stored =
             sel && app.session.active().is_some_and(|d| slices::resolve(&d.doc).iter().any(|r| Some(r.number) == app.ui.slices.selected && r.id.is_some()));
         if ui.add_enabled_ui(sel && !locked, |ui| crate::widgets::secondary_button(ui, tl!("Promote"), 0.0)).inner.clicked() {
-            let _ = selected_id(app, true).map(|id| app.run("slice.promote", json!({"slice": id})));
+            if let Some(id) = selected_id(app, true) {
+                let result = app.run("slice.promote", json!({"slice": id}));
+                report_command_error(app, result);
+            }
         }
         if ui.add_enabled_ui(sel && !locked, |ui| crate::widgets::secondary_button(ui, tl!("Divide…"), 0.0)).inner.clicked() {
-            let _ = open_divide(app);
+            if let Err(error) = open_divide(app) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         if ui.add_enabled_ui(stored && !locked, |ui| crate::widgets::secondary_button(ui, tl!("Delete"), 0.0)).inner.clicked()
             && let Some(id) = selected_id(app, false)
-            && app.run("slice.delete", json!({"slice": id})).is_ok()
         {
-            app.ui.slices.selected = None;
+            let result = app.run("slice.delete", json!({"slice": id}));
+            if report_command_error(app, result).is_some() {
+                app.ui.slices.selected = None;
+            }
         }
         crate::widgets::vline(ui, 22.0);
         crate::widgets::checkbox(ui, &mut app.ui.slices.hide_auto, tl!("Hide Auto Slices"));
         crate::widgets::vline(ui, 22.0);
         if ui.add_enabled_ui(sel && !locked, |ui| crate::widgets::secondary_button(ui, tl!("Slice Options…"), 0.0)).inner.clicked() {
-            let _ = open_options(app);
+            if let Err(error) = open_options(app) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
     }
     if locked {
