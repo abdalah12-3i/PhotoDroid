@@ -35,6 +35,9 @@ fn selected_shape(session: &photocraft_engine::Session) -> Option<SelectedShape>
 /// The Shape tools' options. `paint` shows Fill and Stroke: off in Path mode, where a drag draws
 /// only an outline, but the tool's geometry (radius, sides, weight, custom shape) stays.
 pub(crate) fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool, paint: bool) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let t = Tokens::get(ui.ctx());
     let lbl = |ui: &mut egui::Ui, s: &str| {
         let label = ui.label(egui::RichText::new(s).color(t.text_dim).size(12.0));
