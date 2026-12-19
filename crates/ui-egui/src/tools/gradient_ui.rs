@@ -640,13 +640,20 @@ pub fn editor_window(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let mut show_panel = false;
     // Resolved before the closure so `app` is borrowed only once inside it.
     let layer = selected_gradient(app);
+    let window_width = crate::mobile::window_width(ctx, 330.0);
     egui::Window::new(tl!("Gradient Editor"))
         .id(egui::Id::unique("gradient-editor"))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
-        .default_width(330.0)
-        .show(ctx, |ui| match &layer {
+        .default_width(window_width)
+        .min_width(window_width)
+        .max_width(window_width)
+        .show(ctx, |ui| {
+            if crate::mobile::gestures_on(ui.ctx()) {
+                ui.spacing_mut().interact_size.y = 44.0;
+            }
+            match &layer {
             Some(l) => properties_panel::editor(app, ui, l),
             None => {
                 // Photoshop's editor edits the gradient the tool paints with, so with no gradient
@@ -666,6 +673,7 @@ pub fn editor_window(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     }
                     show_panel = widgets::secondary_button(ui, tl!("Gradients"), 0.0).clicked();
                 });
+            }
             }
         });
     if show_panel {
