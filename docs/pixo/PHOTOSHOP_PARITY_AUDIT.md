@@ -756,3 +756,32 @@ This follow-up closes two small but important gaps found while reviewing the pre
 - No build, cargo check, test suite, APK, GitHub Actions workflow or physical-device session was run.
 - The preset reorder menu on touch and the new Brush Settings regression case remain uncompiled / unexecuted. Portrait / landscape list density, long-press behavior, and undo coalescing on real Android hardware remain to be verified after the explicit verification gate.
 - The editing-tools phase remains open. The Artboard options documented earlier are still placeholders; no speculative no-op commands were added. Continue the remaining tool-command, layer/mask/channel, color/filter, file I/O and recovery audit before typography or AI.
+
+## 9. Phone interaction and tool-discovery follow-up — 2026-12-19
+
+This pass continues the source-only review. It does not claim runtime or device verification.
+
+### Source changes recorded
+
+- Liquify: phone tool-strip buttons, property controls, preview controls and dialog actions now use 44-point touch sizing; desktop sizing remains unchanged.
+- Puppet Warp and Perspective Warp: compact options-bar actions now use phone-sized controls while retaining desktop dimensions.
+- Select & Mask: the canvas hit region no longer extends under the Properties sheet; landscape mode places Properties at the side so the preview retains usable height.
+- Layers: phone rows retain a minimum 44-point height; footer and contextual actions use larger touch targets.
+- Channels: rows use the shared touch-aware row sense so a finger swipe scrolls rather than initiating channel reordering; mouse drag reordering remains available. Visibility hit regions and footer controls are enlarged.
+- Brush Settings: the fixed 540-point desktop width is replaced by a screen-relative phone width; section navigation becomes a horizontally scrollable touch strip; settings content scrolls in the available area; preview and action controls are enlarged. The Brushes control switches to the existing Brushes tab in the same panel.
+- Brush Preset picker: compact settings/new-preset/gear actions use touch-sized targets on phone layouts.
+- Smart Filter dialog: phone interaction sizing no longer reads and writes the same UI spacing value in one expression.
+
+### Phone All Tools browser — source reviewed
+
+- The browser is explicitly opened from the phone tool strip and can be closed by its close control or Escape.
+- It lists the complete Tool::ALL inventory independently of the compact toolbar's hidden/customized list.
+- It provides English search with common aliases, section headings, a matching-tool count and a responsive 2–6 column grid.
+- Tool cells are 48 points high; the search field and close control use the shared 44-point touch size.
+- Source regression tests cover common aliases and grid column sizing. Tests have not been run, in accordance with the project release gate.
+
+### Remaining verification
+
+- The above changes are **Implemented — source reviewed**, not Device verified.
+- No build, APK, CI workflow or tests were run. Validate hit-target overlap, scroll-vs-drag behavior, orientation changes, and panel fit on the target Android device only after the user authorizes the final build/test stage.
+- Continue the remaining tool-by-tool engine audit: verify actual algorithms, active layer/mask/selection targeting, cancellation, undo/redo and bounded-memory behavior. A responsive UI alone does not make a tool complete.
