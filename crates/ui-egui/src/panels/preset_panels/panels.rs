@@ -359,7 +359,8 @@ pub fn shape_picker(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::icons::paint(ui, Rect::from_center_size(pos2(r.right() - 8.0, r.center().y), vec2(10.0, 10.0)), "chevron-down", 9.0, t.text_dim);
     let resp = resp.on_hover_text(&cur);
     egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_width(crate::mobile::window_width(ui.ctx(), 232.0));
+        let popup_width = crate::mobile::window_width(ui.ctx(), 232.0);
+        ui.set_width(popup_width);
         let popup_height = (ui.ctx().content_rect().height() - 32.0).max(96.0).min(320.0);
         egui::ScrollArea::vertical().max_height(popup_height).show(ui, |ui| {
             if crate::mobile::gestures_on(ui.ctx()) {
