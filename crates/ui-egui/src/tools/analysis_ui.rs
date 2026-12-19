@@ -561,6 +561,9 @@ fn readout(ui: &mut egui::Ui, label: &str, value: Option<f64>) {
 
 /// Options bar of the Ruler, Count, Note and Color Sampler tools. Returns true when drawn.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let Some(doc) = app.session.active().map(|d| d.doc.clone()) else {
         return matches!(tool, Tool::Ruler | Tool::Count | Tool::Note | Tool::ColorSampler);
     };
@@ -759,6 +762,9 @@ pub(crate) fn panel_window(app: &PhotocraftApp, ctx: &egui::Context, id: &str, t
         .frame(float_frame(&t))
         .default_pos(pos2((canvas.right() - fit - 16.0 + offset.x).max(canvas.left() + 8.0), canvas.top() + offset.y))
         .show(ctx, |ui| {
+            if crate::mobile::gestures_on(ui.ctx()) {
+                ui.spacing_mut().interact_size.y = 44.0;
+            }
             ui.set_width(fit);
             ui.set_max_width(fit);
             if fit < width {
