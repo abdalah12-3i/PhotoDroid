@@ -803,3 +803,15 @@ This pass extends the phone usability audit into the gradient editors and makes 
 - No build, cargo check, test, APK, CI workflow or device validation was run. The responsive Shape Gradient preset list and all stop-handle spacing still require runtime review for narrow portrait screens and landscape.
 - These changes improve touch access and error reporting; they do not establish that every gradient operation or every Photoshop command is complete.
 - Editing-tools phase remains open. Continue tool-by-tool functional and command coverage, then layer/mask/channel, filters/colour, file I/O and recovery. Typography and AI remain deferred.
+
+
+### Artboard Tool completeness correction — 2026-12-19
+
+A deeper source pass corrects the earlier audit note that described Artboard behavior as placeholders. The current branch contains real Artboard interaction and engine commands:
+
+- Canvas pointer handling creates a board by dragging on empty canvas, moves an existing board, resizes its handles, selects a board, and adds a board beside the selected one. Alt on the side-add action duplicates it.
+- The Add New Artboard placement mode supports click-to-place, while the options bar exposes size presets / dimensions, orientation actions, background, add mode, alignment and gear controls.
+- The Artboard hit tolerance and side-add buttons already use the shared phone canvas-hit radius, with desktop precision retained.
+- Engine command implementation exists for creating and changing artboards; source regression tests cover pointer operations and undo.
+
+This is **source-reviewed functionality**, not a claim of Photoshop-complete parity. Tests remain unrun under the project release gate, and touch usability, command edge cases and export behavior still need the broader final verification pass.
