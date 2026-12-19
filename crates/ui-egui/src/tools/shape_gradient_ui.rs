@@ -323,20 +323,29 @@ fn stops_strip(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [
         p.rect_stroke(body, 1.0, Stroke::new(1.0, outline(sel)), StrokeKind::Outside);
     }
     let stop_grab = if phone { crate::mobile::PHONE_CANVAS_HANDLE_RADIUS as f32 } else { 6.0 };
-    let midpoint_grab = if phone { 16.0 } else { 4.0 };
     let hit = |pos: Pos2| -> Option<Marker> {
-        if pos.y > bar.bottom() {
-            if pos.y >= bar.bottom() + 3.0
-                && let Some(i) = cs.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= stop_grab)
-            {
-                return Some(Marker::Color(i));
+        // On a phone, choose the nearest actual handle centre. Enlarging each marker's x-only
+        // band independently would make adjacent colour and midpoint handles steal one another.
+        let mut candidates: Vec<(f32, Marker)> = Vec::with_capacity(cs.len() + os.len() + mids.len());
+        for (i, (location, _)) in cs.iter().enumerate() {
+            let delta = pos - pos2(x_of(*location), bar.bottom() + 10.0);
+            candidates.push((delta.length_sq(), Marker::Color(i)));
+        }
+        for (i, _) in os.iter().enumerate() {
+            let delta = pos - pos2(x_of(os[i].0), bar.top() - 10.0);
+            candidates.push((delta.length_sq(), Marker::Opacity(i)));
+        }
+        for i in 0..cs.len().saturating_sub(1) {
+            if let Some(x) = mid_x(i) {
+                let delta = pos - pos2(x, bar.bottom() + 6.0);
+                candidates.push((delta.length_sq(), Marker::Mid(i)));
             }
-            return (0..cs.len().saturating_sub(1)).find(|i| mid_x(*i).is_some_and(|x| (x - pos.x).abs() <= midpoint_grab)).map(Marker::Mid);
         }
-        if pos.y < bar.top() {
-            return os.iter().position(|(l, _)| (x_of(*l) - pos.x).abs() <= stop_grab).map(Marker::Opacity);
-        }
-        None
+        candidates
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(distance, _)| *distance <= stop_grab * stop_grab)
+            .map(|(_, marker)| marker)
     };
     let mut out = None;
     if resp.drag_started()
