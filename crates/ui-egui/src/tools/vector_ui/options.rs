@@ -9,6 +9,9 @@ use super::{GradientChoices, LayerContent, PaintChange, PhotocraftApp, Tokens, T
 
 /// Options bar for vector tools; false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if !(is_shape_tool(tool)
         || matches!(
             tool,
