@@ -815,3 +815,13 @@ A deeper source pass corrects the earlier audit note that described Artboard beh
 - Engine command implementation exists for creating and changing artboards; source regression tests cover pointer operations and undo.
 
 This is **source-reviewed functionality**, not a claim of Photoshop-complete parity. Tests remain unrun under the project release gate, and touch usability, command edge cases and export behavior still need the broader final verification pass.
+
+### Retouch engine algorithms — source review
+
+- Content-Aware Fill / Remove is not a neural AI model. The current engine uses a deterministic classical patch-based completion pipeline: multi-scale image pyramids, EM correspondence updates, PatchMatch nearest-neighbour search, similarity-weighted patch voting and seam blending.
+- Long, thin removal masks have a dedicated thickness-aware path. Sparse holes can be processed tile-by-tile with margins; the remove command runs as a cancellable background job and leaves the document unchanged until completion.
+- Remove can respect the current selection, sample the composite when requested, and place reconstructed pixels on a separate new layer when the target permits it.
+- Spot Healing exposes Content-Aware, Create Texture and Proximity Match modes. The inpaint module also documents proximity matching and Efros/Freeman-style patch quilting for texture synthesis.
+- Patch has distinct Normal Source/Destination behavior and a Content-Aware path. The engine validates selection bounds and size, limits work to the targeted surface, and has a preview path; Content-Aware mode reuses the content-aware move/land pipeline with Structure, Color and sample-all-layers controls.
+
+**Classification:** these are real non-neural image-reconstruction algorithms, not a placeholder and not the planned on-device neural AI integration. Keep them available offline; do not advertise them as generative AI. Their source contains regression tests, but none were executed in this pass.
