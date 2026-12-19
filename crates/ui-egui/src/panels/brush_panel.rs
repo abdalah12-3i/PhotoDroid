@@ -466,7 +466,7 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     widgets::hairline(ui);
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    let preview_row = |ui: &mut egui::Ui, b: &mut BrushSettings| {
         let preview_size = if phone {
             vec2((ui.available_width() * 0.44).clamp(112.0, 190.0), 56.0)
         } else {
@@ -499,7 +499,12 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         } else {
             ui.vertical(|ui| actions(ui));
         }
-    });
+    };
+    if phone {
+        ui.horizontal_wrapped(|ui| preview_row(ui, &mut b));
+    } else {
+        ui.horizontal(|ui| preview_row(ui, &mut b));
+    }
     commit_gesture(app, ui.ctx(), &before, &b);
 }
 
@@ -596,7 +601,8 @@ pub fn window(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let screen = ctx.content_rect();
     let phone = crate::mobile::active(app, ctx);
-    let panel_width = if phone { (screen.width() - 36.0).max(240.0) } else { WIDTH };
+    // Leave room for the outer frame and keep the panel inside even on narrow phone viewports.
+    let panel_width = if phone { (screen.width() - 36.0).max(160.0) } else { WIDTH };
     let panel_pos = if phone {
         screen.min + vec2(8.0, 8.0)
     } else {
