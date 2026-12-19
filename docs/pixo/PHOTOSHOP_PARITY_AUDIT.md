@@ -839,3 +839,11 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 
 - Follow-up after re-reading the Shape Gradient strip: its marker artwork was enlarged visually only through the strip height, while hit testing still used desktop-sized horizontal bands. Phone hit testing now measures distance to each actual colour, opacity and midpoint handle centre and selects the nearest one within the 22-point finger radius. This avoids making a broad x-only band where adjacent marker types could steal each other's taps.
 - Brush Settings preview width now scales more usefully beside its vertical action stack on narrow phone panels.
+
+
+### Phone canvas-handle follow-up — 2026-12-19
+
+- Crop Tool edge/corner hit reach now follows the shared phone canvas-handle radius (22 pt, a 44 pt diameter) and still converts from screen points to document coordinates using the current zoom. Desktop retains its 8 pt reach.
+- Free Transform uses the same shared phone radius for its canvas handles; the options-bar Commit/Cancel/Reset/Warp controls use 44 pt phone hit targets while retaining compact desktop sizing.
+- Added a source regression test for Crop Tool phone-vs-desktop hit tolerance. The test has **not** been run, in keeping with the project release gate.
+- Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, overlap with nearby handles, and stylus behavior remain unverified on the Galaxy A02.
