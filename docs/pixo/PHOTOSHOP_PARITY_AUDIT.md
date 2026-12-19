@@ -785,3 +785,21 @@ This pass continues the source-only review. It does not claim runtime or device 
 - The above changes are **Implemented — source reviewed**, not Device verified.
 - No build, APK, CI workflow or tests were run. Validate hit-target overlap, scroll-vs-drag behavior, orientation changes, and panel fit on the target Android device only after the user authorizes the final build/test stage.
 - Continue the remaining tool-by-tool engine audit: verify actual algorithms, active layer/mask/selection targeting, cancellation, undo/redo and bounded-memory behavior. A responsive UI alone does not make a tool complete.
+
+
+### Gradient and shape-fill touch follow-up — 2026-12-19
+
+This pass extends the phone usability audit into the gradient editors and makes failed gradient commands visible instead of silently discarding them.
+
+- Gradient Properties now use phone-sized interaction height, 44-point style buttons, larger selected-colour swatches and delete controls. Numeric fields and checkboxes inherit the touch sizing.
+- Gradient Properties commands now surface engine rejection in the app's error status. Previously, style, angle, scale, reverse, dither, alignment, reset, stop opacity, midpoint and delete operations discarded command errors.
+- The Gradient Editor's options-bar swatch and stop strip gain additional phone hit area while preserving desktop dimensions. The canvas gradient grab radius was already routed through the shared phone canvas-hit helper.
+- Shape Gradient preset swatches, stop strip and selected-colour control gain phone-sized targets. The preset list uses available phone width instead of its fixed desktop width.
+- The earlier phone pass also enlarged the brush picker action buttons, improved Layers row height and retained mouse-only drag reorder for Channels.
+
+#### Review boundary
+
+- Source was fetched again after these changes. The phone sizing helpers and command-error paths are present in the branch.
+- No build, cargo check, test, APK, CI workflow or device validation was run. The responsive Shape Gradient preset list and all stop-handle spacing still require runtime review for narrow portrait screens and landscape.
+- These changes improve touch access and error reporting; they do not establish that every gradient operation or every Photoshop command is complete.
+- Editing-tools phase remains open. Continue tool-by-tool functional and command coverage, then layer/mask/channel, filters/colour, file I/O and recovery. Typography and AI remain deferred.
