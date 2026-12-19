@@ -841,6 +841,30 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Brush Settings preview width now scales more usefully beside its vertical action stack on narrow phone panels.
 
 
+### Selection engine and marquee source review — 2026-12-19
+
+Reviewed `engine/cmd/selection_cmds.rs`, `select_extra_cmds.rs`, `smartselect_cmds.rs`, `ui-egui/marquee_tests.rs` and `single_line_marquee_move_tests.rs`.
+
+- Magic Wand has a dedicated engine path with tolerance, contiguous/global sampling, anti-aliasing, Sample All Layers and Replace/Add/Subtract/Intersect modes. Its sampling path is aware of the visible alpha, Quick Mask and layer-mask target where applicable.
+- Color Range builds a weighted selection mask from sampled pixels, supports the engine's range/fuzziness parameters and processes large regions in interruptible chunks.
+- Select › Modify commands have distinct Expand, Contract, Border, Smooth and Feather operations. The engine bounds the working mask region and includes cancellation/progress handling for larger operations.
+- Grow and Similar share a dedicated color-neighborhood workflow but differ in contiguous versus global reach.
+- Lasso/polygon selection has a dedicated polygon mask builder with selection mode, anti-aliasing and feather support.
+- Transform Selection has its own command path for affine scale/rotate/skew/move, quadrilateral perspective and warp parameters; it is separate from transforming layer pixels.
+- Quick Selection, Object Selection and Select Subject are registered through the local smart-selection command family. Quick Selection uses local edge/region expansion; Object Selection uses a cached local object-region finder; the Select and Mask command path can combine Quick Selection, brush, lasso, object and subject edits before refinement.
+- Existing marquee regression coverage includes one-pixel row/column selections, fixed-size drags, modifier combinations, moving selection outlines, floating pixels, snapping, rotated views and cursor feedback. These are source tests only; none were run in this pass.
+
+| Area | Current audit state | Remaining verification |
+|---|---|---|
+| Rectangular / Elliptical / Single Row / Single Column Marquee | Implemented — source reviewed | Verify phone gesture modifiers, one-pixel precision and stylus behavior on device. |
+| Magic Wand / Color Range / Grow / Similar / Select › Modify | Implemented — source reviewed | Verify channel/mask target combinations, 8/16/32-bit behavior and large-image memory/performance. |
+| Polygonal / Freehand Lasso | Implemented — source reviewed | Verify touch point placement, close/cancel affordances and long-path performance. |
+| Quick Selection / Object Selection / Select Subject | Existing — source reviewed | Verify touch-first brush sizing, cache behavior, sample scope and actual Galaxy A02 performance; no AI model-backed behavior is claimed. |
+| Transform Selection | Existing — source reviewed | Verify undo/redo, mask/channel targets and all warp modes independently of layer Free Transform. |
+
+No tests, builds, APKs or workflows were run. The source review does not establish physical-device parity.
+
+
 ### Phone canvas-handle follow-up — 2026-12-19
 
 - Crop Tool edge/corner hit reach now follows the shared phone canvas-handle radius (22 pt, a 44 pt diameter) and still converts from screen points to document coordinates using the current zoom. Desktop retains its 8 pt reach.
