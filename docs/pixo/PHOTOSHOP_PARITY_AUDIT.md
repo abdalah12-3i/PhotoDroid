@@ -851,3 +851,6 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 
 
 - The final touch sweep of this batch also caught two missed Shape Gradient preset/style controls and Crop Straighten's ruler button; these now use the same phone-sized target policy. The selected colour, opacity and midpoint stop hit zones are measured to their marker centres rather than relying on the desktop-only narrow bands.
+
+
+- Final source re-read after the touch sweep confirms Shape Gradient now sizes both Recent and saved preset swatches, style selectors, and its selected colour field for phone use; Crop Straighten's ruler control is also finger-sized. No test or build was run.
