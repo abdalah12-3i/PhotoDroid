@@ -841,6 +841,32 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Brush Settings preview width now scales more usefully beside its vertical action stack on narrow phone panels.
 
 
+### Painting, retouching and eraser engine source review — 2026-12-19
+
+Reviewed `engine/cmd/brush_cmds.rs`, `retouch_cmds.rs` and the Clone, Healing, Patch, Remove, Pattern Stamp and Eraser implementation modules.
+
+- Brush stroke input validates coordinates and brush settings, parses pressure/tilt/timing from stroke points, resolves stored or sampled brush tips, and applies selection masks and transparency-lock behavior through the shared paint pipeline. Live strokes have separate begin/push/commit stages.
+- Clone Stamp uses a dedicated source mapping and sampling path, including transformed clone-source slots, sample-layer scope, optional periodic edge wrapping and a read-only preview path.
+- Healing Brush and Spot Healing have separate engine paths. The healing path samples source pixels and blends the repaired region; Spot Healing has its own content-aware / texture / proximity modes and respects the selection.
+- Patch has distinct Source and Destination modes. The Content-Aware patch path is a background job with progress/cancellation; it has bounded selection area and a reduced-resolution preview path. The normal patch path edits only the selected repair region.
+- Remove Tool processes one or more strokes as a cancellable background job, supports closing loops, Sample All Layers and output to a separate layer; the original target can remain unchanged when the new-layer option is used.
+- Pattern Stamp has its own pattern placement, scale, angle, alignment and impressionist-dab path. It is not merely a renamed Brush stroke.
+- Blur, Sharpen, Smudge, Dodge, Burn, Sponge, Color Replacement, History Brush and Art History Brush are registered as distinct commands with tool-specific parameters. Shared stroke plumbing is not proof that their visual results match Photoshop.
+- Magic Eraser samples the selected layer or visible composite, uses the wand-region algorithm with tolerance/contiguous/anti-alias controls, respects selection and pixel locks, and records no history step when clicking outside the canvas. Background Eraser has a separate live preview and commit path, preserves selection behavior and handles opaque backgrounds with temporary alpha.
+- The source includes limits and validation for large strokes / retouch coverage, selection-aware writes, damage regions and undoable command commits. Device memory behavior on the weak ARM32 profile still needs measurement.
+
+| Area | Current audit state | Remaining verification |
+|---|---|---|
+| Brush / Pencil / Mixer Brush | Existing — source reviewed | Verify brush tip fidelity, dynamics, mixer reservoir persistence, masks/channels, stylus pressure and memory on ARM32. |
+| Clone Stamp / Pattern Stamp | Existing — source reviewed | Verify source overlay, transformed slots, periodic preview, aligned/un-aligned strokes and touch setup. |
+| Healing / Spot Healing / Patch / Remove | Existing — source reviewed | Compare pixel output, preview/commit parity, background-job cancellation, new-layer targeting and undo on large manga pages. |
+| Blur / Sharpen / Smudge / Dodge / Burn / Sponge / Color Replacement | Existing — source reviewed | Inspect each algorithm's color-depth, blend, selection and edge behavior; source registration alone is not completion. |
+| History / Art History Brush | Existing — source reviewed | Verify source selection across snapshots/states and large-canvas size mismatch handling on device. |
+| Eraser / Background Eraser / Magic Eraser | Existing — source reviewed | Verify alpha, mask/channel targets, opaque backgrounds, live preview and locked-layer behavior on device. |
+
+No builds or tests were run. No visual parity or device-completion claim is made.
+
+
 ### Selection engine and marquee source review — 2026-12-19
 
 Reviewed `engine/cmd/selection_cmds.rs`, `select_extra_cmds.rs`, `smartselect_cmds.rs`, `ui-egui/marquee_tests.rs` and `single_line_marquee_move_tests.rs`.
