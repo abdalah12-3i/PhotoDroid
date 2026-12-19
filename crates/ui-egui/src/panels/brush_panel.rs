@@ -371,10 +371,8 @@ fn section_tabs_mobile(app: &mut PhotocraftApp, ui: &mut egui::Ui, b: &mut Brush
             ui.horizontal(|ui| {
                 let brushes = ui.add_sized(vec2(112.0, 44.0), egui::Button::new(tl!("Brushes")));
                 if brushes.clicked() {
-                    if let Err(error) = crate::menus::invoke(app, ui.ctx(), "window.panel.brushes", json!({})) {
-                        app.ui.status = error;
-                        app.ui.status_error = true;
-                    }
+                    // Switch to the existing Brushes tab in this same panel.
+                    app.ui.brush_tab = 1;
                 }
                 for (i, (name, _)) in SECTIONS.iter().enumerate() {
                     let toggle_only = checkbox_only(i);
