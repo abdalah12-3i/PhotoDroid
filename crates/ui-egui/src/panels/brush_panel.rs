@@ -483,7 +483,7 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 crate::brush_preset_dialog::open(app, Some(&b));
             }
             if icons::button(ui, "undo-2", action_size, false, tl!("Reset the brush to the defaults")).clicked() {
-                b = BrushSettings { color: b.color, background: b.background, smoothing: b.smoothing.clone(), locks: b.locks.clone(), ..Default::default() };
+                *b = BrushSettings { color: b.color, background: b.background, smoothing: b.smoothing.clone(), locks: b.locks.clone(), ..Default::default() };
             }
             // Overwrite the preset the current brush was picked from (Photoshop's "update the
             // selected brush"): no new preset, the brush keeps its place in the list.
