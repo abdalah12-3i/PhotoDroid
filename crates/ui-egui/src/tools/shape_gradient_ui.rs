@@ -80,17 +80,18 @@ fn take_stops(fill: &mut Fill, from: &Fill) {
 pub(crate) fn gradient_tab(ui: &mut egui::Ui, fill: &Fill, choices: &GradientChoices, id: egui::Id) -> Option<Fill> {
     let Fill::Gradient { angle, scale, style, reverse, align, .. } = fill else { return None };
     let t = Tokens::get(ui.ctx());
+    let phone = crate::mobile::gestures_on(ui.ctx());
     let mut out: Option<Fill> = None;
     let mut picked = false;
     egui::ScrollArea::vertical().id_salt(id.with("gradient-presets")).max_height(120.0).show(ui, |ui| {
-        ui.set_width(WIDTH);
+        ui.set_width(if phone { ui.available_width() } else { WIDTH });
         let group_label = |ui: &mut egui::Ui, s: &str| ui.label(egui::RichText::new(s).color(t.text_dim).size(11.0));
         if !choices.recent.is_empty() {
             group_label(ui, tl!("Recent"));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
                 for (i, recent) in choices.recent.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 18.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(if phone { vec2(44.0, 32.0) } else { vec2(32.0, 18.0) }, Sense::click());
                     paint_fill_ramp(ui, r, recent, resp.hovered());
                     let name = format!("{} {}", tl!("Recent"), i + 1);
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
@@ -272,9 +273,11 @@ fn selection(ui: &egui::Ui, id: egui::Id, fill: &Fill) -> Marker {
 /// The stops strip: the ramp with opacity stops above and colour stops below (Photoshop's).
 fn stops_strip(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [f32; 4]) -> Option<Fill> {
     let t = Tokens::get(ui.ctx());
-    let (outer, resp) = ui.allocate_exact_size(vec2(WIDTH, 58.0), Sense::click_and_drag());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let strip_width = if phone { ui.available_width().max(160.0) } else { WIDTH };
+    let (outer, resp) = ui.allocate_exact_size(vec2(strip_width, if phone { 72.0 } else { 58.0 }), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!("Gradient stops")));
-    let top = outer.top() + 16.0;
+    let top = outer.top() + if phone { 22.0 } else { 16.0 };
     let bar = Rect::from_min_max(pos2(outer.left() + 8.0, top), pos2(outer.right() - 8.0, top + 24.0));
     let x_of = |loc: f32| bar.left() + loc.clamp(0.0, 1.0) * bar.width();
     let loc_of = |x: f32| ((x - bar.left()) / bar.width().max(1.0)).clamp(0.0, 1.0);
@@ -441,7 +444,7 @@ fn stop_fields(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [
         Marker::Color(i) => {
             let Some((_, c)) = cs.get(i) else { return };
             label(ui, tl!("Color"));
-            let (r, resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(if phone { vec2(64.0, 44.0) } else { vec2(40.0, 20.0) }, Sense::click());
             let [cr, cg, cb, _] = rgba_of(c);
             ui.painter().rect_filled(r.shrink(1.0), t.radius_sm, rgba32([cr, cg, cb, 1.0]));
             ui.painter().rect_stroke(r, t.radius_sm, Stroke::new(1.0, if picker_open { t.accent } else { t.field_border }), StrokeKind::Inside);
