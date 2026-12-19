@@ -847,3 +847,6 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - Free Transform uses the same shared phone radius for its canvas handles; the options-bar Commit/Cancel/Reset/Warp controls use 44 pt phone hit targets while retaining compact desktop sizing.
 - Added a source regression test for Crop Tool phone-vs-desktop hit tolerance. The test has **not** been run, in keeping with the project release gate.
 - Status: **Implemented — source reviewed; device verification pending.** Physical finger reach, overlap with nearby handles, and stylus behavior remain unverified on the Galaxy A02.
+
+
+- The final touch sweep of this batch also caught two missed Shape Gradient preset/style controls and Crop Straighten's ruler button; these now use the same phone-sized target policy. The selected colour, opacity and midpoint stop hit zones are measured to their marker centres rather than relying on the desktop-only narrow bands.
