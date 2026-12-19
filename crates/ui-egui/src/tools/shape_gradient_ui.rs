@@ -81,6 +81,9 @@ pub(crate) fn gradient_tab(ui: &mut egui::Ui, fill: &Fill, choices: &GradientCho
     let Fill::Gradient { angle, scale, style, reverse, align, .. } = fill else { return None };
     let t = Tokens::get(ui.ctx());
     let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let mut out: Option<Fill> = None;
     let mut picked = false;
     egui::ScrollArea::vertical().id_salt(id.with("gradient-presets")).max_height(120.0).show(ui, |ui| {
@@ -108,7 +111,7 @@ pub(crate) fn gradient_tab(ui: &mut egui::Ui, fill: &Fill, choices: &GradientCho
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
                 for preset in &group.items {
-                    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 18.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(if phone { vec2(44.0, 32.0) } else { vec2(32.0, 18.0) }, Sense::click());
                     crate::preset_panels::paint_gradient(ui, r, &preset.resolve(choices.fg, choices.bg));
                     let border = if resp.hovered() { t.text_dim } else { t.field_border };
                     ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, border), StrokeKind::Outside);
@@ -142,7 +145,7 @@ pub(crate) fn gradient_tab(ui: &mut egui::Ui, fill: &Fill, choices: &GradientCho
             (GradientStyle::Reflected, "arrow-left-right", tl!("Reflected Gradient")),
             (GradientStyle::Diamond, "diamond", tl!("Diamond Gradient")),
         ] {
-            if crate::icons::button(ui, icon, 22.0, *style == s, tip).clicked()
+            if crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 22.0), *style == s, tip).clicked()
                 && *style != s
                 && let Fill::Gradient { style, .. } = edited(&mut out, fill)
             {
