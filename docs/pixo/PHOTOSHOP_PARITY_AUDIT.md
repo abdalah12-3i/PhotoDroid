@@ -835,3 +835,7 @@ This is **source-reviewed functionality**, not a claim of Photoshop-complete par
 - The Object Selection hover path caps preview texture dimensions and avoids blocking the UI thread. Focus Area source comments explicitly account for temporary buffer budgets on older mobile hardware.
 
 **Classification:** existing classical segmentation and matting features, not the planned neural AI model integration. Object-finding quality still needs representative manga/photo QA; do not promise Photoshop-level subject detection. Tests exist in source but were not run.
+
+
+- Follow-up after re-reading the Shape Gradient strip: its marker artwork was enlarged visually only through the strip height, while hit testing still used desktop-sized horizontal bands. Phone hit testing now measures distance to each actual colour, opacity and midpoint handle centre and selects the nearest one within the 22-point finger radius. This avoids making a broad x-only band where adjacent marker types could steal each other's taps.
+- Brush Settings preview width now scales more usefully beside its vertical action stack on narrow phone panels.
