@@ -42,7 +42,7 @@ pub(super) fn radii(p: &Value) -> Option<[f64; 4]> {
 
 pub(crate) fn color(v: &Value) -> Option<Color> {
     match v {
-        Value::Array(a) if a.len() >= 3 => {
+        Value::Array(a) if (3..=4).contains(&a.len()) && a.iter().all(|x| x.as_f64().is_some_and(|n| n.is_finite() && (0.0..=1.0).contains(&n))) => {
             let c: Vec<f32> = a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
             Some(Color::rgba(c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)))
         }
@@ -210,57 +210,106 @@ pub(super) fn parse_fill(v: &Value) -> std::result::Result<Option<Fill>, String>
         return Ok(Some(Fill::Solid(c)));
     }
     if let Some(g) = v.get("gradient") {
-        // Stop lists are capped as `gradient.fill.stop` caps them: more is an error, not a cut.
-        let list = |key: &str, what: &str| match g.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::Array(a)) if a.len() > MAX_GRADIENT_STOPS => Err(format!("too many {what} (max {MAX_GRADIENT_STOPS})")),
-            Some(Value::Array(a)) => Ok(Some(a)),
-            Some(_) => Err(format!("gradient `{key}` must be an array")),
+        if !g.is_object() {
+            return Err("gradient must be an object".into());
+        }
+        let list = |key: &str, what: &str| -> std::result::Result<Option<&Vec<Value>>, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::Array(a)) if a.len() <= MAX_GRADIENT_STOPS => Ok(Some(a)),
+                Some(Value::Array(_)) => Err(format!("too many {what} (max {MAX_GRADIENT_STOPS})")),
+                Some(_) => Err(format!("gradient `{key}` must be an array")),
+            }
         };
-        let stops: Vec<(f32, Color)> = list("stops", "colour stops")?
-            .map(|a| a.iter().filter_map(|s| Some((s.get(0)?.as_f64()? as f32, color(s.get(1)?)?))).collect())
-            .unwrap_or_else(|| vec![(0.0, Color::BLACK), (1.0, Color::WHITE)]);
-        let style = match g.get("style").and_then(Value::as_str).unwrap_or("linear") {
-            "radial" => GradientStyle::Radial,
-            "angle" => GradientStyle::Angle,
-            "reflected" => GradientStyle::Reflected,
-            "diamond" => GradientStyle::Diamond,
-            _ => GradientStyle::Linear,
+        let stops = match list("stops", "colour stops")? {
+            None => vec![(0.0, Color::BLACK), (1.0, Color::WHITE)],
+            Some(a) => {
+                if a.len() < 2 {
+                    return Err("gradient needs at least two colour stops".into());
+                }
+                let mut out = Vec::with_capacity(a.len());
+                for (i, stop) in a.iter().enumerate() {
+                    let pair = stop.as_array().filter(|pair| pair.len() == 2).ok_or(format!("gradient stop {i} must be [position, color]"))?;
+                    let at = pair[0].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("gradient stop {i} position must be 0..1"))?;
+                    let c = color(&pair[1]).ok_or(format!("gradient stop {i} has an invalid color"))?;
+                    out.push((at as f32, c));
+                }
+                out
+            }
         };
-        let mut fill = Fill::gradient(
-            stops,
-            f64p(g, "angle").unwrap_or(90.0) as f32,
-            f64p(g, "scale").unwrap_or(100.0) as f32 / 100.0,
-            style,
-            g.get("reverse").and_then(Value::as_bool).unwrap_or(false),
-        );
-        // The rest of a gradient, so a read-modify-write (the shape swatches) loses nothing.
+        let style = match g.get("style") {
+            None | Some(Value::Null) => GradientStyle::Linear,
+            Some(Value::String(name)) => match name.as_str() {
+                "linear" => GradientStyle::Linear,
+                "radial" => GradientStyle::Radial,
+                "angle" => GradientStyle::Angle,
+                "reflected" => GradientStyle::Reflected,
+                "diamond" => GradientStyle::Diamond,
+                _ => return Err(format!("unknown gradient style `{name}`")),
+            },
+            Some(_) => return Err("gradient `style` must be a string".into()),
+        };
+        let number = |key: &str, default: f64, min: f64, max: f64| -> std::result::Result<f64, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(value) => {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                        .ok_or(format!("gradient `{key}` must be between {min} and {max}"))?;
+                    Ok(n)
+                }
+            }
+        };
+        let boolean = |key: &str, default: bool| -> std::result::Result<bool, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(Value::Bool(value)) => Ok(*value),
+                Some(_) => Err(format!("gradient `{key}` must be a boolean")),
+            }
+        };
+        let angle = number("angle", 90.0, -360_000.0, 360_000.0)? as f32;
+        let scale = number("scale", 100.0, 0.1, 10_000.0)? as f32 / 100.0;
+        let reverse = boolean("reverse", false)?;
+        let mut fill = Fill::gradient(stops, angle, scale, style, reverse);
         if let Fill::Gradient { opacity_stops, midpoints, offset, dither, align, .. } = &mut fill {
-            let unit = |v: &Value| v.as_f64().map(|n| n.clamp(0.0, 1.0) as f32);
             if let Some(a) = list("opacityStops", "opacity stops")? {
-                *opacity_stops = a.iter().filter_map(|s| Some((unit(s.get(0)?)?, unit(s.get(1)?)?))).collect();
+                let mut out = Vec::with_capacity(a.len());
+                for (i, stop) in a.iter().enumerate() {
+                    let pair = stop.as_array().filter(|pair| pair.len() == 2).ok_or(format!("opacity stop {i} must be [position, opacity]"))?;
+                    let at = pair[0].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("opacity stop {i} position must be 0..1"))?;
+                    let alpha = pair[1].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("opacity stop {i} opacity must be 0..1"))?;
+                    out.push((at as f32, alpha as f32));
+                }
+                *opacity_stops = out;
                 opacity_stops.sort_by(|a, b| a.0.total_cmp(&b.0));
             }
             if let Some(a) = list("midpoints", "midpoints")? {
-                *midpoints = a.iter().filter_map(unit).collect();
+                let mut out = Vec::with_capacity(a.len());
+                for (i, value) in a.iter().enumerate() {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("midpoint {i} must be 0..1"))?;
+                    out.push(n as f32);
+                }
+                *midpoints = out;
             }
-            if let Some(o) = g.get("offset") {
-                let at = |i: usize| o.get(i).and_then(Value::as_f64).map(|n| n.clamp(-1000.0, 1000.0) as f32);
-                *offset = (at(0).ok_or("gradient offset must be [x, y]")?, at(1).ok_or("gradient offset must be [x, y]")?);
+            if let Some(value) = g.get("offset").filter(|v| !v.is_null()) {
+                let pair = value.as_array().filter(|a| a.len() == 2).ok_or("gradient offset must be [x, y]")?;
+                let x = pair[0].as_f64().filter(|n| n.is_finite() && n.abs() <= 1000.0).ok_or("gradient offset x must be finite and within ±1000")?;
+                let y = pair[1].as_f64().filter(|n| n.is_finite() && n.abs() <= 1000.0).ok_or("gradient offset y must be finite and within ±1000")?;
+                *offset = (x as f32, y as f32);
             }
-            if let Some(d) = g.get("dither").and_then(Value::as_bool) {
-                *dither = d;
-            }
-            if let Some(a) = g.get("align").and_then(Value::as_bool) {
-                *align = a;
-            }
+            *dither = boolean("dither", *dither)?;
+            *align = boolean("align", *align)?;
         }
         return Ok(Some(fill));
     }
-    if let Some(name) = v.get("pattern").and_then(Value::as_str) {
+    if let Some(value) = v.get("pattern") {
+        let name = value.as_str().filter(|name| !name.trim().is_empty()).ok_or("pattern name must be a non-empty string")?;
+        let scale = match v.get("scale") {
+            None | Some(Value::Null) => 100.0,
+            Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.1..=10_000.0).contains(n)).ok_or("pattern scale must be between 0.1 and 10000 percent")?,
+        };
         return Ok(Some(Fill::Pattern {
             name: name.into(),
-            scale: f64p(v, "scale").unwrap_or(100.0) as f32 / 100.0,
+            scale: scale as f32 / 100.0,
             id: String::new(),
             angle: 0.0,
             link: true,
