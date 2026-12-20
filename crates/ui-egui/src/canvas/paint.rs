@@ -613,13 +613,20 @@ pub(super) fn draw_drag_preview(app: &mut PhotocraftApp, painter: &egui::Painter
             trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(45, 130, 255, 105));
         }
         Tool::AdjustmentBrush => {
-            // Violet trail preview for the adjustment mask; never writes to the document.
+            // Preview the same pressure-aware, soft-edged dab coverage that the adjustment
+            // command paints into its mask. A simple capsule ignores hardness and pressure.
             let Some(st) = app.session.active() else { return };
             let size = [st.doc.size.width, st.doc.size.height];
             let doc_rect = xf.doc_rect(st.doc.bounds());
-            let diameter = app.ui.tool_options.adjustment_brush_size;
+            let options = &app.ui.tool_options;
+            let params = json!({
+                "size": options.adjustment_brush_size,
+                "hardness": options.adjustment_brush_hardness,
+                "opacity": options.adjustment_brush_opacity,
+            });
+            let base = &app.session.tools.brush;
             let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
-            trail.feed(&d.points, diameter);
+            trail.feed_dabs(&d.points, || photocraft_engine::retouch_cmds::stroke_brush(base, &params));
             trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(166, 105, 255, 115));
         }
         // The canvas shows the live stroke itself (`LiveStroke`); a stroke that couldn't start one
