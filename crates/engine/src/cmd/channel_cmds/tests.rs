@@ -995,6 +995,26 @@ fn apply_image_and_calculations_fail_gracefully_never_panic() {
 }
 
 #[test]
+fn apply_image_and_calculations_reject_malformed_options_and_source_specs() {
+    let mut s = session();
+    for (cmd, params) in [
+        ("image.applyImage", json!({"opacity": "50"})),
+        ("image.applyImage", json!({"preserveTransparency": "true"})),
+        ("image.applyImage", json!({"source": "active"})),
+        ("image.applyImage", json!({"mask": "alpha"})),
+        ("image.calculations", json!({"opacity": "50"})),
+        ("image.calculations", json!({"source1": "active"})),
+        ("image.calculations", json!({"source2": 7})),
+        ("image.calculations", json!({"result": 7})),
+        ("image.calculations", json!({"name": 7})),
+    ] {
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}
+
+#[test]
 fn channel_target_layer_mask_and_vector_mask() {
     let mut s = session();
     // Initially the layer has no mask: targeting mask or vectorMask fails.
