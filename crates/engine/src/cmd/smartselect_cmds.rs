@@ -516,15 +516,16 @@ fn focus_area(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-fn refine_params(p: &Value) -> RefineParams {
-    RefineParams {
-        radius: f(p, "radius", 0.0).clamp(0.0, 250.0),
-        smart_radius: b(p, "smartRadius", false),
-        smooth: f(p, "smooth", 0.0).clamp(0.0, 100.0),
-        feather: f(p, "feather", 0.0).clamp(0.0, 1000.0),
-        contrast: f(p, "contrast", 0.0).clamp(0.0, 100.0),
-        shift_edge: f(p, "shiftEdge", 0.0).clamp(-100.0, 100.0),
-    }
+fn refine_params(p: &Value) -> Result<RefineParams> {
+    const CMD: &str = "select.refineEdge";
+    Ok(RefineParams {
+        radius: checked_number(p, "radius", 0.0, 0.0, 250.0, CMD)?,
+        smart_radius: checked_bool(p, "smartRadius", false, CMD)?,
+        smooth: checked_number(p, "smooth", 0.0, 0.0, 100.0, CMD)?,
+        feather: checked_number(p, "feather", 0.0, 0.0, 1000.0, CMD)?,
+        contrast: checked_number(p, "contrast", 0.0, 0.0, 100.0, CMD)?,
+        shift_edge: checked_number(p, "shiftEdge", 0.0, -100.0, 100.0, CMD)?,
+    })
 }
 
 /// Most Refine Edge Brush strokes, and points across them, one Select and Mask takes.
@@ -587,15 +588,19 @@ fn refine_strokes(p: &Value) -> Result<Vec<matting::EdgeStroke>> {
 /// `newLayerWithMask` (as Photoshop does). New-layer outputs hide the source layer; new-document
 /// outputs leave the source document untouched.
 fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
-    let params = refine_params(p);
+    let params = refine_params(p)?;
     let strokes = refine_strokes(p)?;
-    let decontaminate = b(p, "decontaminate", false);
-    let amount = f(p, "amount", 100.0).clamp(0.0, 100.0);
+    let decontaminate = checked_bool(p, "decontaminate", false, "select.refineEdge")?;
+    let amount = checked_number(p, "amount", 100.0, 0.0, 100.0, "select.refineEdge")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let active = d.active_layer.filter(|id| d.doc.layer(*id).is_some());
     let default_output =
         if d.doc.selection.is_none() && active.and_then(|id| d.doc.layer(id)).and_then(|l| l.mask.as_ref()).is_some() { "layerMask" } else { "selection" };
-    let mut output = p.get("output").and_then(Value::as_str).unwrap_or(default_output).to_string();
+    let mut output = match p.get("output") {
+        None => default_output.to_string(),
+        Some(Value::String(value)) if matches!(value.as_str(), "selection" | "layerMask" | "newLayer" | "newLayerWithMask" | "newDocument" | "newDocumentWithMask") => value.clone(),
+        Some(_) => return Err(bad("select.refineEdge", "output must be selection|layerMask|newLayer|newLayerWithMask|newDocument|newDocumentWithMask")),
+    };
     if !matches!(output.as_str(), "selection" | "layerMask" | "newLayer" | "newLayerWithMask" | "newDocument" | "newDocumentWithMask") {
         return Err(bad("select.refineEdge", "output must be selection|layerMask|newLayer|newLayerWithMask|newDocument|newDocumentWithMask"));
     }
@@ -616,10 +621,14 @@ fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
     select_mask_edits::check_size(&edits, d.doc.bounds())?;
     select_mask_edits::check_strokes(&strokes, d.doc.bounds())?;
 
+    let all_layers = checked_bool(p, "sampleAllLayers", false, "select.refineEdge")?;
+    let target_mask = match p.get("target") {
+        None | Some(Value::String(value)) if p.get("target").is_none() || value == "selection" => false,
+        Some(Value::String(value)) if value == "mask" => true,
+        Some(_) => return Err(bad("select.refineEdge", "target must be selection|mask")),
+    };
     let source_doc = std::sync::Arc::clone(&d.doc);
     let worker_doc = std::sync::Arc::clone(&source_doc);
-    let all_layers = b(p, "sampleAllLayers", false);
-    let target_mask = p.get("target").and_then(Value::as_str) == Some("mask");
     let refine_radius = params.radius;
     let output_for_worker = output.clone();
     crate::jobs::run(
