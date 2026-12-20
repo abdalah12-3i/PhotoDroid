@@ -34,6 +34,26 @@ fn num(p: &Value, key: &str, default: f32) -> f32 {
     p.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
 }
 
+fn validate_numeric_params(cmd: &str, p: &Value, keys: &[&str]) -> Result<()> {
+    for key in keys {
+        if let Some(value) = given(p, key) {
+            if value.as_f64().filter(|n| n.is_finite()).is_none() {
+                return Err(bad(cmd, format!("`{key}` must be a finite number")));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_bool_params(cmd: &str, p: &Value, keys: &[&str]) -> Result<()> {
+    for key in keys {
+        if given(p, key).is_some_and(|value| !value.is_boolean()) {
+            return Err(bad(cmd, format!("`{key}` must be a boolean")));
+        }
+    }
+    Ok(())
+}
+
 /// `key`'s value; a null counts as missing (as in `adjust_params`).
 fn given<'a>(p: &'a Value, key: &str) -> Option<&'a Value> {
     p.get(key).filter(|v| !v.is_null())
@@ -399,6 +419,8 @@ pub(crate) fn adjust_as_filter(kind: &str, p: &Value, surf: &Surface) -> Option<
 }
 
 fn shadows_highlights(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "image.adjustments.shadowsHighlights";
+    validate_numeric_params(CMD, p, &["shadowAmount", "shadowTone", "shadowRadius", "highlightAmount", "highlightTone", "highlightRadius", "color", "midtone", "blackClip", "whiteClip"])?;
     if adjust_as_smart_filter(s, "shadowsHighlights", "Shadows/Highlights", p)? {
         return Ok(Value::Null);
     }
@@ -428,6 +450,8 @@ fn replace_color(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(result);
     }
     const CMD: &str = "image.adjustments.replaceColor";
+    validate_numeric_params(CMD, p, &["fuzziness", "hue", "saturation", "lightness", "range"])?;
+    validate_bool_params(CMD, p, &["localized"])?;
     let c = crate::commands::color_param(CMD, p, "color", s.tools.foreground)?;
     let fuzz = num(p, "fuzziness", 40.0).clamp(0.0, 200.0);
     let (h, sat, l) = (num(p, "hue", 0.0).clamp(-180.0, 180.0), num(p, "saturation", 0.0).clamp(-100.0, 100.0), num(p, "lightness", 0.0).clamp(-100.0, 100.0));
@@ -488,16 +512,14 @@ fn replace_color(s: &mut Session, p: &Value) -> Result<Value> {
 /// The `points` of a command (`[[x, y], …]` in document pixels), or a message saying what is wrong.
 fn sample_points(p: &Value) -> std::result::Result<Vec<(f32, f32)>, String> {
     let Some(pts) = p.get("points") else { return Ok(Vec::new()) };
-    let pts = pts.as_array().ok_or("`points` must be [[x, y], …]")?;
+    let pts = pts.as_array().filter(|a| a.len() <= 10_000).ok_or("`points` must be an array with at most 10000 samples")?;
     pts.iter()
-        .map(|pt| {
-            pt.as_array()
-                .and_then(|a| match a.as_slice() {
-                    [x, y] => Some((x.as_f64()? as f32, y.as_f64()? as f32)),
-                    _ => None,
-                })
-                .filter(|(x, y)| x.is_finite() && y.is_finite())
-                .ok_or_else(|| format!("bad point {pt} in `points` (want [x, y])"))
+        .enumerate()
+        .map(|(i, pt)| {
+            let a = pt.as_array().filter(|a| a.len() == 2).ok_or_else(|| format!("point {i} must be [x, y]"))?;
+            let x = a[0].as_f64().filter(|v| v.is_finite() && v.abs() <= 1_000_000.0).ok_or_else(|| format!("point {i} x must be finite and within ±1000000"))?;
+            let y = a[1].as_f64().filter(|v| v.is_finite() && v.abs() <= 1_000_000.0).ok_or_else(|| format!("point {i} y must be finite and within ±1000000"))?;
+            Ok((x as f32, y as f32))
         })
         .collect()
 }
@@ -521,6 +543,14 @@ fn stats_pixels(doc: &Document, layer: Option<u64>, use_selection: bool) -> Resu
 
 fn match_color(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.adjustments.matchColor";
+    validate_numeric_params(CMD, p, &["luminance", "intensity", "fade"])?;
+    validate_bool_params(CMD, p, &["neutralize", "useSelectionInSource", "useSelectionInTarget"])?;
+    if p.get("source").is_some_and(|v| v.as_i64().is_none_or(|n| n < 0)) {
+        return Err(bad(CMD, "`source` must be a non-negative document index"));
+    }
+    if p.get("sourceLayer").is_some_and(|v| v.as_u64().is_none()) {
+        return Err(bad(CMD, "`sourceLayer` must be a non-negative layer ID"));
+    }
     let o = MatchColor {
         luminance: num(p, "luminance", 100.0).clamp(1.0, 200.0),
         intensity: num(p, "intensity", 100.0).clamp(1.0, 200.0),
@@ -551,12 +581,23 @@ fn match_color(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn hdr_toning(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "image.adjustments.hdrToning";
+    validate_numeric_params(CMD, p, &["radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight", "vibrance", "saturation"])?;
+    let curve: Vec<(f32, f32)> = match p.get("curve") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => {
+            let points = value.as_array().filter(|a| a.len() <= 4096).ok_or_else(|| bad(CMD, "`curve` must be an array of at most 4096 [input, output] points"))?;
+            let mut out = Vec::with_capacity(points.len());
+            for (i, point) in points.iter().enumerate() {
+                let pair = point.as_array().filter(|a| a.len() == 2).ok_or_else(|| bad(CMD, format!("curve point {i} must be [input, output]")))?;
+                let x = pair[0].as_f64().filter(|v| v.is_finite() && (0.0..=255.0).contains(v)).ok_or_else(|| bad(CMD, format!("curve point {i} input must be 0..255")))?;
+                let y = pair[1].as_f64().filter(|v| v.is_finite() && (0.0..=255.0).contains(v)).ok_or_else(|| bad(CMD, format!("curve point {i} output must be 0..255")))?;
+                out.push((x as f32 / 255.0, y as f32 / 255.0));
+            }
+            out
+        }
+    };
     let d = HdrToning::default();
-    let curve: Vec<(f32, f32)> = p
-        .get("curve")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| Some((v.get(0)?.as_f64()? as f32 / 255.0, v.get(1)?.as_f64()? as f32 / 255.0))).collect())
-        .unwrap_or_default();
     let h = HdrToning {
         radius: num(p, "radius", d.radius).clamp(1.0, 500.0),
         strength: num(p, "strength", d.strength).clamp(0.1, 4.0),
@@ -599,7 +640,15 @@ fn list_looks(_: &mut Session, _: &Value) -> Result<Value> {
 /// Creating a new adjustment layer and painting its first mask stroke are currently separate history edits; atomic undo grouping remains pending.
 fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "adjustment.brush";
-    let kind = p.get("kind").and_then(Value::as_str).unwrap_or("brightnessContrast");
+    let kind = match p.get("kind") {
+        None | Some(Value::Null) => "brightnessContrast",
+        Some(Value::String(value)) => value.as_str(),
+        Some(_) => return Err(bad(CMD, "`kind` must be an adjustment name")),
+    };
+    validate_bool_params(CMD, p, &["erase"])?;
+    if p.get("adjustment").is_some_and(|v| !v.is_object()) {
+        return Err(bad(CMD, "`adjustment` must be an object"));
+    }
     if !matches!(
         kind,
         "brightnessContrast" | "levels" | "curves" | "exposure" | "vibrance" |
