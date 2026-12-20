@@ -94,6 +94,7 @@ pub(super) fn clone_result(dmg: Rect, off: (i32, i32), aligned: bool, p: &Value,
 }
 
 pub(super) fn blend_param(p: &Value, cmd: &str) -> Result<BlendMode> {
+    super::checked_string(p, "mode", cmd)?;
     match p.get("mode").and_then(Value::as_str) {
         None => Ok(BlendMode::Normal),
         Some(m) => blend_from_str(m).ok_or_else(|| bad(cmd, format!("unknown blend mode `{m}`"))),
