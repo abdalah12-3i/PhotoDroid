@@ -217,6 +217,15 @@ fn parse_resample(s: &str) -> Method {
     })
 }
 
+fn resample_param(p: &Value, cmd: &str) -> Result<Method> {
+    match p.get("resample") {
+        None | Some(Value::Null) => Ok(Method::Filter(Resample::Bicubic)),
+        Some(Value::String(name)) if matches!(name.as_str(), "none" | "automatic" | "nearest" | "nearestNeighbor" | "bilinear" | "bicubic" | "bicubicSmoother" | "bicubicSharper" | "bicubicAutomatic" | "lanczos" | "preserveDetails") => Ok(parse_resample(name)),
+        Some(Value::String(name)) => Err(bad(cmd, format!("unknown resampling method `{name}`"))),
+        Some(_) => Err(bad(cmd, "`resample` must be a method name")),
+    }
+}
+
 /// The largest raster Image Size resamples to: the decoders' default allocation budget.
 pub(crate) const MAX_RESAMPLE_BYTES: u64 = if cfg!(target_pointer_width = "64") { 8 << 30 } else { 2 << 30 };
 
@@ -241,21 +250,22 @@ fn scaled_dimension(p: &Value, key: &str, scale: f64, cmd: &str) -> Result<Optio
 fn image_size(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let (ow, oh) = (d.doc.size.width, d.doc.size.height);
-    let resample = parse_resample(p.get("resample").and_then(Value::as_str).unwrap_or("bicubic"));
+    let resample = resample_param(p, "image.imageSize")?;
+    for key in ["scaleStyles", "keepPrintSize"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad("image.imageSize", format!("`{key}` must be a boolean")));
+        }
+    }
     // An Indexed Color document holds only its colour table's colours, and a save quantises to
     // them: interpolation showed blends that the saved file didn't have (#6019).
     let resample = match resample {
         Method::Filter(_) | Method::Automatic if d.doc.mode == ColorMode::Indexed => Method::Filter(Resample::Nearest),
         m => m,
     };
-    let mut pw = p.get("width").and_then(Value::as_f64);
-    let mut ph = p.get("height").and_then(Value::as_f64);
-    if size_units(p, "image.imageSize", &["px", "pt"])? == "pt" && !matches!(resample, Method::None) {
-        // Recorded points are 1/72 inch, resolved against this document at playback.
-        let scale = f64::from(d.doc.resolution_dpi) / 72.0;
-        pw = scaled_dimension(p, "width", scale, "image.imageSize")?;
-        ph = scaled_dimension(p, "height", scale, "image.imageSize")?;
-    }
+    let units = size_units(p, "image.imageSize", &["px", "pt"])?;
+    let scale = if units == "pt" && !matches!(resample, Method::None) { f64::from(d.doc.resolution_dpi) / 72.0 } else { 1.0 };
+    let mut pw = scaled_dimension(p, "width", scale, "image.imageSize")?;
+    let mut ph = scaled_dimension(p, "height", scale, "image.imageSize")?;
     // `percent` scales both sides (what a Photoshop action records as "200%"); an explicit side wins.
     if let Some(pc) = p.get("percent") {
         let pc = pc.as_f64().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| bad("image.imageSize", "`percent` must be a positive number"))?;
@@ -691,7 +701,11 @@ fn extension_color(s: &Session, p: &Value) -> [f32; 4] {
 fn canvas_size(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let (ow, oh) = (d.doc.size.width as f64, d.doc.size.height as f64);
-    let relative = p.get("relative").and_then(Value::as_bool).unwrap_or(false);
+    let relative = match p.get("relative") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("image.canvasSize", "`relative` must be a boolean")),
+    };
     let (w, h) = if size_units(p, "image.canvasSize", &["px", "percent"])? == "percent" {
         if relative {
             return Err(bad("image.canvasSize", "percentage dimensions require an absolute canvas size"));
@@ -701,10 +715,16 @@ fn canvas_size(s: &mut Session, p: &Value) -> Result<Value> {
             scaled_dimension(p, "height", oh / 100.0, "image.canvasSize")?.unwrap_or(oh),
         )
     } else {
-        (
-            p.get("width").and_then(Value::as_f64).unwrap_or(if relative { 0.0 } else { ow }),
-            p.get("height").and_then(Value::as_f64).unwrap_or(if relative { 0.0 } else { oh }),
-        )
+        let dimension = |key: &str, old: f64| -> Result<f64> {
+            match p.get(key) {
+                None | Some(Value::Null) => Ok(if relative { 0.0 } else { old }),
+                Some(value) => {
+                    let n = value.as_f64().filter(|n| n.is_finite() && n.abs() <= 300_000.0).ok_or_else(|| bad("image.canvasSize", format!("`{key}` must be finite and within ±300000")))?;
+                    Ok(n)
+                }
+            }
+        };
+        (dimension("width", ow)?, dimension("height", oh)?)
     };
     let (nw, nh) = if relative { (ow + w, oh + h) } else { (w, h) };
     let (nw, nh) = (nw.round().clamp(1.0, 300_000.0) as u32, nh.round().clamp(1.0, 300_000.0) as u32);
@@ -769,7 +789,11 @@ fn unlock_background_for_crop(doc: &mut Document) {
 }
 
 fn crop_with(s: &mut Session, p: &Value, keep_background: bool) -> Result<Value> {
-    let delete = p.get("deleteCroppedPixels").and_then(Value::as_bool).unwrap_or(true);
+    let delete = match p.get("deleteCroppedPixels") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("image.crop", "`deleteCroppedPixels` must be a boolean")),
+    };
     // The Crop tool's Fill: Content-Aware Fill of what the crop uncovers (#3823).
     let content_aware = match p.get("contentAware") {
         None | Some(Value::Null) => false,
