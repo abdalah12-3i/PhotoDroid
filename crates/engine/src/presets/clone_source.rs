@@ -356,47 +356,60 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cloneSource.set";
     let i = index(s, p, CMD)?;
+    for key in ["linked", "flipH", "flipV", "clear", "select"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(CMD, format!("{key} must be a boolean")));
+        }
+    }
+    if p.get("layer").is_some_and(|v| v.as_u64().is_none()) {
+        return Err(bad(CMD, "layer must be a non-negative integer"));
+    }
+    let source = checked_pt(p, "source", CMD)?;
+    let offset = checked_pt(p, "offset", CMD)?;
+    let scale = p.get("scale").map(|v| checked_scale(v, CMD)).transpose()?;
+    let width = checked_number(p, "width", CMD, 1.0, 1000.0)?;
+    let height = checked_number(p, "height", CMD, 1.0, 1000.0)?;
+    let rotation = checked_number(p, "rotation", CMD, -360_000.0, 360_000.0)?;
+    if scale.is_some() && (width.is_some() || height.is_some()) {
+        return Err(bad(CMD, "provide scale or width/height, not both"));
+    }
     let active_layer = s.active().and_then(|d| d.active_layer).map(|l| l.0);
     let slot = &mut s.presets.clone.slots[i];
-    if let Some((x, y)) = pt(p, "source") {
-        // A new sample point re-pairs with the next stroke.
+    if let Some((x, y)) = source {
         slot.source = Some([x, y]);
         slot.anchor = None;
         slot.layer = p.get("layer").and_then(Value::as_u64).or(active_layer);
     }
-    if let Some((dx, dy)) = pt(p, "offset") {
-        // Offset X/Y fields: keep the anchor (or the source as anchor) and move the source.
-        let a = slot.anchor.or(slot.source).ok_or_else(|| bad(CMD, "set a `source` before an offset"))?;
+    if let Some((dx, dy)) = offset {
+        let a = slot.anchor.or(slot.source).ok_or_else(|| bad(CMD, "set a source before an offset"))?;
+        let next = [a[0] + dx, a[1] + dy];
+        if next.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0) {
+            return Err(bad(CMD, "the resulting source coordinates exceed ±1000000"));
+        }
         slot.anchor = Some(a);
-        slot.source = Some([a[0] + dx, a[1] + dy]);
+        slot.source = Some(next);
     }
-    if let Some(a) = p.get("scale").and_then(Value::as_array) {
-        slot.scale = [a.first().and_then(Value::as_f64).unwrap_or(100.0), a.get(1).and_then(Value::as_f64).unwrap_or(100.0)];
+    if let Some(scale) = scale {
+        slot.scale = scale;
     }
-    if let Some(b) = p.get("linked").and_then(Value::as_bool) {
-        slot.linked = b;
-    }
-    let num = |k: &str| p.get(k).and_then(Value::as_f64);
     let before = slot.scale;
-    let (w, h) = (num("width"), num("height"));
-    if let Some(w) = w {
+    if let Some(w) = width {
         slot.scale[0] = w;
     }
-    if let Some(h) = h {
+    if let Some(h) = height {
         slot.scale[1] = h;
     }
-    // Linked W/H keep their ratio: the field that was not given follows the one that was.
+    if let Some(linked) = p.get("linked").and_then(Value::as_bool) {
+        slot.linked = linked;
+    }
     if slot.linked {
-        match (w, h) {
+        match (width, height) {
             (Some(w), None) if before[0].abs() > 1e-9 => slot.scale[1] = before[1] * w / before[0],
             (None, Some(h)) if before[1].abs() > 1e-9 => slot.scale[0] = before[0] * h / before[1],
             _ => {}
         }
     }
-    if slot.scale.iter().any(|v| !(1.0..=1000.0).contains(&v.abs())) {
-        slot.scale = slot.scale.map(|v| v.clamp(1.0, 1000.0));
-    }
-    if let Some(r) = num("rotation") {
+    if let Some(r) = rotation {
         slot.rotation = (r + 180.0).rem_euclid(360.0) - 180.0;
     }
     if let Some(b) = p.get("flipH").and_then(Value::as_bool) {
