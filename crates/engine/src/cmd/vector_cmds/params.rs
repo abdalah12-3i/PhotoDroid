@@ -12,11 +12,12 @@ pub(super) fn f64p(p: &Value, k: &str) -> Option<f64> {
 }
 
 pub(crate) fn pt(v: &Value) -> Option<Point> {
-    match v {
-        Value::Array(a) if a.len() >= 2 => Some(Point::new(a[0].as_f64()?, a[1].as_f64()?)),
-        Value::Object(_) => Some(Point::new(v.get("x")?.as_f64()?, v.get("y")?.as_f64()?)),
-        _ => None,
-    }
+    let (x, y) = match v {
+        Value::Array(a) if a.len() == 2 => (a[0].as_f64()?, a[1].as_f64()?),
+        Value::Object(_) => (v.get("x")?.as_f64()?, v.get("y")?.as_f64()?),
+        _ => return None,
+    };
+    (x.is_finite() && y.is_finite() && x.abs() <= 1_000_000.0 && y.abs() <= 1_000_000.0).then(|| Point::new(x, y))
 }
 
 pub(crate) fn nums<const N: usize>(p: &Value, k: &str) -> Option<[f64; N]> {
@@ -92,38 +93,81 @@ fn op_name(op: PathOp) -> &'static str {
 
 /// Parses a path from the compact JSON form (or the serde form).
 pub fn parse_path(v: &Value) -> std::result::Result<Path, String> {
+    const MAX_SUBPATHS: usize = 100_000;
+    const MAX_KNOTS: usize = 100_000;
     let subs = v.get("subpaths").and_then(Value::as_array).ok_or("path needs `subpaths`")?;
+    if subs.len() > MAX_SUBPATHS {
+        return Err(format!("path has too many subpaths (max {MAX_SUBPATHS})"));
+    }
     let mut out = Vec::with_capacity(subs.len());
     for (i, s) in subs.iter().enumerate() {
+        if !s.is_object() {
+            return Err(format!("subpath {i} must be an object"));
+        }
         let knots_v = s.get("knots").and_then(Value::as_array).ok_or(format!("subpath {i} needs `knots`"))?;
+        if knots_v.len() > MAX_KNOTS {
+            return Err(format!("subpath {i} has too many knots (max {MAX_KNOTS})"));
+        }
         let mut knots = Vec::with_capacity(knots_v.len());
         for (j, k) in knots_v.iter().enumerate() {
             let knot = if k.is_array() {
-                let a = pt(k).ok_or(format!("knot {i}.{j}: expected [x, y]"))?;
+                if k.as_array().is_some_and(|a| a.len() != 2) {
+                    return Err(format!("knot {i}.{j}: expected exactly [x, y]"));
+                }
+                let a = pt(k).ok_or(format!("knot {i}.{j}: expected finite coordinates within ±1000000"))?;
                 Knot::corner(a.x, a.y)
-            } else {
-                let a = k.get("anchor").and_then(pt).ok_or(format!("knot {i}.{j}: missing anchor"))?;
-                let get = |keys: &[&str]| keys.iter().find_map(|key| k.get(*key).and_then(pt));
+            } else if k.is_object() {
+                let a = k.get("anchor").and_then(pt).ok_or(format!("knot {i}.{j}: missing or invalid anchor"))?;
+                let parse_handle = |keys: &[&str], label: &str| -> std::result::Result<Point, String> {
+                    match keys.iter().find_map(|key| k.get(*key)) {
+                        None => Ok(a),
+                        Some(value) => pt(value).ok_or(format!("knot {i}.{j}: {label} must be finite [x, y] coordinates")),
+                    }
+                };
+                let smooth = match k.get("smooth") {
+                    None => false,
+                    Some(Value::Bool(value)) => *value,
+                    Some(_) => return Err(format!("knot {i}.{j}: `smooth` must be a boolean")),
+                };
                 Knot {
                     anchor: a,
-                    in_ctrl: get(&["in", "inCtrl", "in_ctrl"]).unwrap_or(a),
-                    out_ctrl: get(&["out", "outCtrl", "out_ctrl"]).unwrap_or(a),
-                    smooth: k.get("smooth").and_then(Value::as_bool).unwrap_or(false),
+                    in_ctrl: parse_handle(&["in", "inCtrl", "in_ctrl"], "in handle")?,
+                    out_ctrl: parse_handle(&["out", "outCtrl", "out_ctrl"], "out handle")?,
+                    smooth,
                 }
+            } else {
+                return Err(format!("knot {i}.{j}: expected [x, y] or a knot object"));
             };
             knots.push(knot);
         }
-        let op = match s.get("op").and_then(Value::as_str) {
-            Some(o) => op_from(o).ok_or(format!("subpath {i}: unknown op `{o}`"))?,
+        let op = match s.get("op") {
             None => PathOp::Combine,
+            Some(Value::String(o)) => op_from(o).ok_or(format!("subpath {i}: unknown op `{o}`"))?,
+            Some(_) => return Err(format!("subpath {i}: `op` must be a string")),
         };
-        out.push(Subpath { closed: s.get("closed").and_then(Value::as_bool).unwrap_or(true), knots, op });
+        let closed = match s.get("closed") {
+            None => true,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(format!("subpath {i}: `closed` must be a boolean")),
+        };
+        out.push(Subpath { closed, knots, op });
     }
-    let fill_rule = match v.get("fillRule").or_else(|| v.get("fill_rule")).and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() {
-        Some("evenodd" | "even-odd" | "even_odd") => FillRule::EvenOdd,
-        _ => FillRule::NonZero,
+    let fill_rule_value = v.get("fillRule").or_else(|| v.get("fill_rule"));
+    let fill_rule = match fill_rule_value {
+        None => FillRule::NonZero,
+        Some(Value::String(rule)) => match rule.to_ascii_lowercase().as_str() {
+            "evenodd" | "even-odd" | "even_odd" => FillRule::EvenOdd,
+            "nonzero" | "non-zero" | "non_zero" => FillRule::NonZero,
+            _ => return Err(format!("unknown fillRule `{rule}` (nonzero|evenodd)")),
+        },
+        Some(_) => return Err("`fillRule` must be a string".into()),
     };
-    Ok(Path { subpaths: out, fill_rule, inverted: v.get("inverted").and_then(Value::as_bool).unwrap_or(false) })
+    let inverted = match v.get("inverted") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err("`inverted` must be a boolean".into()),
+    };
+    Ok(Path { subpaths: out, fill_rule, inverted })
 }
 
 /// The compact JSON form of a path.
