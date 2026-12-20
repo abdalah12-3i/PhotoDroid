@@ -524,3 +524,20 @@ The retouch pass also hardened Color Replacement's explicit Tolerance (finite 0â
 ## Next audit checkpoint
 
 The next source-review group is the shared Brush / Pencil / Eraser input path (`brush_cmds::parse_points`, `resolve_brush`, live stroke preview vs committed stroke), followed by transform, crop, fill/gradient and shape-tool gesture parity. This is a continuation checkpoint, not a claim that the remaining tools have been reviewed.
+
+## Core drawing, transform, fill and vector-input integrity pass â€” 2026-12-20
+
+This pass moved beyond retouching into the shared drawing and core editing command boundaries.
+
+**Source corrections committed:**
+- Brush/Pencil and live-stroke parsing now rejects malformed samples instead of filtering them out. Samples are capped, coordinate bounds are enforced, and pressure, tilt, rotation, timestamp and wheel values are checked both when parsed and when live batches arrive.
+- Brush stroke overrides now reject wrong types and out-of-range size, hardness, opacity, flow, spacing and smoothing. Invalid preset/brush/color/erase values no longer silently fall back to session defaults.
+- Free Transform now validates explicit rectangles, all four quad corners, exact six-value affine matrices, relative scale/rotation/translation ranges and interpolation names. Malformed quad/matrix input is not silently ignored in favor of another transform form.
+- Paint Bucket validates coordinates, tolerance, color, source and boolean options. Gradient validates endpoints, style, interpolation method, smoothness, blend mode, colors and boolean controls.
+- Magic Eraser and Background Eraser reject wrong-type boolean controls.
+- Gradient Fill layer creation validates preset names, reverse/dither booleans, opacity and blend mode.
+- Vector path parsing now rejects malformed knots, handles, flags, operations, fill rules, non-finite/out-of-range coordinates and oversized subpath/knot arrays. Shape create/edit validates kind, IDs, names, operation, fill rule, subpath index, transform and move arrays.
+
+**Regression-test source added:** brush sample parsing and stylus channels, invalid brush overrides, transform malformed geometry/matrices/interpolation with document/history atomicity, Paint Bucket/Gradient invalid inputs, eraser boolean options, vector path malformed structures, and Shape create/edit invalid values.
+
+**Evidence status:** source changes and test cases were authored and reviewed from repository files. No tests, compilation, CI, APK build or device verification were run. These changes harden input contracts; they do not prove every tool's visual parity with Photoshop.
