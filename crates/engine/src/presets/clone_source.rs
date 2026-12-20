@@ -374,7 +374,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, "provide scale or width/height, not both"));
     }
     let active_layer = s.active().and_then(|d| d.active_layer).map(|l| l.0);
-    let slot = &mut s.presets.clone.slots[i];
+    // Edit a copy so a later validation failure (for example, source + offset overflow) cannot
+    // leave half of a Clone Source slot updated.
+    let mut slot = s.presets.clone.slots[i].clone();
     if let Some((x, y)) = source {
         slot.source = Some([x, y]);
         slot.anchor = None;
@@ -421,8 +423,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         slot.flip_v = b;
     }
     if p.get("clear").and_then(Value::as_bool) == Some(true) {
-        *slot = CloneSource::default();
+        slot = CloneSource::default();
     }
+    s.presets.clone.slots[i] = slot;
     if p.get("select").and_then(Value::as_bool).unwrap_or(true) {
         s.presets.clone.active = i;
     }
