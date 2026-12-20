@@ -1063,3 +1063,25 @@ The next pass inspected `state/tool_options.rs`, `canvas/selection.rs` and `pane
 | Existing adjustment engine commands | Reuse only after validating exact mask semantics | Atomic brush stroke + adjustment-layer history behavior |
 
 This source review narrows the implementation surface but does not change the status: Selection Brush and Adjustment Brush remain **Missing** until the gesture, engine operation, state, rendering, persistence and history paths are connected. No tests, builds or APKs were run.
+
+
+### Engine capability boundary — selection masks, brush strokes and adjustment layers — 2026-12-20
+
+Inspected `selection_cmds.rs`, `brush_cmds.rs`, `adjust_cmds.rs`, tool state and Properties UI.
+
+- Selection commands store selections as grayscale coverage surfaces and combine Replace/Add/Subtract/Intersect. This is a suitable mathematical foundation for a painted selection.
+- Brush commands already parse deterministic pointer points, pressure, tilt, rotation and time, and render normal paint strokes. Their existing target resolution mutates pixels/masks/channels, so they cannot safely be reused unchanged for selection painting.
+- The reviewed selection command module does not expose a brush-stroke operation that combines dab coverage into `doc.selection`.
+- The reviewed adjustment command module provides adjustment parameter parsing and destructive adjustments, but does not establish a brush-driven operation that creates a non-destructive adjustment layer with a locally accumulated mask.
+- The existing Properties adjustment editor can be reused after a valid adjustment layer exists.
+
+#### Grounded implementation sequence
+
+1. Expose brush dab coverage generation without committing paint pixels.
+2. Add an undoable selection-stroke engine operation using grayscale coverage and selection combine modes.
+3. Add UI stroke capture, temporary overlay, commit-on-release and cancel behavior.
+4. Add a separate adjustment-brush operation that creates/targets an adjustment layer, accumulates its mask and records coherent history.
+5. Reuse the existing Properties editor.
+6. Only then expose each tool in the toolbar, All Tools, options bar and persisted tool state.
+
+Both dedicated tools remain **Missing**. This source review does not claim implementation or test/build/device verification.
