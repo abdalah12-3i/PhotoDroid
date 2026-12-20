@@ -334,11 +334,7 @@ fn indexed_color(s: &mut Session, p: &Value) -> Result<Value> {
             value as usize
         }
     };
-    let amount = finite_num(p, CMD, "amount", 75.0)?;
-    if !(0.0..=100.0).contains(&amount) {
-        return Err(bad(CMD, "amount must be from 0 to 100"));
-    }
-    let amount = amount as f32 / 100.0;
+    let amount = finite_num(p, CMD, "amount", 75.0)?.clamp(0.0, 100.0) as f32 / 100.0;
     let transparency = bool_param(p, CMD, "transparency", true)?;
     let matte = indexed_matte(s, p)?;
     let (pal_len, transparent) = s.edit("Indexed Color", |doc, active| {
