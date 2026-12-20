@@ -762,3 +762,17 @@ This reduces the risk of a toolbar-only tool with no event path, but it does not
 - The Paint Bucket test coverage correction above stands: canvas-to-engine behavior is covered for a mask-target scenario, but exact forwarding of every independent option remains untested.
 - The phone options strip's 44-point interaction height and horizontal scroll are source-confirmed; actual reachability, focus scrolling, popup placement and accidental canvas interception remain device checks.
 - This pass did not run tests or build the application.
+
+
+## Selection and retouch option-to-command trace — 2026-12-20
+
+The smart-selection and retouch option controls were traced into their command builders:
+
+- **Magic Wand:** the press handler forwards floored canvas coordinates, tolerance, contiguous, anti-alias, per-tool Sample All Layers and the resolved New/Add/Subtract/Intersect mode to `select.magicWand`.
+- **Quick Selection:** the shared drag finalizer forwards the brush size, sampled path points, resolved selection mode, Enhance Edge and its own Sample All Layers flag to `select.quick`.
+- **Object Selection:** the finish handler has three explicit routes: Object Finder click to `select.object`, non-Finder click as a one-point `select.quick` dab, and rectangle drag to `select.object`. All use the resolved selection mode and Object Selection's own Sample All Layers setting.
+- **Select Subject:** the shared button uses the active selection tool's combine mode and its Sample All Layers value.
+- **Content-Aware Move:** the option builder supplies offset, mode, bounded Structure/Color values, Sample All Layers and the current paint target.
+- **Retouch strokes:** Spot Healing, Remove, Clone/Healing, Pattern Stamp, History Brush, Art History Brush, Color Replacement, Blur/Sharpen/Smudge, Dodge/Burn and Sponge each resolve to their own command or explicit pending-removal workflow. The shared finalizer adds sampled points and the active paint target where applicable.
+
+This is a source trace of parameter ownership and routing. It does not establish image-quality parity with Photoshop, correct results on every document mode/bit depth, cancellation behavior on device, or successful history/save round trips. Those remain in the final automated and device matrix. No tests were run during this pass.
