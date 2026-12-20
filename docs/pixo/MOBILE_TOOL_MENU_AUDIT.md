@@ -707,3 +707,15 @@ The duplicate-basename risk above was addressed in source on `pixo-dev`:
 - Added protocol test source proving two different provider URIs with the same basename produce distinct virtual paths while retaining the extension; added Android service test source proving both URI mappings survive export-index reload.
 
 **Evidence status:** source correction and regression-test source are committed. Tests have not been executed, and no Android build, CI, APK, or device verification has been performed. The UI display of virtual paths, action-journal replay, recovery after process death, and provider-specific URI write behavior remain in the final integration test matrix.
+
+
+### Paint Bucket UI-to-engine trace — additional source pass
+
+The Paint Bucket path was traced from `panels/options_bar.rs` through `canvas/tool_input.rs` into `engine/cmd/paint_cmds.rs`:
+
+- The options bar exposes Foreground/Pattern, blend or Clear mode, opacity, tolerance, anti-alias, contiguous and per-tool Sample All Layers.
+- A canvas press dispatches `paint.bucket` with the pointer's floored document coordinates, all those option values, and the current paint target (pixels, mask, filter mask, quick mask or channel).
+- The engine validates coordinates, tolerance, colour, mode, opacity, source, pattern placement and Boolean switches before the edit. Sample All Layers computes the region from the visible composite but writes only to the chosen target. Selection coverage and target alpha locks are applied during the fill.
+- Engine test source covers blend/Clear modes at 8/16/32-bit, visible boundaries from other layers, hidden-layer exclusion, selection opacity, undo/redo, off-canvas samples, and pattern fills.
+
+**Integration gap retained:** the source tree has engine tests for Paint Bucket and the UI dispatch is present, but this pass did not find a focused UI regression test asserting that a real canvas press forwards every Paint Bucket option to the engine on desktop and phone layouts. Add that test before marking this tool's end-to-end audit complete. No tests were run.
