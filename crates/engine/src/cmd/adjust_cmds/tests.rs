@@ -152,7 +152,7 @@ fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
     let mut s = session(8, "rgb");
     let initial_layers = doc(&s).layers.len();
     let stroke = json!({
-        "kind": "invert",
+        "kind": "brightnessContrast",
         "points": [[12.0, 12.0, 1.0]],
         "size": 12.0,
         "hardness": 1.0,
@@ -164,9 +164,16 @@ fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
     let first_mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
     assert!(first_mask.surface.sample_channel(12, 12, 0) > 0.9);
 
+    // Properties-panel edits must survive subsequent strokes on the same layer.
+    s.execute("layer.setAdjustment", json!({"layer": first_id.0, "brightness": 42, "contrast": 18})).unwrap();
+    let before_adjustment = match &doc(&s).layer(first_id).unwrap().content {
+        LayerContent::Adjustment(adj) => adj.clone(),
+        other => panic!("expected adjustment layer, got {other:?}"),
+    };
+
     // A second stroke on the same adjustment kind paints the same mask, not a new layer.
     s.execute("adjustment.brush", json!({
-        "kind": "invert",
+        "kind": "brightnessContrast",
         "points": [[28.0, 12.0, 0.65]],
         "size": 12.0,
         "hardness": 0.8,
@@ -176,10 +183,14 @@ fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
     assert_eq!(s.active().unwrap().active_layer, Some(first_id));
     let mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
     assert!(mask.surface.sample_channel(28, 12, 0) > 0.0);
+    match &doc(&s).layer(first_id).unwrap().content {
+        LayerContent::Adjustment(adj) => assert_eq!(adj, &before_adjustment, "brush stroke must preserve Properties edits"),
+        other => panic!("expected adjustment layer, got {other:?}"),
+    }
 
     // Erase paints black into the mask, hiding the adjustment again.
     s.execute("adjustment.brush", json!({
-        "kind": "invert",
+        "kind": "brightnessContrast",
         "points": [[12.0, 12.0, 1.0]],
         "size": 12.0,
         "hardness": 1.0,
