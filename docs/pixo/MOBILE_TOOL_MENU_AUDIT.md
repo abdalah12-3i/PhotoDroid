@@ -1197,3 +1197,13 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 
 - The changes above are source edits plus new test cases only. **No tests have been run**, and no CI, app build, APK build, or device test has been started.
 - This pass did not complete the full File menu audit. Batch/Droplet option validation, Statistics and other Scripts dialogs, Open/Save/Save As/Place/Export routing, platform picker behavior, and Print still require item-by-item review and targeted source corrections where warranted.
+
+
+### Additional File automation validation pass
+
+- `File > Automate > Fit Image`: malformed dimensions, `dontEnlarge`, and `resample` previously fell back to current dimensions/default bicubic. The engine now rejects invalid dimensions and wrong option types before issuing Image Size.
+- `File > Automate > Conditional Mode Change`: malformed `from` values previously defaulted to `any`, and unsupported source-mode strings silently produced a no-op. The engine now validates supported source-mode names and rejects malformed scalar/array entries.
+- `File > Scripts > Statistics`: malformed mode and `align` values previously fell back to median/false. Both are now validated before loading a stack.
+- `File > Scripts > Load Files into Stack`: `align` and `createSmartObject` now reject non-boolean values instead of silently behaving as false.
+- `File > Automate > Batch`: malformed `format` values previously defaulted to `same`; an empty output folder could pass initial parameter extraction. Both are now rejected before processing, and extension-like format strings are normalized before use.
+- Added source regression cases for these validation paths. Tests remain unexecuted.
