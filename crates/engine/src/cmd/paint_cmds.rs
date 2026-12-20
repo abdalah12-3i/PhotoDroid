@@ -91,7 +91,7 @@ fn fill_mode(p: &Value) -> Result<FillMode> {
 fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "paint.bucket";
     let fg = s.tools.foreground;
-    if let Some(value) = p.get("color") { validate_color(value, CMD)?; }
+    if let Some(value) = p.get("color").filter(|v| !v.is_null()) { validate_color(value, CMD)?; }
     let c = color(p.get("color"), fg);
     let x = checked_number(p, "x", 0.0, -1_000_000.0, 1_000_000.0, CMD)?.floor() as i32;
     let y = checked_number(p, "y", 0.0, -1_000_000.0, 1_000_000.0, CMD)?.floor() as i32;
@@ -186,17 +186,17 @@ fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
     checked_bool(p, "reverse", false, CMD)?;
     checked_bool(p, "dither", true, CMD)?;
     checked_number(p, "smoothness", 100.0, 0.0, 100.0, CMD)?;
-    if let Some(value) = p.get("colors") {
+    if let Some(value) = p.get("colors").filter(|v| !v.is_null()) {
         let colors = value.as_array().filter(|a| (2..=1024).contains(&a.len())).ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`colors` must contain 2..=1024 colors".into() })?;
         for color in colors { validate_color(color, CMD)?; }
     }
-    if let Some(value) = p.get("method") {
+    if let Some(value) = p.get("method").filter(|v| !v.is_null()) {
         let name = value.as_str().ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`method` must be a string".into() })?;
         if !matches!(name, "classic" | "perceptual" | "linear" | "smooth") {
             return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient method `{name}`") });
         }
     }
-    if let Some(value) = p.get("mode") {
+    if let Some(value) = p.get("mode").filter(|v| !v.is_null()) {
         let name = value.as_str().ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`mode` must be a blend-mode name".into() })?;
         if blend_from_str(name).map_or(true, |m| m == photocraft_color::BlendMode::PassThrough) {
             return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient blend mode `{name}`") });
