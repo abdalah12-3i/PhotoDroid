@@ -119,7 +119,11 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     match id {
         "window.panel.measurementLog" | "window.panel.notes" => {
             let slot = if id.ends_with("measurementLog") { &mut a.measurement_log } else { &mut a.notes };
-            *slot = params.get("show").and_then(Value::as_bool).unwrap_or(!*slot);
+            *slot = match params.get("show") {
+                None | Some(Value::Null) => !*slot,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Some(Err("show must be a boolean".into())),
+            };
             return Some(Ok(json!({"visible": *slot})));
         }
         _ => {}
