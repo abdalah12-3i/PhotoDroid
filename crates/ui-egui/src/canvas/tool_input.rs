@@ -457,10 +457,10 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
             // (⌥-click with the Clone Stamp or Healing Brush only sets the source).
             let sets_source = matches!(tool, Tool::CloneStamp | Tool::Healing) && mods.alt;
             // Painting on or moving a hidden layer is refused at the press, as in Photoshop (#571).
-            if tool != Tool::SelectionBrush && !sets_source && press_refused(app, tool) {
+            if !matches!(tool, Tool::SelectionBrush | Tool::AdjustmentBrush) && !sets_source && press_refused(app, tool) {
                 return;
             }
-            if tool != Tool::SelectionBrush && !sets_source && crate::rasterize_prompt::intercept(app, tool, x, y, pressure) {
+            if !matches!(tool, Tool::SelectionBrush | Tool::AdjustmentBrush) && !sets_source && crate::rasterize_prompt::intercept(app, tool, x, y, pressure) {
                 return;
             }
             // ⌘ with a selection tool is the Move tool for the drag: outside the selection (or
@@ -550,6 +550,16 @@ pub fn tool_event(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers)
                     // layer rasterisation, paint targets, brush synchronisation and live paint.
                     let mut drag = Drag::new(tool, [x, y], vec![[x, y, pressure as f64]], mods, false);
                     drag.capture_selection_at_press(app);
+                    drag.document = super::drag::DragDocument::capture(app);
+                    app.drag = Some(drag);
+                    app.trail = None;
+                    app.stylus.begin_stroke();
+                    return;
+                }
+                Tool::AdjustmentBrush => {
+                    // Adjustment Brush writes into a non-destructive adjustment mask, not the
+                    // selected pixel layer; keep it out of paint-target and rasterize preflights.
+                    let mut drag = Drag::new(tool, [x, y], vec![[x, y, pressure as f64]], mods, false);
                     drag.document = super::drag::DragDocument::capture(app);
                     app.drag = Some(drag);
                     app.trail = None;
