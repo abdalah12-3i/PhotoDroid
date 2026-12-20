@@ -1211,3 +1211,10 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - `Create Droplet` / `Run Droplet`: added strict validation for droplet path/name/shim and saved option types/ranges, validated the droplet schema version and options object before processing, and rejected malformed input/output paths. The legacy `suffix` option is explicitly refused because Batch does not implement it; use Batch naming settings instead. Regression cases cover malformed creation and execution options; they have not been run.
 
 - `File > Scripts > Browse` now requires exactly one usable source (`path`, `script`, or `steps`) and rejects malformed/conflicting source fields instead of silently ignoring them. `Script Events Manager` now validates its flat dialog fields, binding names, and script suffixes; an empty script field remains a no-op so the dialog's default state is preserved. Added source regression cases; not run.
+
+### File > Automate > Photomerge / Merge to HDR Pro
+
+- Shared source loading no longer drops non-string entries from a `paths` array or treats malformed `useOpenDocuments` values as false. Empty paths and invalid path-field types are rejected.
+- Photomerge now validates layout, boolean options, focal length, and a positive integer memory budget before loading sources.
+- Merge to HDR Pro now validates mode, method, alignment/ghost-removal flags, tone-mapping numeric ranges, explicit EV arrays, and ghost-base index before allocating the additional full-image working buffers. Malformed exposure values are no longer silently converted to 0 EV.
+- Added source regression coverage for malformed source arrays and representative Photomerge/HDR options. Tests have not been run.
