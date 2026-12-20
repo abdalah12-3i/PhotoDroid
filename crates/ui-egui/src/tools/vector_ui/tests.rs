@@ -1508,6 +1508,17 @@ fn pen_family_options_bars_expose_their_distinct_controls() {
             h.get_by_label("Rubber Band").click();
             h.run_steps(2);
             assert!(!h.state().ui.tool_options.pen_rubber_band, "the options bar toggles Rubber Band off");
+        } else if tool == Tool::FreeformPen {
+            assert!(!h.state().ui.tool_options.freeform_magnetic, "Magnetic defaults off");
+            h.get_by_label("Magnetic").click();
+            h.run_steps(2);
+            assert!(h.state().ui.tool_options.freeform_magnetic, "Magnetic toggles on");
+            for label in ["Width:", "Contrast:", "Frequency:", "Stylus Pressure"] {
+                h.get_by_label(label);
+            }
+            h.get_by_label("Magnetic").click();
+            h.run_steps(2);
+            assert!(!h.state().ui.tool_options.freeform_magnetic, "Magnetic toggles off");
         }
     }
 }
