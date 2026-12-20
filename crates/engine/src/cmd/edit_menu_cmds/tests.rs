@@ -925,6 +925,31 @@ fn tool_presets_round_trip_through_export_import() {
 }
 
 #[test]
+fn preset_export_import_and_manager_reject_malformed_options() {
+    let mut s = Session::new();
+    let before = s.tools.presets.clone();
+    for params in [
+        json!({"kinds": "brushes"}),
+        json!({"kinds": ["brushes", 7]}),
+        json!({"kinds": ["unknown"]}),
+        json!({"kinds": []}),
+        json!({"action": 7}),
+        json!({"includeBuiltins": "yes"}),
+    ] {
+        assert!(s.execute("edit.presets.exportImportPresets", params).is_err());
+        assert_eq!(s.tools.presets, before, "invalid export/import options must not mutate presets");
+    }
+    for params in [
+        json!({"action": 7}),
+        json!({"action": "list", "kind": 7}),
+        json!({"action": "rename", "kind": "brushes", "index": "0", "name": "Soft Round", "newName": "Renamed"}),
+        json!({"action": "move", "kind": "brushes", "name": "Soft Round", "to": "0"}),
+    ] {
+        assert!(s.execute("edit.presets.presetManager", params).is_err());
+    }
+}
+
+#[test]
 fn tool_preset_import_is_validated_before_mutation_and_accepts_old_files() {
     let mut s = Session::new();
     let before = s.presets.tool_presets.clone();
