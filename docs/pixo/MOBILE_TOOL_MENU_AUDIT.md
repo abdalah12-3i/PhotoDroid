@@ -332,3 +332,11 @@ The next Smart Object implementation pass should target one of those unverified 
 - `contiguous`, `antiAlias`, and `sampleAllLayers` must be booleans when supplied; omitted values retain their documented defaults.
 - Added test source for malformed types, nulls, out-of-range coordinates/tolerance, and both tolerance boundaries. Invalid inputs are asserted to leave selection history and selection state unchanged.
 - This hardens the engine command boundary. It does not validate the complete UI gesture path or establish device behavior. Tests have been authored but not run.
+
+
+### Magic Wand, Grow, and Similar parameter validation
+
+- Magic Wand now validates explicit coordinates as numeric, finite, and within ±1,000,000; tolerance as numeric, finite, and 0..255; and `contiguous`, `antiAlias`, and `sampleAllLayers` as booleans.
+- Grow and Similar now validate explicit tolerance as numeric, finite, and 0..255, and `sampleAllLayers` as boolean. Omitted values keep their existing defaults.
+- Added test source for malformed inputs, no-history/no-selection-mutation behavior, and documented tolerance boundaries. Magic Wand tests are registered in a dedicated module; Grow/Similar tests are added to the existing selection command tests.
+- These changes harden command parameter handling only. They do not prove UI gesture integration, algorithmic parity with Photoshop, or device behavior. Tests have been authored but not run.
