@@ -1038,7 +1038,7 @@ pub fn layout(doc: &Document, p: &Value, cmd: &str) -> Result<PrintLayout> {
         // Top / left in inches from the paper's top-left corner (Photoshop's Position fields).
         let position = |key: &str| -> Result<f64> {
             let value = match p.get(key) {
-                None => 0.0,
+                None | Some(Value::Null) => 0.0,
                 Some(v) => v.as_f64().ok_or_else(|| bad(cmd, "print positions must be finite numbers in inches"))?,
             };
             if !value.is_finite() || value.abs() > MAX_POSITION_INCHES {
