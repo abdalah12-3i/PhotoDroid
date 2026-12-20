@@ -1089,3 +1089,13 @@ The PSD/PSB path has substantial source and integration coverage, but it is **be
 - PSD/PSB tests in source cover byte-level planes, PSD/PSB import/export, large PSB, malformed/damaged channels, banded 8/16/32-bit round trips, scratch-staged export, compatibility merged images, and linked/smart object handling. These tests remain unexecuted in this audit phase.
 
 **Important verification distinction:** source tests and warning paths demonstrate intended handling, not that every external Photoshop file is faithfully preserved. A future runtime corpus pass should open/save/reopen representative Photoshop-authored PSD and PSB files (including unsupported adjustments, text-on-path, smart filters, channels, masks, and >2 GB PSB) and compare warnings, layer structure, and rendered pixels. No such external-corpus or Photoshop interoperability test was performed here.
+
+
+## File › Import › WIA status correction — 2026-12-20
+
+The File-menu audit found that `file.import.wiaSupport` returned `available: true` on Windows even though its own implementation comment confirmed that WIA COM enumeration and image transfer were not wired and it always returned an empty device list. This overstated the feature's implementation status.
+
+**Source fix committed:** `crates/engine/src/cmd/wia_cmds.rs` now reports `available: false` on every platform until scanner/camera enumeration and transfer are implemented, with an explicit platform-aware "not implemented yet" note. The source test now asserts the command never claims availability before the implementation exists.
+
+- Commit: `60ae9ce7bf5f90db0c4d84625752150e32b3f2ed`.
+- The test was added/updated in source but not run. No Windows WIA hardware test was performed.
