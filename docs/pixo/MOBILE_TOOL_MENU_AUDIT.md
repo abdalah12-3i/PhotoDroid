@@ -278,3 +278,10 @@ The next Smart Object implementation pass should target one of those unverified 
 - Fuzziness and localized Range values are checked for finite values within the dialog's supported limits. Eyedropper point collections are type-checked and capped at 10,000 entries before further processing.
 - Added engine test source for malformed values, no-history/no-selection-change on rejection, and supported boundary values.
 - This does not constitute full Color Range parity or device validation. Tests have not been run; no build, CI, APK, or device verification was performed.
+
+
+## Selection combine-mode validation — 2026-12-20
+
+- Added a shared checked parser for explicit selection-combine modes. Magic Wand, Selection Brush, Color Range, and polygon selection commands now reject non-string or unknown `mode` values instead of silently falling back to Replace.
+- Omitted `mode` still preserves the existing Replace default.
+- This is command-parameter hardening, not a claim that every selection tool is feature-complete. Test sources have not been run; no build, CI, APK, or device verification was performed.
