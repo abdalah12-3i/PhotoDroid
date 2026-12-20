@@ -329,6 +329,24 @@ mod tests {
         }
     }
 
+    /// Adjustment Brush's preview uses the same soft-edged dab coverage as the committed mask.
+    #[test]
+    fn adjustment_style_dab_preview_respects_hardness_and_opacity() {
+        let points = [[50.0, 50.0, 1.0]];
+        let mut hard = Trail::new([100, 100]);
+        let hard_brush = BrushSettings { size: 40.0, hardness: 1.0, opacity: 1.0, ..Default::default() };
+        hard.feed_dabs(&points, || hard_brush.clone());
+
+        let mut soft = Trail::new([100, 100]);
+        let soft_brush = BrushSettings { size: 40.0, hardness: 0.0, opacity: 0.5, ..Default::default() };
+        soft.feed_dabs(&points, || soft_brush.clone());
+
+        assert_eq!(hard.coverage(50, 50), 255, "the hard brush centre is fully covered");
+        assert!(soft.coverage(50, 50) <= 128, "opacity limits the preview mask");
+        assert_eq!(hard.coverage(68, 50), 255, "the hard edge stays solid inside its radius");
+        assert!(soft.coverage(68, 50) < hard.coverage(68, 50), "the soft edge fades before the hard edge");
+    }
+
     /// A waiting Remove stroke keeps its tint where a later one crosses it (each restamps only the
     /// area it changed, over what was there).
     #[test]
