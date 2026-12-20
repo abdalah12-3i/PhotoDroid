@@ -176,7 +176,7 @@ fn browse(s: &mut Session, p: &Value) -> Result<Value> {
         reject_extendscript(cmd, path)?;
     }
     let has_steps = p.get("steps").is_some_and(|value| !value.is_null());
-    if usize::from(path.is_some()) + usize::from(script.is_some()) + usize::from(has_steps) != 1 {
+    if (path.is_some() as usize) + (script.is_some() as usize) + (has_steps as usize) != 1 {
         return Err(bad(cmd, "give exactly one of `path` (a script file), `script` (its text) or `steps`"));
     }
     let steps = match (path, script, p.get("steps")) {
