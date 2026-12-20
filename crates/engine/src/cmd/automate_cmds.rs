@@ -258,14 +258,19 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
         }
         ev.bindings.remove(i as usize);
     }
-    // The dialog's flat form: "event" + "script" at the top level means add.
-    let flat = if p.contains_key("event") || p.contains_key("script") {
+    // The dialog's flat form: "event" + "script" at the top level means add. An empty
+    // script field is the dialog's default and means no new binding.
+    let flat_script = match p.get("script") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if value.trim().is_empty() => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "flat form `script` must be a file path string")),
+    };
+    let flat = if let Some(script) = flat_script {
         if p.get("add").is_some() {
             return Err(bad(cmd, "use either `add` or the flat `event`/`script` fields, not both"));
         }
         let event = p.get("event").and_then(Value::as_str).ok_or_else(|| bad(cmd, "flat form needs a string `event`"))?;
-        let script = p.get("script").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| bad(cmd, "flat form needs a non-empty `script` path"))?;
         let name = match p.get("name") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::String(value)) => json!(value),
