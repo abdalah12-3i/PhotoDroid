@@ -1187,6 +1187,15 @@ fn every_arranged_tile_has_rulers() {
 }
 
 #[test]
+fn file_info_dialog_reports_engine_errors_instead_of_silently_disappearing() {
+    let (mut app, ctx) = app_with(0);
+    assert!(matches!(
+        front(&mut app, &ctx, "file.fileInfo", &json!({})),
+        Some(Err(error)) if !error.is_empty()
+    ));
+}
+
+#[test]
 fn file_info_dialog_matches_photoshop_field_order_and_labels() {
     crate::i18n::with_language(crate::i18n::Lang::EN, || {
         let (mut app, ctx) = app_with(1);
