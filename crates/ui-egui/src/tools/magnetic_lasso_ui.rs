@@ -142,7 +142,7 @@ pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[
         if dist(from, to) <= 1e-6 {
             continue;
         }
-        if straight.binary_search(&index).is_ok() {
+        if straight.contains(&index) {
             out.push(point);
             from = to;
             continue;
