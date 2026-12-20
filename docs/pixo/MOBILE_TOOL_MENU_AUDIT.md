@@ -465,3 +465,7 @@ The Pen options-bar audit found a Photoshop parity gap: PIXO always drew the liv
 - Added regression-test source asserting the Pen-family options are routed and the Rubber Band checkbox toggles the state.
 
 The test is authored but unrun. The preview toggle has not been exercised on a device, and no build or CI was performed.
+
+## Remaining Pen parity gap identified — 2026-12-20
+
+The Freeform Pen options branch currently exposes Curve Fit and the Alt-click straight-segment workflow, but no Magnetic mode or its edge-detection controls. The Magnetic Lasso's width/contrast/frequency settings are a separate tool and must not be presented as Freeform Pen Magnetic support. This remains a real Photoshop parity gap; it was deliberately recorded rather than adding a nonfunctional checkbox. Implementing it requires a dedicated edge-following path-trace workflow and regression coverage, not merely reusing the Lasso UI labels.
