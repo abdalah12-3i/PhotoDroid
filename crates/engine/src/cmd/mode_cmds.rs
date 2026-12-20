@@ -24,8 +24,20 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
-fn num(p: &Value, key: &str, default: f32) -> f32 {
-    p.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
+fn string_param<'a>(p: &'a Value, cmd: &str, key: &str, default: &'a str) -> Result<&'a str> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(value)) => Ok(value.as_str()),
+        Some(_) => Err(bad(cmd, format!("{key} must be a string"))),
+    }
+}
+
+fn bool_param(p: &Value, cmd: &str, key: &str, default: bool) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("{key} must be true or false"))),
+    }
 }
 
 /// A finite number param, `default` when absent or null; anything else is a bad-params error.
@@ -65,11 +77,11 @@ pub fn rotated_size(size: Size, deg: f64) -> Size {
 pub(crate) fn rotate_arbitrary(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.rotation.arbitrary";
     // At full precision: an f32 angle can grow the canvas 1 px past what `rotated_size` gives callers.
-    let angle = p.get("angle").and_then(Value::as_f64).unwrap_or(0.0);
-    if !angle.is_finite() || angle.abs() > 3600.0 {
+    let angle = finite_num(p, CMD, "angle", 0.0)?;
+    if angle.abs() > 3600.0 {
         return Err(bad(CMD, "angle out of range"));
     }
-    let deg = match str_or(p, "direction", "cw") {
+    let deg = match string_param(p, CMD, "direction", "cw")? {
         "cw" => angle,
         "ccw" => -angle,
         d => return Err(bad(CMD, format!("direction `{d}` (cw|ccw)"))),
@@ -99,7 +111,11 @@ pub(crate) fn rotate_arbitrary(s: &mut Session, p: &Value) -> Result<Value> {
         // Clockwise on screen (y down): x' = c·x − s·y, y' = s·x + c·y about the centres.
         let a = Affine { m: [cs, sn, -sn, cs, nx - (cs * cx - sn * cy), ny - (sn * cx + cs * cy)] };
         let h = Homography([a.m[0], a.m[2], a.m[4], a.m[1], a.m[3], a.m[5], 0.0, 0.0, 1.0]);
-        let interp = Interp::parse(str_or(p, "interpolation", "bicubic"));
+        let interpolation = string_param(p, CMD, "interpolation", "bicubic")?;
+        if !matches!(interpolation, "bicubic" | "bilinear" | "nearest") {
+            return Err(bad(CMD, "interpolation must be bicubic, bilinear or nearest"));
+        }
+        let interp = Interp::parse(interpolation);
         doc.size = new;
         let canvas = doc.bounds();
         let fmt = doc.pixel_format();
@@ -308,12 +324,12 @@ fn indexed_matte(s: &Session, p: &Value) -> Result<Option<[f32; 3]>> {
 
 fn indexed_color(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.mode.indexedColor";
-    let kind = PaletteKind::from_id(str_or(p, "palette", "selective"))
+    let kind = PaletteKind::from_id(string_param(p, CMD, "palette", "selective")?)
         .ok_or_else(|| bad(CMD, "palette: exact|systemMac|systemWindows|web|uniform|perceptual|selective|adaptive"))?;
-    let forced = parse_forced(str_or(p, "forced", "blackWhite")).ok_or_else(|| bad(CMD, "forced: none|blackWhite|primaries|web"))?;
-    let dither = parse_dither(str_or(p, "dither", "diffusion")).ok_or_else(|| bad(CMD, "dither: none|diffusion|pattern|noise"))?;
+    let forced = parse_forced(string_param(p, CMD, "forced", "blackWhite")?).ok_or_else(|| bad(CMD, "forced: none|blackWhite|primaries|web"))?;
+    let dither = parse_dither(string_param(p, CMD, "dither", "diffusion")?).ok_or_else(|| bad(CMD, "dither: none|diffusion|pattern|noise"))?;
     let colors = match p.get("colors") {
-        None => 256,
+        None | Some(Value::Null) => 256,
         Some(value) => {
             let value = value.as_f64().ok_or_else(|| bad(CMD, "colors must be an integer from 2 to 256"))?;
             if !value.is_finite() || value.fract() != 0.0 || !(2.0..=256.0).contains(&value) {
@@ -322,8 +338,12 @@ fn indexed_color(s: &mut Session, p: &Value) -> Result<Value> {
             value as usize
         }
     };
-    let amount = num(p, "amount", 75.0).clamp(0.0, 100.0) / 100.0;
-    let transparency = p.get("transparency").and_then(Value::as_bool).unwrap_or(true);
+    let amount = finite_num(p, CMD, "amount", 75.0)?;
+    if !(0.0..=100.0).contains(&amount) {
+        return Err(bad(CMD, "amount must be from 0 to 100"));
+    }
+    let amount = amount as f32 / 100.0;
+    let transparency = bool_param(p, CMD, "transparency", true)?;
     let matte = indexed_matte(s, p)?;
     let (pal_len, transparent) = s.edit("Indexed Color", |doc, active| {
         let mut px = composite(doc, !transparency && matte.is_none());
@@ -408,11 +428,12 @@ fn color_table(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.mode.colorTable";
     let cur = s.active().ok_or(EngineError::NoDocument)?.doc.color_table.clone().ok_or_else(|| EngineError::Other("the document has no color table".into()))?;
     let mut table = cur.clone();
-    match str_or(p, "table", "custom") {
+    match string_param(p, CMD, "table", "custom")? {
         "custom" => {}
         name => table.colors = preset_table(name).ok_or_else(|| bad(CMD, format!("unknown table `{name}`")))?,
     }
-    if let Some(a) = p.get("colors").and_then(Value::as_array) {
+    if let Some(value) = p.get("colors").filter(|value| !value.is_null()) {
+        let a = value.as_array().ok_or_else(|| bad(CMD, "colors must be an array of color values"))?;
         let c: Option<Vec<[u8; 3]>> = a.iter().map(parse_color).collect();
         let c = c.ok_or_else(|| bad(CMD, "colors: [\"#rrggbb\" | [r, g, b], …]"))?;
         if c.is_empty() || c.len() > 256 {
@@ -420,7 +441,8 @@ fn color_table(s: &mut Session, p: &Value) -> Result<Value> {
         }
         table.colors = c;
     }
-    if let Some(e) = p.get("entries").and_then(Value::as_object) {
+    if let Some(value) = p.get("entries").filter(|value| !value.is_null()) {
+        let e = value.as_object().ok_or_else(|| bad(CMD, "entries must be an object of index-to-color values"))?;
         for (k, v) in e {
             let i: usize = k.parse().map_err(|_| bad(CMD, format!("entry index `{k}`")))?;
             let c = parse_color(v).ok_or_else(|| bad(CMD, format!("entry {i}: bad colour")))?;
@@ -602,7 +624,7 @@ fn bitmap(s: &mut Session, p: &Value) -> Result<Value> {
     crate::image_cmds::check_working_budget(CMD, &d.doc, nw, nh, BITMAP_WORK_BYTES_PER_PX, ", or a lower Output resolution")?;
     let dpi = output as f32;
     let mut custom = None;
-    let method = match str_or(p, "method", "diffusion") {
+    let method = match string_param(p, CMD, "method", "diffusion")? {
         "threshold" | "threshold50" => BitmapMethod::Threshold,
         "pattern" => BitmapMethod::Pattern,
         "diffusion" => BitmapMethod::Diffusion,
@@ -613,7 +635,7 @@ fn bitmap(s: &mut Session, p: &Value) -> Result<Value> {
             if !(-180.0..=180.0).contains(&angle) {
                 return Err(bad(CMD, format!("angle {angle} is outside -180..180")));
             }
-            let shape = HalftoneShape::from_id(str_or(p, "shape", "round")).ok_or_else(|| bad(CMD, "shape: round|ellipse|line|square|diamond|cross"))?;
+            let shape = HalftoneShape::from_id(string_param(p, CMD, "shape", "round")?).ok_or_else(|| bad(CMD, "shape: round|ellipse|line|square|diamond|cross"))?;
             // The screen is laid out at the output resolution.
             BitmapMethod::Halftone { cell: (dpi / freq).max(2.0), angle: angle as f32, shape }
         }
@@ -708,7 +730,7 @@ fn parse_inks(cmd: &str, v: &Value, n: usize) -> Result<Vec<DuotoneInk>> {
 
 fn duotone(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.mode.duotone";
-    let n = match str_or(p, "type", "duotone") {
+    let n = match string_param(p, CMD, "type", "duotone")? {
         "monotone" => 1,
         "duotone" => 2,
         "tritone" => 3,
