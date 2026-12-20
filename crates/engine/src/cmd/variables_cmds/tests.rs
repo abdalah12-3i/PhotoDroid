@@ -757,6 +757,7 @@ fn variables_reject_malformed_pixel_definition_options_and_data_values() {
         json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "align": 7}),
         json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "clip": "yes"}),
         json!({"name": "photo", "layer": photo.0, "type": "mystery"}),
+        json!({"name": "   ", "layer": photo.0, "type": "visibility"}),
     ] {
         assert!(s.execute("image.variables.define", json!({"defs": [def]})).is_err());
         assert!(doc(&s).variables.defs.is_empty());
