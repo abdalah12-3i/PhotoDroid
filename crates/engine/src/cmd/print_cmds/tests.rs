@@ -558,6 +558,32 @@ fn print_one_copy_repeats_the_last_settings() {
 }
 
 #[test]
+fn package_rejects_malformed_directory_and_format_before_writing() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 4, "height": 4})).unwrap();
+    for params in [
+        json!({"dir": 7}),
+        json!({"dir": "   "}),
+        json!({"dir": "/tmp/pixo-package-invalid", "format": 7}),
+        json!({"dir": "/tmp/pixo-package-invalid", "format": "jpg"}),
+    ] {
+        assert!(s.execute("file.package", params.clone()).is_err(), "{params}");
+    }
+}
+
+#[test]
+fn illustrator_path_export_rejects_malformed_scope_and_destination() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 4, "height": 4})).unwrap();
+    for params in [
+        json!({"paths": 7}),
+        json!({"paths": ""}),
+    ] {
+        assert!(s.execute("file.export.pathsToIllustrator", params.clone()).is_err(), "{params}");
+    }
+}
+
+#[test]
 fn package_copies_links_and_relinks() {
     let dir = tmp("package");
     let link = format!("{dir}/art.png");
