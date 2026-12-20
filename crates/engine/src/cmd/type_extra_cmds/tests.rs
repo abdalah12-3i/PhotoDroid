@@ -865,3 +865,32 @@ fn a_document_without_type_never_waits_for_the_text_engine() {
     text_layer(&mut s, "type");
     assert!(has_type_layers(&s.active().unwrap().doc));
 }
+
+#[test]
+fn warp_text_and_opentype_controls_reject_malformed_values_without_edits() {
+    let mut s = session(8);
+    let id = text_layer(&mut s, "ABCD");
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"style": 7}),
+        json!({"style": "arc", "bend": "50"}),
+        json!({"style": "arc", "horizontalDistortion": 101}),
+        json!({"style": "arc", "orientation": "diagonal"}),
+    ] {
+        assert!(s.execute("type.warpText", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    for params in [
+        json!({"on": "true"}),
+        json!({"range": [3, 1]}),
+        json!({"range": ["start", 3]}),
+        json!({"range": [0, 2, 3]}),
+    ] {
+        assert!(s.execute("type.openType.standardLigatures", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    assert!(s.active().unwrap().doc.layer(id).is_some());
+}
