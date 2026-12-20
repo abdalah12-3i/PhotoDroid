@@ -7,6 +7,23 @@ use super::{DialogKind, Map, PhotocraftApp, Value, json};
 /// File › Open EXR Parts…: pick an EXR, then choose the parts and channel groups that become
 /// the layers of one document (a Maya/Arnold render writes one part per AOV). The dialog is
 /// a plain command form, so the control channel can drive the same selection headlessly.
+fn open_as_picker(app: &mut PhotocraftApp) -> Result<Value, String> {
+    let initial_dir = crate::file_dialog::last_used_dir(&app.ui.recent_files);
+    app.ask_file(crate::file_dialog::FileDialogRequest::Open { multiple: false, initial_dir, extensions: None }, |app, answer| match answer {
+        crate::file_dialog::FileDialogAnswer::Paths(mut paths) if paths.len() == 1 => {
+            let path = crate::file_open::absolute(&paths.remove(0));
+            app.run("file.openAs", json!({"path": path}))
+        }
+        crate::file_dialog::FileDialogAnswer::Contents(name, bytes) => {
+            let result = photocraft_engine::file_cmds::open_bytes_as(&mut app.session, &name, &bytes, None, None).map_err(|e| e.to_string());
+            if result.is_ok() { app.sync_views(); }
+            result
+        }
+        crate::file_dialog::FileDialogAnswer::Paths(paths) => Err(format!("Open As expects exactly one file, but the picker returned {} files", paths.len())),
+        _ => Err("the file picker returned an unexpected answer for Open As".into()),
+    })
+}
+
 fn open_exr_parts_dialog(app: &mut PhotocraftApp) -> Option<Result<Value, String>> {
     Some(app.pick_file_bytes_filtered(&["exr"], |app, name, _bytes| {
         let info = app.run("file.exrParts", json!({"path": name})).map_err(|e| e.to_string())?;
@@ -344,7 +361,7 @@ pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, para
     let label = photocraft_engine::commands::find(id).map_or(id, |c| c.label);
     let dialog = |app: &mut PhotocraftApp, fields: Value, choices: Value| Some(Ok(json!({"dialog": form(app, id, label, fields, choices)})));
     match id {
-        "file.openAs" => Some(app.open_dialog_file()),
+        "file.openAs" => Some(open_as_picker(app)),
         "file.openAsSmartObject" => Some(app.open_dialog_as_smart_object()),
         "file.openExrParts" => open_exr_parts_dialog(app),
         "file.saveACopy" => Some(save_a_copy(app)),
