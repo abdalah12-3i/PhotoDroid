@@ -414,7 +414,17 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "pattern.import";
     // A file on disk, or its bytes (a dropped file, the web build).
-    let bytes = match (p.get("path").and_then(Value::as_str), p.get("data").and_then(Value::as_str)) {
+    let path = match p.get("path").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "`path` must be a non-empty string")),
+    };
+    let data = match p.get("data").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) if !value.is_empty() => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "`data` must be a non-empty base64 string")),
+    };
+    let bytes = match (path, data) {
         (Some(path), _) => std::fs::read(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?,
         (None, Some(b64)) => photocraft_paint::tile::b64_decode(b64).ok_or_else(|| bad(cmd, "`data` is not base64"))?,
         (None, None) => return Err(bad(cmd, "missing `path` (.pat file) or `data`")),
