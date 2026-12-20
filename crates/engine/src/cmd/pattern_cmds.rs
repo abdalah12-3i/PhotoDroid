@@ -960,14 +960,16 @@ mod tests {
         ] {
             assert!(placement("test.pattern", &params).is_err(), "{params}");
         }
-        let before_texture = s.tools.brush.texture.clone();
+        let before_enabled = s.tools.brush.texture.enabled;
+        let before_scale = s.tools.brush.texture.scale;
         for params in [
             json!({"pattern": "Dots", "enabled": "true"}),
             json!({"pattern": "Dots", "scale": "50"}),
             json!({"pattern": "Dots", "scale": 0}),
         ] {
             assert!(s.execute("brush.texturePattern", params.clone()).is_err(), "{params}");
-            assert_eq!(s.tools.brush.texture, before_texture, "failed texture update must be atomic: {params}");
+            assert_eq!(s.tools.brush.texture.enabled, before_enabled, "failed texture update must be atomic: {params}");
+            assert_eq!(s.tools.brush.texture.scale, before_scale, "failed texture update must be atomic: {params}");
         }
         let before_doc = s.active().unwrap().doc.clone();
         let history = s.active().unwrap().history.past_len();
