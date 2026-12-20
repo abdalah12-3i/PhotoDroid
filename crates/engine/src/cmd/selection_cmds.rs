@@ -386,7 +386,7 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let selected = s.edit("Selection Brush", |doc, _| {
-        doc.selection = sel::combine_band(doc.selection.as_ref(), &mask, bounds, mode(p));
+        doc.selection = sel::combine_band(doc.selection.as_ref(), &mask, bounds, selection_mode);
         Ok(doc.selection.is_some())
     })?;
     Ok(json!({ "selected": selected }))
