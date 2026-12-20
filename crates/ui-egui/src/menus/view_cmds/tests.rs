@@ -1187,6 +1187,34 @@ fn every_arranged_tile_has_rulers() {
 }
 
 #[test]
+fn open_as_uses_a_single_file_picker_and_executes_the_open_as_command() {
+    let dir = std::env::temp_dir().join(format!("photocraft-open-as-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("source.png");
+    let mut source = photocraft_engine::Session::new();
+    source.execute("file.new", json!({"width": 12, "height": 10, "background": "#4080c0"})).unwrap();
+    source.execute("file.saveACopy", json!({"path": path.to_string_lossy()})).unwrap();
+
+    let (show, asked) = crate::file_dialog::fake(vec![Some(crate::file_dialog::FileDialogAnswer::Paths(vec![
+        path.to_string_lossy().into_owned()
+    ]))]);
+    let (mut app, ctx) = app_with(0);
+    app.services.file_dialog = Some(show);
+    assert_eq!(menu(&mut app, &ctx, "file.openAs", json!({})).unwrap()["fileDialog"], "open");
+    app.poll_file_dialog(&ctx, None);
+
+    assert!(matches!(
+        asked.borrow().as_slice(),
+        [crate::file_dialog::FileDialogRequest::Open { multiple: false, .. }]
+    ));
+    assert_eq!(app.session.documents().len(), 1);
+    let opened = app.session.active().unwrap();
+    assert_eq!(opened.doc.name, "source.png");
+    assert_eq!(opened.path.as_deref(), Some(path.to_string_lossy().as_ref()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn file_info_dialog_reports_engine_errors_instead_of_silently_disappearing() {
     let (mut app, ctx) = app_with(0);
     assert!(matches!(
