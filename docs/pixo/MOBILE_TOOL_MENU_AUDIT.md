@@ -550,3 +550,12 @@ This pass moved beyond retouching into the shared drawing and core editing comma
 - Adjustment Brush rejects malformed kind, erase and adjustment payload types before it can create a new adjustment layer.
 
 Regression-test source was added for Image Size/Canvas Size/Crop/Trim, Warp parameter parsing, destructive adjustments and Adjustment Brush pre-creation validation. As elsewhere in this pass, tests and compilation have not been run; no APK or device verification was performed.
+
+### Type and typography command pass
+
+- Type creation now rejects non-string text, empty/invalid names and malformed paragraph boxes instead of silently falling back to point text.
+- Type editing validates replace/runs character ranges, text types, geometry arrays, positive paragraph dimensions and antialias mode before editing; malformed transform arrays no longer partially apply.
+- Warp Text validates style, bend/distortion numbers and horizontal/vertical orientation.
+- OpenType toggles validate explicit on/off and character ranges. Paste Lorem Ipsum validates its new-layer flag and point size.
+
+Regression-test source covers malformed type creation/editing, Warp Text and OpenType options with document/history unchanged on rejection. Tests remain unrun.
