@@ -146,6 +146,9 @@ pub struct ToolOptions {
     /// Freeform Pen › Curve Fit: how far (px) the fitted path may stray from the pointer trace.
     #[serde(default = "default_curve_fit")]
     pub curve_fit: f32,
+    /// Freeform Pen › Magnetic: snap the fitted trace to image edges.
+    #[serde(default)]
+    pub freeform_magnetic: bool,
     /// Pen › Auto Add/Delete: a Pen click on a segment of the active path adds an anchor there,
     /// on one of its anchors deletes it (#4144).
     #[serde(default = "yes")]
@@ -539,6 +542,7 @@ impl Default for ToolOptions {
             arrow_length: 50.0,
             arrow_concavity: 0.0,
             curve_fit: default_curve_fit(),
+            freeform_magnetic: false,
             pen_auto_add_delete: true,
             pen_rubber_band: true,
             marquee_style: default_marquee_style(),
