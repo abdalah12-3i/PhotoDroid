@@ -2721,3 +2721,51 @@ fn live_history_and_pattern_strokes_stop_at_the_canvas_edge() {
         assert_eq!(bounds(true), bounds(false), "{cmd}: the live stroke stays where it was drawn");
     }
 }
+
+/// Retouch commands reject malformed samples instead of filter-mapping them away into a shorter
+/// but apparently successful stroke.
+#[test]
+fn retouch_commands_reject_malformed_stroke_points_atomically() {
+    let mut s = session(32, 32, 8, "rgb");
+    paint_layer(&mut s, texture);
+    let before = layer_pixels(&s);
+    let history = s.active().unwrap().history.past_len();
+    let malformed = [
+        json!([[5, 5], ["bad", 6]]),
+        json!([[5, 5, "pressure"]]),
+        json!([[5, 5, 1.5]]),
+        json!([[5, 5, 1.0, 0.0]]),
+        json!([[5, 5], null]),
+    ];
+    for cmd in ["paint.cloneStamp", "paint.healingBrush", "paint.spotHealing", "paint.remove", "paint.blur"] {
+        for points in &malformed {
+            assert!(s.execute(cmd, json!({"points": points, "size": 10})).is_err(), "{cmd}: {points}");
+            assert_eq!(layer_pixels(&s), before, "{cmd}: malformed samples changed pixels");
+            assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: malformed samples changed history");
+        }
+    }
+}
+
+/// Shared retouch brush overrides are checked before clamping/defaulting, so strings, nulls,
+/// infinities and out-of-range values cannot silently become a different brush.
+#[test]
+fn retouch_commands_reject_malformed_brush_overrides_atomically() {
+    let mut s = session(32, 32, 8, "rgb");
+    paint_layer(&mut s, texture);
+    let before = layer_pixels(&s);
+    let history = s.active().unwrap().history.past_len();
+    let invalid = [
+        ("size", json!("10")),
+        ("hardness", json!(null)),
+        ("opacity", json!(101)),
+        ("flow", json!(0)),
+        ("spacing", json!(1001)),
+    ];
+    for (key, value) in invalid {
+        let mut params = json!({"points": [[5, 5]], "size": 10});
+        params[key] = value;
+        assert!(s.execute("paint.remove", params).is_err(), "{key}");
+        assert_eq!(layer_pixels(&s), before, "{key}: malformed brush changed pixels");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{key}: malformed brush changed history");
+    }
+}
