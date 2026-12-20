@@ -35,7 +35,7 @@ fn indicates_param(v: Option<&Value>) -> Option<ColorIndicates> {
 }
 
 fn color_value(cmd: &str, p: &Value, key: &str) -> Result<Option<Color>> {
-    if p.get(key).is_none() {
+    if p.get(key).filter(|v| !v.is_null()).is_none() {
         return Ok(None);
     }
     let c = crate::commands::color_param(cmd, p, key, [1.0, 0.0, 0.0, 1.0])?;
@@ -53,7 +53,7 @@ pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
     let name = optional_name(cmd, p)?;
     let indicates = match p.get("indicates").filter(|v| !v.is_null()) {
         None => None,
-        Some(Value::String(value)) => indicates_param(Some(&Value::String(value.clone()))).ok_or_else(|| bad(cmd, "`indicates` must be masked or selected"))?,
+        Some(Value::String(value)) => Some(indicates_param(Some(&Value::String(value.clone()))).ok_or_else(|| bad(cmd, "`indicates` must be masked or selected"))?),
         Some(_) => return Err(bad(cmd, "`indicates` must be a string")),
     };
     let color = color_value(cmd, p, "color")?;
