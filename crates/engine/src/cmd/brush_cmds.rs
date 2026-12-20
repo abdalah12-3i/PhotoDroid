@@ -806,6 +806,9 @@ fn mixer_clean(s: &mut Session, _: &Value) -> Result<Value> {
 /// foreground colour is left alone. Over transparency or off the canvas nothing is loaded.
 fn mixer_load_pixel(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "paint.mixerLoad";
+    if p.get("sampleAllLayers").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "sampleAllLayers must be a boolean"));
+    }
     let coord = |k: &str| {
         let v = p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
         v.ok_or_else(|| bad(cmd, format!("`{k}` must be a finite number (document pixels)")))
@@ -851,6 +854,15 @@ fn color_replacement_setup(s: &Session, p: &Value) -> Result<(Stroke, ReplaceSet
         && crate::color_channels::explicit(p, s.active().map_or(0, |st| crate::channel_cmds::color_count(&st.doc)))?.is_none()
     {
         return Err(bad(cmd, format!("Color Replacement paints layer pixels only (`target` {t} is not \"pixels\")")));
+    }
+    if p.get("antiAlias").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "antiAlias must be a boolean"));
+    }
+    if let Some(value) = p.get("tolerance") {
+        let tolerance = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "tolerance must be a finite number"))?;
+        if !(0.0..=100.0).contains(&tolerance) {
+            return Err(bad(cmd, "tolerance must be between 0 and 100"));
+        }
     }
     let pts = parse_points(p, cmd)?;
     let brush = resolve_brush(s, p, cmd)?;
