@@ -1218,3 +1218,10 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Photomerge now validates layout, boolean options, focal length, and a positive integer memory budget before loading sources.
 - Merge to HDR Pro now validates mode, method, alignment/ghost-removal flags, tone-mapping numeric ranges, explicit EV arrays, and ghost-base index before allocating the additional full-image working buffers. Malformed exposure values are no longer silently converted to 0 EV.
 - Added source regression coverage for malformed source arrays and representative Photomerge/HDR options. Tests have not been run.
+
+### File > Automate > Lens Correction / Filter > Adaptive Wide Angle
+
+- New Lens Correction commands and the Lens Correction batch route now validate boolean flags, numeric ranges, profile/edge choices, and the optional straighten-line geometry before applying filters or starting a batch. Stored smart-filter reapplication keeps its existing compatibility parser.
+- Lens Correction batch now rejects malformed/empty format, output folder, and quality values rather than silently selecting the default format or relying on later encoder clamping.
+- Adaptive Wide Angle now rejects unsupported interpolation values instead of silently falling back to bicubic. Its structured parameter deserialization and documented scale/crop safety clamps remain in place.
+- Added source regression coverage for Lens Correction settings. Tests remain unexecuted.
