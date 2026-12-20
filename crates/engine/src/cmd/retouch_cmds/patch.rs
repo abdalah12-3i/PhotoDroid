@@ -159,6 +159,8 @@ struct Plan {
 }
 
 fn plan(s: &Session, p: &Value) -> Result<Plan> {
+    super::checked_string(p, "mode", CMD)?;
+    super::checked_bool(p, "sampleAllLayers", CMD)?;
     let mode = match string(p, "mode", "source") {
         "source" => PatchMode::Source,
         "destination" => PatchMode::Destination,
