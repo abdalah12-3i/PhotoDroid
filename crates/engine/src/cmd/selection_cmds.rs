@@ -19,6 +19,8 @@ mod color_range_performance;
 mod color_range_window_tests;
 #[cfg(test)]
 mod wand_seed_outside_tests;
+#[cfg(test)]
+mod selection_brush_mode_tests;
 
 fn has_doc(s: &Session) -> std::result::Result<(), String> {
     s.active().map(|_| ()).ok_or_else(|| "no document open".into())
