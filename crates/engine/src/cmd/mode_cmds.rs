@@ -48,10 +48,6 @@ fn finite_num(p: &Value, cmd: &str, key: &str, default: f64) -> Result<f64> {
     }
 }
 
-fn str_or<'a>(p: &'a Value, key: &str, default: &'a str) -> &'a str {
-    p.get(key).and_then(Value::as_str).unwrap_or(default)
-}
-
 type Enabled = std::result::Result<(), String>;
 
 fn has_doc(s: &Session) -> Enabled {
