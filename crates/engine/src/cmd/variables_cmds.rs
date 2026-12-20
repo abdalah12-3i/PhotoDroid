@@ -433,6 +433,14 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
         return Err(bad("file.import.variableDataSets", "empty CSV"));
     }
     let named = header[0].trim().is_empty() || header[0].eq_ignore_ascii_case("dataset");
+    let start = if named { 1 } else { 0 };
+    let mut columns = std::collections::HashSet::new();
+    for var in header.iter().skip(start).filter(|var| vars.def(var).is_some()) {
+        if !columns.insert(var.as_str()) {
+            return Err(bad("file.import.variableDataSets", format!("duplicate variable column {var}")));
+        }
+    }
+    let mut set_names = std::collections::HashSet::new();
     let mut sets = Vec::new();
     for (row, record) in records.enumerate() {
         let cells = split_csv(record, delim);
@@ -441,11 +449,16 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
         } else {
             format!("Data Set {}", row + 1)
         };
-        let start = if named { 1 } else { 0 };
+        if !set_names.insert(name.clone()) {
+            return Err(bad("file.import.variableDataSets", format!("row {} duplicates data-set name {name}", row + 2)));
+        }
         let mut values = Vec::new();
         for (ci, var) in header.iter().enumerate().skip(start) {
             let Some(cell) = cells.get(ci) else { continue };
             let Some(def) = vars.def(var) else { continue };
+            if matches!(def.kind, VarKind::PixelReplacement { .. }) && cell.trim().is_empty() {
+                continue;
+            }
             let value = match def.kind {
                 VarKind::Visibility => {
                     let visible = match cell.trim().to_ascii_lowercase().as_str() {
