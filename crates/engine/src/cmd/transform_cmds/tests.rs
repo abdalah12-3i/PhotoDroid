@@ -1017,3 +1017,19 @@ fn step_name_transform_path_is_the_only_name_taken() {
     }
     assert_eq!(s.active().unwrap().history.past_len(), steps, "a refused name changes nothing");
 }
+
+#[test]
+fn transform_accepts_documented_bicubic_aliases_and_rejects_unknown_interpolation() {
+    for interpolation in ["bicubicSharper", "bicubicSmoother", "bicubicAutomatic"] {
+        let mut s = session();
+        s.execute("edit.transform", json!({"scaleX": 110, "interpolation": interpolation})).unwrap();
+    }
+    for interpolation in [json!("nearest-neighbor"), json!(42), json!(true)] {
+        let mut s = session();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("edit.transform", json!({"scaleX": 110, "interpolation": interpolation})).is_err());
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}
