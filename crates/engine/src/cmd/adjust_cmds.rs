@@ -655,7 +655,8 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
         "points": p.get("points").cloned().unwrap_or(Value::Null),
         "target": "mask",
         "color": color,
-        "erase": false
+        "erase": false,
+        "historyName": "Adjustment Brush"
     });
     for key in ["size", "hardness", "opacity", "flow", "zoom", "seed", "brush", "preset"] {
         if let Some(value) = p.get(key) {
