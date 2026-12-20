@@ -1237,3 +1237,5 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - ABR brush, image-brush and GRD gradient import now reject malformed `replace`/`select` flags before reading files or starting background work.
 - Export As confirmation validates all supplied settings before remembering them or opening the destination picker, and rejects malformed selected-layer ID arrays instead of silently dropping invalid IDs.
 - Added source regression cases for print, package, Illustrator export, LUT export, preset imports, and Export As validation. Tests have not been run.
+
+- Print dialog defaults were checked against the actual UI seed: empty `printer` and `output` strings are intentional (default printer / no PDF destination) and remain valid; a regression source case covers the seeded Print dialog values. Manual `top`/`left` offsets retain their existing strict null rejection.
