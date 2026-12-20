@@ -156,6 +156,13 @@ fn styles_survive_typing_and_save() {
 }
 
 #[test]
+fn style_list_propagates_invalid_explicit_layer_instead_of_returning_no_current_style() {
+    let (s, _) = session("Hello");
+    let error = s.execute("type.characterStyle.list", json!({"layer": "Missing"})).unwrap_err();
+    assert!(error.to_string().contains("no layer named"), "{error}");
+}
+
+#[test]
 fn disabled_states() {
     let mut s = Session::new();
     assert!(!s.is_enabled("type.characterStyle.new"));
