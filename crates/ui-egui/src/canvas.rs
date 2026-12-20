@@ -1692,11 +1692,17 @@ fn draw_default_tool_cursor(app: &mut PhotocraftApp, ui: &mut egui::Ui, input: &
             } else {
                 let painting = app.drag.is_some();
                 let brush = &app.session.tools.brush;
-                let full = (brush.size / 2.0 * xf.zoom).max(1.0);
+                let brush_size = if tool == Tool::AdjustmentBrush { app.ui.tool_options.adjustment_brush_size } else { brush.size };
+                let full = (brush_size / 2.0 * xf.zoom).max(1.0);
                 match cur.painting {
                     PaintingCursor::Standard => egui::CursorIcon::Default,
                     PaintingCursor::Precise => crate::tool_cursor::crosshair(painter, p, 6.0, 0.0),
                     _ if painting && cur.show_only_crosshair_while_painting => crate::tool_cursor::crosshair(painter, p, 5.0, 0.0),
+                    _ if tool == Tool::AdjustmentBrush => {
+                        // This tool owns a round cursor size, independent of the pixel Brush tip.
+                        let radius = if cur.painting == PaintingCursor::NormalTip { full * 0.5 } else { full };
+                        crate::tool_cursor::circle(painter, p, radius, cur.show_crosshair_in_brush_tip)
+                    }
                     // The Pencil (and the Eraser in Pencil mode): the outline of the
                     // whole pixels its dab fills, on the pixel grid. A round tip is a
                     // disc, a tiny one the whole square (#2662). The Block-mode Eraser:
