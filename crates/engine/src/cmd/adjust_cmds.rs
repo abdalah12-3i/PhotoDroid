@@ -37,7 +37,7 @@ fn num(p: &Value, key: &str, default: f32) -> f32 {
 fn validate_numeric_params(cmd: &str, p: &Value, keys: &[&str]) -> Result<()> {
     for key in keys {
         if let Some(value) = given(p, key) {
-            if value.as_f64().filter(|n| n.is_finite()).is_none() {
+            if value.as_f64().filter(|n| n.is_finite() && n.abs() <= f64::from(f32::MAX)).is_none() {
                 return Err(bad(cmd, format!("`{key}` must be a finite number")));
             }
         }
@@ -545,10 +545,10 @@ fn match_color(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "image.adjustments.matchColor";
     validate_numeric_params(CMD, p, &["luminance", "intensity", "fade"])?;
     validate_bool_params(CMD, p, &["neutralize", "useSelectionInSource", "useSelectionInTarget"])?;
-    if p.get("source").is_some_and(|v| v.as_i64().is_none_or(|n| n < 0)) {
+    if p.get("source").is_some_and(|v| !v.is_null() && v.as_i64().map_or(true, |n| n < 0)) {
         return Err(bad(CMD, "`source` must be a non-negative document index"));
     }
-    if p.get("sourceLayer").is_some_and(|v| v.as_u64().is_none()) {
+    if p.get("sourceLayer").is_some_and(|v| !v.is_null() && v.as_u64().is_none()) {
         return Err(bad(CMD, "`sourceLayer` must be a non-negative layer ID"));
     }
     let o = MatchColor {
@@ -646,7 +646,7 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`kind` must be an adjustment name")),
     };
     validate_bool_params(CMD, p, &["erase"])?;
-    if p.get("adjustment").is_some_and(|v| !v.is_object()) {
+    if p.get("adjustment").is_some_and(|v| !v.is_null() && !v.is_object()) {
         return Err(bad(CMD, "`adjustment` must be an object"));
     }
     if !matches!(
