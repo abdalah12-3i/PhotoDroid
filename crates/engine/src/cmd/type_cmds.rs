@@ -935,6 +935,9 @@ pub(crate) fn new_text_layer(s: &Session, p: &Value, cmd: &str) -> Result<TextLa
     if p.get("text").is_some_and(|v| !v.is_string()) {
         return Err(bad(cmd, "`text` must be a string"));
     }
+    if p.get("name").is_some_and(|v| !v.is_null() && v.as_str().map_or(true, |name| name.trim().is_empty())) {
+        return Err(bad(cmd, "`name` must be a non-empty string"));
+    }
     let text = norm_text(p.get("text").and_then(Value::as_str).unwrap_or(""));
     // Type › Save Default Type Styles sets the starting styles; the colour is always
     // the foreground colour, as in Photoshop.
@@ -1068,6 +1071,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 let name = match p.get("name") {
                     None => None,
                     Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+                    Some(Value::Null) => None,
                     Some(_) => return Err(bad("type.edit", "`name` must be a non-empty string")),
                 };
                 if p.get("text").is_some_and(|v| !v.is_string()) {
@@ -1107,6 +1111,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 let point_values = checked_type_array(p, "point", 2, "type.edit")?;
                 let move_values = checked_type_array(p, "move", 2, "type.edit")?;
                 let transform_values = checked_type_array(p, "transform", 6, "type.edit")?;
+                if box_values.is_some() && point_values.is_some() {
+                    return Err(bad("type.edit", "provide `box` or `point`, not both"));
+                }
                 if let Some(v) = &box_values { if v[2] <= 0.0 || v[3] <= 0.0 { return Err(bad("type.edit", "box width and height must be positive")); } }
                 if let Some(value) = p.get("antialias") {
                     let name = value.as_str().ok_or_else(|| bad("type.edit", "`antialias` must be a string"))?;
@@ -1202,7 +1209,7 @@ pub fn specs() -> Vec<CommandSpec> {
                             "crisp" => AntiAlias::Crisp,
                             "strong" => AntiAlias::Strong,
                             "smooth" => AntiAlias::Smooth,
-                            _ => unreachable!(),
+                            _ => AntiAlias::Smooth,
                         };
                     }
                     // The rename lands in the same undo step as the edit (#497).
