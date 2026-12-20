@@ -548,4 +548,37 @@ mod tests {
         assert_eq!(s.execute("type.info", json!({"layer": id})).unwrap()["text"], "x\ny");
         assert_eq!(s.execute("type.caret", json!({"layer": id, "index": inserted["caret"]})).unwrap()["index"], inserted["caret"]);
     }
+
+    #[test]
+    fn spelling_check_rejects_malformed_filters_and_action_options() {
+        let (mut s, _) = session("Teh quick");
+        for params in [
+            json!({"ignore": "Teh"}),
+            json!({"ignore": ["Teh", 7]}),
+            json!({"suggestions": "5"}),
+            json!({"suggestions": 101}),
+            json!({"allLayers": "false"}),
+            json!({"action": 7}),
+            json!({"action": "suggest", "word": 7}),
+            json!({"action": "removeFromDictionary"}),
+        ] {
+            assert!(s.execute("edit.checkSpelling", params.clone()).is_err(), "{params}");
+        }
+    }
+
+    #[test]
+    fn insert_glyph_rejects_malformed_positions_and_labels() {
+        let (mut s, id) = session("Hello");
+        for params in [
+            json!({"layer": id, "text": "!", "range": [0]}),
+            json!({"layer": id, "text": "!", "range": ["0", 1]}),
+            json!({"layer": id, "text": "!", "at": "2"}),
+            json!({"layer": id, "text": "!", "at": 1, "range": [0, 1]}),
+            json!({"layer": id, "text": "!", "label": 7}),
+        ] {
+            assert!(s.execute("type.insertText", params.clone()).is_err(), "{params}");
+            assert_eq!(text_of(&s, id), "Hello");
+        }
+    }
+
 }
