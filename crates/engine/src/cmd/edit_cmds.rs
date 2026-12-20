@@ -1105,11 +1105,17 @@ fn edit_guide(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// View › New Guide / guide moves (undoable, like Photoshop's "New Guide"/"Move Guide" states).
 fn guide_cmd(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
+    let cmd = match op {
+        "new" => "view.newGuide",
+        "move" => "view.moveGuide",
+        "delete" => "view.deleteGuide",
+        _ => "view.clearGuides",
+    };
     let vertical = match p.get("orientation") {
         None | Some(Value::Null) => false,
         Some(Value::String(orientation)) if orientation == "horizontal" => false,
         Some(Value::String(orientation)) if orientation == "vertical" => true,
-        Some(_) => return Err(EngineError::BadParams { cmd: "view.guide".into(), msg: "orientation must be horizontal or vertical".into() }),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "orientation must be horizontal or vertical".into() }),
     };
     // Move Guide can turn the guide (⌥ while dragging it, as in Photoshop): `toOrientation`.
     let to_vertical = match p.get("toOrientation").map(|v| v.as_str()) {
