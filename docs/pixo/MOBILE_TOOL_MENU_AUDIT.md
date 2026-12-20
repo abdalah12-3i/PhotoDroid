@@ -162,6 +162,8 @@ The source also provides:
 
 ## Tool option state found in source
 
+Adjustment Brush options are now persisted independently from the pixel Brush: adjustment kind, size, hardness, opacity and mask erase mode. Numerical adjustment parameters are edited on the resulting adjustment layer through Properties.
+
 The per-tool options state includes, among others:
 - Selection: tolerance, contiguous, anti-alias, feather, marquee and slice sizing modes.
 - Object selection: Object Finder.
