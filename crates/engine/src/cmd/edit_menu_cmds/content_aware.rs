@@ -336,9 +336,10 @@ pub fn content_aware_plan_with(doc: &Document, id: LayerId, p: &Value, cmd: &str
     // Photoshop's Sample All Layers checkbox is off unless the caller asks. When the active
     // layer has no pixels in the window there is nothing to sample, so that case uses the
     // visible composite (#4026). An explicit false still reads only this layer.
-    let sample_all = match p.get("sampleAllLayers").and_then(Value::as_bool) {
-        Some(v) => v,
-        None => surf.content_bounds().intersect(&window).is_empty(),
+    let sample_all = match p.get("sampleAllLayers") {
+        None | Some(Value::Null) => surf.content_bounds().intersect(&window).is_empty(),
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "sampleAllLayers must be true or false")),
     };
     let n = fmt.channels();
     // Refuse a window too large to read before allocating for it, whatever the sampling (#963).
