@@ -208,7 +208,11 @@ fn active_path(s: &Session, name: &str) -> Result<Path> {
 }
 
 fn enable(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = p.get("name").and_then(Value::as_str).unwrap_or("work");
+    let name = match p.get("name") {
+        None | Some(Value::Null) => "work",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(EngineError::BadParams { cmd: "paint.symmetryFromPath".into(), msg: "`name` must be work, layer or a saved path name".into() }),
+    };
     let axis = SymmetryAxis::from_path(name.to_owned(), &active_path(s, name)?)?;
     let count = axis.segments.len();
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
