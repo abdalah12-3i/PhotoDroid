@@ -498,8 +498,17 @@ pub(super) fn live_from_params(cmd: &str, kind: &str, p: &Value, prev: Option<&L
                     _ => (false, false, 52.0, 50.0, 0.0),
                 };
                 let dim = |key: &str, fallback: f64, min: f64, max: f64| -> Result<f64> {
-                    let value = checked_number(key, fallback, min, max)?;
-                    let preserved_scaled_size = p.get(key).filter(|v| !v.is_null()).is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
+                    let provided = p.get(key).filter(|v| !v.is_null());
+                    let value = match provided {
+                        None => fallback,
+                        Some(value) => value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                            .ok_or_else(|| bad(cmd, format!("`{key}` must be within {min}..={max}")))?,
+                    };
+                    // Preserve scaled arrowhead dimensions when editing unrelated properties.
+                    let preserved_scaled_size = provided.is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
+                    if !value.is_finite() || (!preserved_scaled_size && !(min..=max).contains(&value)) {
+                        return Err(bad(cmd, format!("`{key}` must be within {min}..={max}")));
+                    }
                     Ok(if preserved_scaled_size { value.max(min) } else { value })
                 };
                 let flag = |key: &str, fallback: bool| -> Result<bool> {
