@@ -820,6 +820,8 @@ fn variable_import_rejects_bad_delimiters_and_visibility_cells() {
     }
     let error = s.execute("file.import.variableDataSets", json!({"path": csv})).unwrap_err().to_string();
     assert!(error.contains("invalid visibility value"), "{error}");
+    assert!(import_data_sets_text(&mut s, "DataSet,showBadge\\nSame,true\\nSame,false\\n", &json!({})).is_err());
+    assert!(import_data_sets_text(&mut s, "DataSet,showBadge,showBadge\\nSame,true,false\\n", &json!({})).is_err());
     assert!(doc(&s).variables.data_sets.is_empty());
 }
 
