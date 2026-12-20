@@ -161,10 +161,22 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     let s = &mut app.ui.shell;
     Some(match id {
         "window.panel.modifierKeys" => {
-            let visible = toggle_bool(params, "show", s.modifier_keys)?;
-            let shift = optional_bool(params, "shift")?;
-            let command = optional_bool(params, "command")?;
-            let alt = optional_bool(params, "alt")?;
+            let visible = match toggle_bool(params, "show", s.modifier_keys) {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            };
+            let shift = match optional_bool(params, "shift") {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            };
+            let command = match optional_bool(params, "command") {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            };
+            let alt = match optional_bool(params, "alt") {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            };
             s.modifier_keys = visible;
             if let Some(value) = shift { s.sticky_shift = value; }
             if let Some(value) = command { s.sticky_command = value; }
@@ -172,7 +184,10 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
             Ok(json!({"visible": s.modifier_keys, "shift": s.sticky_shift, "command": s.sticky_command, "alt": s.sticky_alt}))
         }
         "window.workspace.lockWorkspace" => {
-            let on = toggle_bool(params, "on", app.session.prefs().workspace_locked)?;
+            let on = match toggle_bool(params, "on", app.session.prefs().workspace_locked) {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            };
             app.session.prefs.edit(|p| p.workspace_locked = on);
             if let Some(workspace) = app.ui.docking.as_mut() {
                 workspace.locked = on;
