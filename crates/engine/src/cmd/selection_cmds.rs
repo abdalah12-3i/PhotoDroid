@@ -1162,6 +1162,11 @@ fn lasso(s: &mut Session, p: &Value) -> Result<Value> {
     // The Patch and Content-Aware Move tools draw with this command and send their own name as
     // `historyName`, so the plain Lasso tool keeps "Lasso".
     // A bad name is refused even when `polygonal` picks the step's name.
+    if let Some(value) = p.get("polygonal") {
+        if !value.is_boolean() {
+            return Err(bad("polygonal must be a boolean".into()));
+        }
+    }
     let named = match p.get("historyName") {
         None | Some(Value::Null) => None,
         Some(Value::String(n)) if history_name(n).is_some() => history_name(n),
@@ -1190,7 +1195,17 @@ fn history_name(n: &str) -> Option<&str> {
 /// one history step called `label`.
 pub(crate) fn polygon_selection(s: &mut Session, cmd: &str, label: &str, pts: &[(f32, f32)], p: &Value) -> Result<Value> {
     let selection_mode = checked_mode(p, cmd)?;
-    let feather = f(p, "feather", 0.0);
+    if let Some(value) = p.get("antiAlias") {
+        if !value.is_boolean() {
+            return Err(EngineError::BadParams { cmd: cmd.into(), msg: "antiAlias must be a boolean".into() });
+        }
+    }
+    let feather = match p.get("feather") {
+        None => 0.0,
+        Some(value) => value.as_f64().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(), msg: "feather must be numeric".into(),
+        })? as f32,
+    };
     // Select › Modify › Feather's range.
     if !(0.0..=1000.0).contains(&feather) {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "feather must be a number in 0..1000".into() });
