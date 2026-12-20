@@ -330,3 +330,26 @@ fn live_background_eraser_refuses_what_the_command_refuses() {
     }
     assert!(live_background_eraser(&Session::new(), &json!({"points": [[0, 0]]})).is_err());
 }
+
+#[test]
+fn eraser_boolean_options_reject_wrong_types_without_editing() {
+    for params in [
+        json!({"x": 2, "y": 2, "antiAlias": "false"}),
+        json!({"x": 2, "y": 2, "contiguous": 0}),
+        json!({"x": 2, "y": 2, "sampleAllLayers": "yes"}),
+    ] {
+        let mut s = session("rgb", 8);
+        let before = surface(&s).clone();
+        let history = history_len(&s);
+        assert!(s.execute("paint.magicEraser", params.clone()).is_err(), "{params}");
+        assert_eq!(surface(&s), &before);
+        assert_eq!(history_len(&s), history);
+    }
+    let mut s = session("rgb", 8);
+    let before = surface(&s).clone();
+    let history = history_len(&s);
+    let params = json!({"points": [[20, 20]], "protectForegroundColor": "true"});
+    assert!(s.execute("paint.backgroundEraser", params.clone()).is_err(), "{params}");
+    assert_eq!(surface(&s), &before);
+    assert_eq!(history_len(&s), history);
+}
