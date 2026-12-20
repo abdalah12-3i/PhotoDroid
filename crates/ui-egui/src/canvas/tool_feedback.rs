@@ -56,28 +56,15 @@ pub fn is_selection_tool(tool: Tool) -> bool {
 /// The effective selection mode of `tool` for the options-bar mode `bar` (0 New, 1 Add,
 /// 2 Subtract, 3 Intersect) and the held modifiers: exactly what the tool's gesture will use.
 pub fn selection_mode(tool: Tool, bar: u8, m: egui::Modifiers) -> &'static str {
-    match tool {
-        // Object Selection: ⌥ subtracts, ⇧ adds (see `retouch_ui::finish_object_selection`).
-        Tool::ObjectSelection => {
-            if m.alt {
-                "subtract"
-            } else if m.shift {
-                "add"
-            } else {
-                "replace"
-            }
-        }
-        _ => {
-            if m.shift && m.alt {
-                "intersect"
-            } else if m.shift {
-                "add"
-            } else if m.alt {
-                "subtract"
-            } else {
-                ["replace", "add", "subtract", "intersect"][bar.min(3) as usize]
-            }
-        }
+    let _ = tool; // The four combine modes are shared by all selection tools.
+    if m.shift && m.alt {
+        "intersect"
+    } else if m.shift {
+        "add"
+    } else if m.alt {
+        "subtract"
+    } else {
+        ["replace", "add", "subtract", "intersect"][bar.min(3) as usize]
     }
 }
 
