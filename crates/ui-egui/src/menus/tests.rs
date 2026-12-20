@@ -15,6 +15,7 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
         "file.open",
         "file.import.videoFramesToLayers",
         "file.import.variableDataSets",
+        "file.import.notes",
         "file.save",
         "file.saveAs",
     ] {
@@ -26,6 +27,17 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
         let result = invoke(&mut app, &ctx, id, json!({"path": "   "}));
         assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
     }
+}
+
+#[test]
+fn import_notes_menu_opens_a_filtered_file_picker() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    app.run("file.new", json!({"width": 32, "height": 32})).unwrap();
+    app.services.file_dialog = Some(Box::new(|_, _, _| {}));
+    let ctx = egui::Context::default();
+    let result = invoke(&mut app, &ctx, "file.import.notes", json!({})).unwrap();
+    assert_eq!(result, json!({"fileDialog": "open"}));
+    assert!(app.file_dialog_open());
 }
 
 #[test]
