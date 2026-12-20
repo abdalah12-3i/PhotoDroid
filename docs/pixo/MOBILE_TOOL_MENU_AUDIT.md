@@ -892,3 +892,46 @@ The deferred Remove commit previously removed queued strokes and cleared their p
 - Heavy selection/retouch jobs need cancellation, progress, memory and thermal/performance checks on the target Android device.
 - Preview/commit pixel parity and visual quality for content-aware operations cannot be established from source inspection alone.
 - Tests listed in the repository remain test-source evidence only. No tests, build, CI, APK installation or device checks were run.
+
+## Crop / Transform and File–Edit–Image menu routing pass — 2026-12-20
+
+**Source inspected (no tests executed):**
+- Crop UI: `tools/crop_ui.rs`, `crop_mode.rs`, `perspective_crop_ui.rs`, `crop_ui/tests.rs`, and perspective-crop UI tests.
+- Transform UI: `tools/transform_tool.rs`, `transform_tool/pointer.rs`, `transform_tool/commit.rs`, and `transform_tool/tests.rs`.
+- Menu shell: `menu_catalog.rs`, `menus/items.rs`, `menus/state.rs`, `menus/invoke.rs`, `menus/parity.rs`, and `menus/tests.rs`.
+- Engine: `cmd/image_cmds.rs`, `cmd/transform_cmds.rs`, `cmd/perspective_crop_cmds.rs`, `cmd/file_cmds.rs`, and `cmd/edit_menu_cmds.rs`.
+
+### Crop and Perspective Crop
+
+- Crop UI supports classic and default modes, free/ratio/fixed W×H×resolution frames, centered/ratio resize, rotate/straighten, content-aware extension, delete-vs-retain cropped pixels, selection-bounds initialization, keyboard nudging, space-pan, autoscroll, and a separate frame Undo/Redo stack.
+- Crop UI tests cover ratio fitting, selection/canvas initialization, no-op default frames, undo/redo, reset, 8/16-bit crop, and crop option-bar behavior. Engine crop validates dimensions/coordinate overflow, checks memory budget, supports rotation/resampling/content-aware extension, preserves crop metadata, and journals the document edit.
+- Perspective Crop UI supports click-four-corners and drag-box creation, corner move, quad move, Shift/Alt constraints, invalid-coordinate rejection, stale-document cancellation, W/H/resolution options, Enter commit and Escape cancel. Its UI tests cover invalid zero-area drags, edge scrolling, temporary zoom, four-corner creation, size swap and document switching. Engine tests cover perspective rectification, sampler remapping, uncovered background and invalid quadrilaterals.
+
+### Free Transform / Warp
+
+- Transform UI has separate paths for pixel layers, multiple layers, selection, paths, frames, content-aware scale and type/warp; pointer routing covers corner/edge/pivot/rotation hit regions, outside-pasteboard acceptance, snapping, and transform-mode changes.
+- Commit keeps the transform open and preview intact when the engine rejects an operation; async warp jobs retain the session until job completion. Undo/Redo while a transform is open steps the transform box rather than document history.
+- Existing tests cover transform hit zones, rotation vs outside click, pivot, interpolation persistence, bar controls, undo/redo, multiple layers, type transforms and warp behavior. These are source tests only and have not been run.
+
+### Menu catalog and command dispatch
+
+- The menu catalog currently contains **804 rows / 665 unique command IDs** across File (71), Edit (94), Image (77), Layer (204), Type (84), Select (32), Filter (79), View (92), and Window (71); separators and repeated IDs account for the difference.
+- Menu rendering derives live state from the engine command registry plus explicit shell handlers (tool shortcuts, panel/workspace aliases, view/analysis/preset/type/timeline handlers). Unknown catalog entries remain visible but disabled rather than pretending they work.
+- Menu enablement additionally checks document/layer kind, locks, selections, pending crop/transform state, and tool-specific conditions. The existing tests check registry discoverability, selection-menu completeness, disabled/enabled command behavior, and that enabled commands perform a meaningful operation in tested cases.
+- Invocation has explicit routing for shell-owned file/export workflows, view/workspace/panel actions, type editing, interactive transform setup, paste, and pending Crop. Commands not intercepted by the shell fall through to the engine registry. Engine specs inspected confirm Image Size, Canvas Size, Crop, Trim, Duplicate, common color modes/bit depths, File automation/import/export operations and Edit operations have registered implementations. The catalog is broader than the engine-only specs because some entries are shell-owned or intentionally disabled pending support.
+- The parity module defines a non-regression floor of 663 live unique catalog commands out of the 665 unique IDs. This is a test threshold, **not** a fresh measured parity result; the parity test has not been run in this audit.
+
+### Concrete defect fixed: pending Crop falsely reported success
+
+The File/Image menu shell previously called `commit_crop`, which swallowed an engine refusal into the status bar, then unconditionally returned `{"committed":true}`. Thus automation/menu callers could receive success even when the crop was rejected and the frame was restored.
+
+**Fix committed:** added `try_commit_crop` returning `Result<bool, String>`; the keyboard/tool wrapper retains status-bar reporting, while the menu invocation now propagates the real error and returns the actual committed flag. The crop frame and its undo state are restored on refusal, and the refusal remains visible.
+
+**Regression test source added:** `image_crop_menu_propagates_a_refused_pending_crop` forces an over-limit crop and asserts the menu call errors, the frame remains, and the status bar reports the refusal. Not executed.
+
+### Remaining gaps
+
+- The full File/Edit/Image menu still needs item-by-item reconciliation of every catalog ID against the exact handler and its enabled conditions; the source pass above confirms dispatch architecture and representative command families, not every individual row.
+- Open/Save/Save As/Export/Place/Print must still be exercised through actual Android pickers/providers and Windows file dialogs, including failures, overwrite/cancel, and same-name targets.
+- Transform and crop precision, stylus/touch hit regions, and preview-vs-commit visual parity remain device/runtime checks.
+- No tests, builds, CI, APK install, or device checks were run.
