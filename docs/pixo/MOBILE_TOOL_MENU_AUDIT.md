@@ -469,3 +469,31 @@ The test is authored but unrun. The preview toggle has not been exercised on a d
 ## Remaining Pen parity gap identified — 2026-12-20
 
 The Freeform Pen options branch currently exposes Curve Fit and the Alt-click straight-segment workflow, but no Magnetic mode or its edge-detection controls. The Magnetic Lasso's width/contrast/frequency settings are a separate tool and must not be presented as Freeform Pen Magnetic support. This remains a real Photoshop parity gap; it was deliberately recorded rather than adding a nonfunctional checkbox. Implementing it requires a dedicated edge-following path-trace workflow and regression coverage, not merely reusing the Lasso UI labels.
+
+## Pen family completion pass — 2026-12-20
+
+### Magnetic Freeform Pen
+- Added a persisted `freeform_magnetic` option (off by default, preserving existing Freeform Pen behavior).
+- The Freeform Pen options bar now exposes Magnetic plus Width, Contrast, Frequency and Stylus Pressure controls, reusing the Magnetic Lasso edge detector settings rather than duplicating a second edge engine.
+- On gesture completion, the captured Freeform Pen trace is edge-snapped and curve-fitted into a vector path; Alt-marked straight segment endpoints remain unsnapped/straight. Frequency controls anchor resampling, Curve Fit controls the Bézier fit, and stylus pressure can narrow the edge-detection width.
+- The result is committed through the existing Freeform Pen owner and path commit flow; it creates a Work Path / shape path, not a pixel selection.
+- Regression-test source added for edge snapping, Alt-straight preservation, and vector-path commit.
+
+**Known limitation:** edge snapping is currently applied when the gesture is committed; the in-progress Freeform Pen preview still follows the raw pointer trace. This is not yet a complete live Magnetic Pen preview parity with Photoshop. The edge trace is bounded to 100,000 input samples and 1,000,000 generated points to avoid unbounded work on mobile.
+
+### Touch hit targets
+- Pen handle dragging now uses the same 22-point phone hit reach as Direct Selection, while desktop remains at the tighter 6-point radius.
+- Added source tests for phone-vs-desktop handle and anchor hit reach. Anchor hit radius remains 20 points on phone, 6 on desktop; Direct Selection handle/anchor hit testing uses the 22-point phone radius.
+- This validates the coordinate-space policy in source only; it does not replace stylus/finger testing at different DPIs, zooms or device densities.
+
+### Undo / redo and path conversions
+- Existing command/UI coverage was reviewed for anchor movement, handle movement/breaking, segment bending, point conversion, add/delete anchor, path-operation changes, Make Shape and one-step gesture coalescing.
+- Extended engine source tests so anchor movement explicitly checks redo and Curvature Point conversion explicitly checks undo then redo.
+- Path and shape conversions remain one-history-step operations where their existing commit flows specify that behavior. Tests are authored only and were not executed.
+
+### PSD saved-path / Work Path compatibility
+- Reviewed PSD path records (open/closed subpaths, linked/unlinked Bézier knots, fixed-point coordinates, path operations), saved path resources 2000–2997, Work Path resource 1025, import mapping and export resource generation.
+- Added an integration-test source that exports and reopens a named saved path and Work Path containing Bézier handles plus a subtract component, then performs a second PSD round-trip. Comparisons allow the expected sub-pixel drift from PSD 8.24 fixed-point coordinate storage.
+- Existing `psd_raw` preservation remains in place for unchanged imported saved paths; changed paths are regenerated from the document model. The Work Path is regenerated from the current model.
+
+**Evidence status:** source reviewed and changes/tests authored. No tests executed, no build or CI run, no APK generated, and no real Android/desktop device verification. Magnetic live-preview parity and real Photoshop interoperability still require runtime checks with representative PSD/PSB files.
