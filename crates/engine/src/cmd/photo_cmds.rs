@@ -509,9 +509,14 @@ pub(crate) fn plane_matrix(pl: &Placement, origin: (f64, f64)) -> Option<Homogra
 
 /// Photomerge's working-memory budget in bytes, from [`budget_from`]: the `memoryBudget` param,
 /// else `PHOTOCRAFT_PHOTOMERGE_BUDGET_MB`, else half of the machine's physical memory.
-fn photomerge_memory_budget(p: &Value) -> usize {
+fn photomerge_memory_budget(p: &Value, cmd: &str) -> Result<usize> {
+    let requested = match p.get("memoryBudget") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().filter(|bytes| *bytes > 0)
+            .ok_or_else(|| bad(cmd, "`memoryBudget` must be a positive integer number of bytes"))?),
+    };
     let env_mb = std::env::var("PHOTOCRAFT_PHOTOMERGE_BUDGET_MB").ok();
-    budget_from(p.get("memoryBudget").and_then(Value::as_u64), env_mb.as_deref(), crate::memory::physical_memory())
+    Ok(budget_from(requested, env_mb.as_deref(), crate::memory::physical_memory()))
 }
 
 /// The budget: `param` (bytes) wins, then `env_mb` (a budget in MiB), then half of `ram` bytes
@@ -890,21 +895,26 @@ pub(crate) fn seam_order(warped: &[Surface], reference: usize) -> Vec<usize> {
 fn photomerge(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.photomerge";
     let t0 = Stopwatch::start();
-    let layout_s = p.get("layout").and_then(Value::as_str).unwrap_or("auto");
+    let layout_s = match p.get("layout") {
+        None | Some(Value::Null) => "auto",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`layout` must be a non-empty layout name")),
+    };
     let layout =
         Layout::parse(layout_s).ok_or_else(|| bad(cmd, format!("unknown layout `{layout_s}` (auto|perspective|cylindrical|spherical|collage|reposition)")))?;
-    let blend = p.get("blend").and_then(Value::as_bool).unwrap_or(true);
-    let vignette = p.get("vignetteRemoval").and_then(Value::as_bool).unwrap_or(false);
-    let geometric = p.get("geometricCorrection").and_then(Value::as_bool).unwrap_or(false);
-    let fill = p.get("contentAwareFill").and_then(Value::as_bool).unwrap_or(false);
+    let blend = bool_param(p, "blend", true, cmd)?;
+    let vignette = bool_param(p, "vignetteRemoval", false, cmd)?;
+    let geometric = bool_param(p, "geometricCorrection", false, cmd)?;
+    let fill = bool_param(p, "contentAwareFill", false, cmd)?;
+    let focal_param = finite_param(p, "focalLength", 0.0, 0.0, 10_000.0, cmd)?;
+    let focal_param = (focal_param > 0.0).then_some(focal_param);
     // Resolved before loading: the sources are flattened and retained one at a time, so the
     // budget has to bound them before the first surface is allocated, not after they all exist.
-    let budget = photomerge_memory_budget(p);
+    let budget = photomerge_memory_budget(p, cmd)?;
     let (mut srcs, fmt, icc) = load_sources(s, p, cmd, Some(budget))?;
     if srcs.len() < 2 {
         return Err(bad(cmd, "Photomerge needs two or more images"));
     }
-    let focal_param = p.get("focalLength").and_then(Value::as_f64).filter(|f| *f > 0.0);
     let doc_name = format!("Untitled_Panorama{}", s.documents().len() + 1);
     // A background job when started with `Session::start` (#210): alignment, warping and
     // blending run on a worker, checking for cancellation between stages and images.
