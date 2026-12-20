@@ -512,6 +512,7 @@ fn content_aware_fill_takes_the_workspace_edits() {
         json!({"fillEdits": [{"op": "add", "points": [[0, 0, 1]]}]}),
         json!({"fillEdits": [{"op": "expand", "by": -3}]}),
         json!({"sampling": 42}),
+        json!({"sampleAllLayers": "true"}),
         json!({"colorAdaptation": "unknown"}),
         json!({"rotationAdaptation": "unknown"}),
         json!({"scale": "yes"}),
