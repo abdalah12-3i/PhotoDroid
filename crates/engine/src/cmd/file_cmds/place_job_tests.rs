@@ -178,6 +178,28 @@ fn an_edit_during_a_place_job_discards_the_place() {
     assert_eq!(d.history.undo_label(), Some("Poke"));
 }
 
+/// Place parameter errors identify the actual command and reject malformed frame and memory-approval values.
+#[test]
+fn place_parameter_errors_name_the_embedded_or_linked_command() {
+    for (linked, command) in [
+        (None, "file.placeEmbedded"),
+        (Some("linked.png".to_string()), "file.placeLinked"),
+    ] {
+        let mut s = session(64, 64, 8);
+        for params in [
+            json!({"approveHighMemory":"yes"}),
+            json!({"frame":"not-a-frame"}),
+        ] {
+            match place_bytes(&mut s, "input.png", gradient_png(8, 8), linked.clone(), &params) {
+                Err(EngineError::BadParams { cmd, .. }) => assert_eq!(cmd, command, "{params}"),
+                other => panic!("{command} {params}: {other:?}"),
+            }
+            assert_eq!(s.active().unwrap().doc.layers.len(), 1, "invalid parameters must not place a layer");
+            assert_eq!(s.active().unwrap().history.past_len(), 0, "invalid parameters must not add history");
+        }
+    }
+}
+
 /// Hostile input as a job is an error, never a panic, and the document is left alone.
 #[test]
 fn bad_input_as_a_place_job_fails_without_panicking() {
