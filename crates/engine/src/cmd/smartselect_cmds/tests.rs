@@ -761,3 +761,30 @@ fn smart_selection_accepts_documented_boundary_values_and_negative_object_rectan
     s.execute("select.deselect", json!({})).unwrap();
     s.execute("select.focusArea", json!({"range": 0, "noise": 1, "sampleAllLayers": true})).unwrap();
 }
+
+
+#[test]
+fn select_and_mask_rejects_malformed_options_without_mutating_document_or_history() {
+    let mut s = two_regions(8);
+    s.execute("select.rect", json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.entries();
+    for params in [
+        json!({"radius": "soft"}),
+        json!({"radius": 251}),
+        json!({"smartRadius": "yes"}),
+        json!({"smooth": -1}),
+        json!({"feather": 1001}),
+        json!({"contrast": "high"}),
+        json!({"shiftEdge": 101}),
+        json!({"decontaminate": 1}),
+        json!({"amount": 101}),
+        json!({"output": 7}),
+        json!({"target": "pixels"}),
+        json!({"sampleAllLayers": "all"}),
+    ] {
+        assert!(s.execute("select.refineEdge", params.clone()).is_err(), "{params}");
+        assert_eq!(*s.active().unwrap().doc, *before, "{params}");
+        assert_eq!(s.active().unwrap().history.entries(), history, "{params}");
+    }
+}
