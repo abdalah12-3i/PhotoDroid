@@ -122,6 +122,48 @@ fn trace(app: &mut PhotocraftApp, from: [f64; 2], to: [f64; 2], guide: &[[f64; 2
     if t.is_empty() { vec![from, to] } else { t }
 }
 
+/// Snap a Freeform Pen trace to the document's image edges. The pointer gesture remains the
+/// ordinary Freeform Pen gesture (so it keeps its captured destination and one-step commit);
+/// only the trace fitted into the final path is edge-following. Alt-marked straight segments are
+/// deliberately left straight.
+pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[usize]) -> Vec<[f64; 3]> {
+    const MAX_INPUT_POINTS: usize = 100_000;
+    let Some(first) = points.first().copied() else { return Vec::new() };
+    if !first[0].is_finite() || !first[1].is_finite() {
+        return Vec::new();
+    }
+    let mut out = vec![first];
+    let mut from = [first[0], first[1]];
+    for (index, point) in points.iter().copied().enumerate().skip(1).take(MAX_INPUT_POINTS - 1) {
+        if !point[0].is_finite() || !point[1].is_finite() {
+            continue;
+        }
+        let to = [point[0], point[1]];
+        if dist(from, to) <= 1e-6 {
+            continue;
+        }
+        if straight.binary_search(&index).is_ok() {
+            out.push(point);
+            from = to;
+            continue;
+        }
+        let s = settings(app, point[2] as f32);
+        let target = source(app).and_then(|src| src.snap(to, s)).unwrap_or(to);
+        let guide = [from, to];
+        let traced = source(app).map(|src| src.trace(from, target, &guide, s)).unwrap_or_default();
+        if traced.len() > 1 {
+            out.extend(traced.into_iter().skip(1).map(|p| [p[0], p[1], point[2]]));
+        } else {
+            out.push([target[0], target[1], point[2]]);
+        }
+        from = target;
+        if out.len() >= 1_000_000 {
+            break;
+        }
+    }
+    if out.len() < 2 { points.to_vec() } else { out }
+}
+
 /// Pointer events while the Magnetic Lasso is the tool (it takes them all).
 pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: Modifiers) -> bool {
     // A release ends the held-button spacing whoever takes it (the temporary Move included).
