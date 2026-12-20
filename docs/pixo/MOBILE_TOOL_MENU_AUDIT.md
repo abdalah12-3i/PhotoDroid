@@ -609,3 +609,7 @@ Regression-test source checks channel creation/visibility and blending rejection
 - Gradient Fill stop editing validates the explicit stop kind as color or opacity; invalid kinds no longer fall through to color-stop editing.
 
 Regression-test source covers both cases and verifies no state/history change on rejection. Tests remain unrun.
+
+### Smart Filter stack controls
+
+Smart Filter visibility, parameter replacement, blend mode/opacity and filter transfer now validate their explicit switch, object, enum and numeric types. Malformed parameters are rejected before the filter stack is changed. Regression-test source covers visibility, parameter replacement and blending with document/history unchanged on rejection; tests remain unrun.
