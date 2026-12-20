@@ -261,6 +261,21 @@ fn preview_options_validates_without_mutating_source() {
 }
 
 #[test]
+fn style_options_reject_malformed_clear_lists_without_mutating_styles() {
+    let (mut s, _) = session("Hello");
+    let id = s.execute("type.characterStyle.new", json!({"fromSelection":false,"attrs":{"size":24}})).unwrap()["id"].as_u64().unwrap();
+    let before = s.active().unwrap().doc.text_styles.clone();
+    let revision = s.active().unwrap().revision;
+
+    for clear in [json!("size"), json!(["size", 42])] {
+        let error = s.execute("type.characterStyle.set", json!({"id":id,"clear":clear})).unwrap_err();
+        assert!(error.to_string().contains("clear"), "{error}");
+        assert_eq!(s.active().unwrap().doc.text_styles, before);
+        assert_eq!(s.active().unwrap().revision, revision);
+    }
+}
+
+#[test]
 fn style_options_take_a_family_with_the_style_picked_under_it() {
     // The font menu's ">" picks a family in one of its styles: Style Options sends both.
     let (mut s, _) = session("Hello");
