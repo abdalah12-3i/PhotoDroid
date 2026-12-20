@@ -1,7 +1,7 @@
-use photocraft_doc::BlendMode;
+use photocraft_doc::{BlendMode, LayerMask};
 
 use super::enabled::{check_all_unlocked, is_mask_target, paint_surface};
-use super::layer_params::{layer_param, mask_new_layer};
+use super::layer_params::{layer_param, mask_at_depth, mask_new_layer};
 use super::{Adjustment, ColorMode, EngineError, Layer, LayerContent, Map, Result, Session, Value, json, pixels};
 
 /// Add an adjustment layer above the active one; it takes the mask `mask_new_layer` builds from `p` (a path, the selection, or the default white mask).
@@ -31,13 +31,23 @@ pub(super) fn new_adjustment(s: &mut Session, adj: Adjustment, p: &Value, cmd: &
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().ok_or_else(|| bad("`clipToPrevious` must be true or false".into()))?,
     };
+    // Internal Adjustment Brush path: create a black mask and leave the current selection intact.
+    let brush_mask = match p.get("__brushMask") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("`__brushMask` must be true or false".into())),
+    };
     let label = format!("New {} Layer", adj.label());
     let default_name = adj.label().to_string();
     let id = s.edit(&label, |doc, active| {
         let mut l = Layer::new(name.clone().unwrap_or_else(|| doc.next_layer_name(&default_name)), LayerContent::Adjustment(adj));
         l.opacity = opacity;
         l.blend = mode;
-        mask_new_layer(doc, &mut l, p, cmd, true)?;
+        if brush_mask {
+            l.mask = Some(mask_at_depth(LayerMask::hide_all(), doc.depth)?);
+        } else {
+            mask_new_layer(doc, &mut l, p, cmd, true)?;
+        }
         let id = crate::layer_place::insert_new(doc, *active, l, crate::layer_place::Place::Auto);
         crate::clip_group::settle(doc, &[id], &Default::default(), clip);
         *active = Some(id);
