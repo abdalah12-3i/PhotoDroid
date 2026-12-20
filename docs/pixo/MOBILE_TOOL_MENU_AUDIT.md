@@ -299,3 +299,11 @@ The next Smart Object implementation pass should target one of those unverified 
 - Fixed the non-feathered polygon-selection path to apply the checked `selection_mode` value, matching the feathered path. It no longer reparses raw parameters through the permissive legacy helper after validation.
 - Added regression-test source for Add preserving the prior selection while including the polygon, and for invalid modes leaving selection and history unchanged.
 - This closes a second validation/application mismatch in selection tools. Tests remain authored but unrun; no build, CI, APK, or device verification was performed.
+
+
+## Lasso point-input validation — 2026-12-20
+
+- The Lasso/Polygonal Lasso command now requires an explicit points array containing 3–10,000 samples. Every sample must be an array with numeric x/y coordinates; malformed points are rejected instead of silently filtered out and potentially changing the drawn polygon.
+- Coordinates must be finite and remain within the engine's ±1,000,000 coordinate limit before conversion to the internal float representation.
+- Added test source for malformed point shapes, missing/non-numeric coordinates, out-of-range coordinates, too few points, unchanged selection/history on rejection, and a valid polygon input.
+- This hardens the command input boundary; it does not validate every Lasso option or establish pointer/UI behavior. Tests remain unrun; no build, CI, APK, or device verification was performed.
