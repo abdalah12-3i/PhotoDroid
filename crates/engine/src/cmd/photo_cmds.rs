@@ -50,6 +50,25 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
+fn bool_param(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
+    }
+}
+
+fn finite_param(p: &Value, key: &str, default: f64, min: f64, max: f64, cmd: &str) -> Result<f64> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => {
+            let number = value.as_f64().filter(|number| number.is_finite() && (min..=max).contains(number))
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number from {min} to {max}")))?;
+            Ok(number)
+        }
+    }
+}
+
 // ---------- sources ----------
 
 /// One input image, flattened.
@@ -303,15 +322,20 @@ impl Sources {
 fn load_sources(s: &Session, p: &Value, cmd: &str, budget: Option<usize>) -> Result<Loaded> {
     let mut src = Sources::default();
     let mut load = SourceLoad::new(budget);
-    if p.get("useOpenDocuments").and_then(Value::as_bool).unwrap_or(false) {
+    if bool_param(p, "useOpenDocuments", false, cmd)? {
         for d in s.documents() {
             src.add(&mut load, d.doc.name.clone(), &d.doc, 0, cmd)?;
         }
     }
-    let paths: Vec<String> = match p.get("paths").or_else(|| p.get("input")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        Some(Value::String(dir)) => list_images(dir)?,
-        _ => Vec::new(),
+    let input = p.get("paths").filter(|value| !value.is_null()).or_else(|| p.get("input").filter(|value| !value.is_null()));
+    let paths: Vec<String> = match input {
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("paths[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
+        Some(Value::String(dir)) if !dir.trim().is_empty() => list_images(dir)?,
+        Some(_) => return Err(bad(cmd, "`paths` must be a non-empty folder path or an array of file paths")),
+        None => Vec::new(),
     };
     for path in &paths {
         let (name, doc, encoded) = load.load_file(s, path, cmd)?;
