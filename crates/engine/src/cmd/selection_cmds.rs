@@ -37,6 +37,21 @@ fn mode(p: &Value) -> SelectionMode {
     SelectionMode::parse(p.get("mode").and_then(Value::as_str).unwrap_or("replace"))
 }
 
+/// Parse an explicit selection-combine mode without silently replacing malformed values.
+fn checked_mode(p: &Value, cmd: &str) -> Result<SelectionMode> {
+    if let Some(value) = p.get("mode") {
+        let name = value.as_str().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(), msg: "`mode` must be a string".into(),
+        })?;
+        if !matches!(name, "replace" | "add" | "subtract" | "intersect") {
+            return Err(EngineError::BadParams {
+                cmd: cmd.into(), msg: format!("unknown selection mode `{name}` (replace|add|subtract|intersect)"),
+            });
+        }
+    }
+    Ok(mode(p))
+}
+
 /// A Color Range replacement is scoped to the selection that was active when it opened.
 /// Explicit add/subtract/intersect operations retain their normal selection-combine semantics.
 fn scope_color_range(mask: &mut [f32], doc: &Document, area: Rect, m: SelectionMode) {
@@ -198,7 +213,7 @@ fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
     let contiguous = b(p, "contiguous", true);
     let tolerance = f(p, "tolerance", 32.0);
     let anti_alias = b(p, "antiAlias", true);
-    let selection_mode = mode(p);
+    let selection_mode = checked_mode(p, "select.magicWand")?;
     let st = s.active().cloned().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&st.doc);
     let layer = st.active_layer;
@@ -299,6 +314,7 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("opacity must be between 0 and 1".into()));
     }
 
+    let selection_mode = checked_mode(p, CMD)?;
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let canvas = doc.bounds();
     let radius = size * 0.5;
@@ -316,7 +332,7 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
     );
     if bounds.is_empty() {
         let selected = s.edit("Selection Brush", |doc, _| {
-            doc.selection = sel::combine_band(doc.selection.as_ref(), &[], Rect::EMPTY, mode(p));
+            doc.selection = sel::combine_band(doc.selection.as_ref(), &[], Rect::EMPTY, selection_mode);
             Ok(doc.selection.is_some())
         })?;
         return Ok(json!({ "selected": selected }));
@@ -698,7 +714,7 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let invert = b(p, "invert", false);
-    let selection_mode = mode(p);
+    let selection_mode = checked_mode(p, CMD)?;
     let fuzziness = f(p, "fuzziness", 40.0).max(0.0);
     // Photoshop's Detect Faces needs a face detector, which there is none of yet (#4455).
     if b(p, "detectFaces", false) {
@@ -1151,6 +1167,7 @@ fn history_name(n: &str) -> Option<&str> {
 /// Selects the polygon `pts` with the lasso tools' `mode`, `antiAlias` and `feather` params, as
 /// one history step called `label`.
 pub(crate) fn polygon_selection(s: &mut Session, cmd: &str, label: &str, pts: &[(f32, f32)], p: &Value) -> Result<Value> {
+    let selection_mode = checked_mode(p, cmd)?;
     let feather = f(p, "feather", 0.0);
     // Select › Modify › Feather's range.
     if !(0.0..=1000.0).contains(&feather) {
@@ -1174,7 +1191,7 @@ pub(crate) fn polygon_selection(s: &mut Session, cmd: &str, label: &str, pts: &[
         let mask = sel::polygon_window(pts, area, window, b(p, "antiAlias", true));
         let mask = sel::feather(&mask, window.width() as usize, window.height() as usize, feather);
         let selected = s.edit(label, |doc, _| {
-            doc.selection = combine_band(doc.selection.as_ref(), &mask, window, mode(p));
+            doc.selection = combine_band(doc.selection.as_ref(), &mask, window, selection_mode);
             Ok(doc.selection.is_some())
         })?;
         return Ok(json!({ "selected": selected }));
