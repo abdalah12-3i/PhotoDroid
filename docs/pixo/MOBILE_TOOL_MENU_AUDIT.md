@@ -323,3 +323,12 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added regression test source for string and null pressure values in both point forms, asserting rejection without history or selection mutation.
 - This is command-boundary validation only; it does not change pressure clamping or prove pointer/UI integration.
 - Tests have been authored but not run.
+
+
+### Magic Wand command parameter validation
+
+- Explicit `x` and `y` coordinates must be numeric, finite, and within ±1,000,000; omitted coordinates retain the origin default.
+- Explicit `tolerance` must be numeric, finite, and within the command's documented 0..255 range.
+- `contiguous`, `antiAlias`, and `sampleAllLayers` must be booleans when supplied; omitted values retain their documented defaults.
+- Added test source for malformed types, nulls, out-of-range coordinates/tolerance, and both tolerance boundaries. Invalid inputs are asserted to leave selection history and selection state unchanged.
+- This hardens the engine command boundary. It does not validate the complete UI gesture path or establish device behavior. Tests have been authored but not run.
