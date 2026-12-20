@@ -1105,7 +1105,12 @@ fn edit_guide(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// View › New Guide / guide moves (undoable, like Photoshop's "New Guide"/"Move Guide" states).
 fn guide_cmd(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
-    let vertical = p.get("orientation").and_then(Value::as_str).unwrap_or("horizontal") == "vertical";
+    let vertical = match p.get("orientation") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(orientation)) if orientation == "horizontal" => false,
+        Some(Value::String(orientation)) if orientation == "vertical" => true,
+        Some(_) => return Err(EngineError::BadParams { cmd: "view.guide".into(), msg: "orientation must be horizontal or vertical".into() }),
+    };
     // Move Guide can turn the guide (⌥ while dragging it, as in Photoshop): `toOrientation`.
     let to_vertical = match p.get("toOrientation").map(|v| v.as_str()) {
         None => vertical,
@@ -1119,7 +1124,11 @@ fn guide_cmd(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     // A % position is of the axis the guide ends up on.
     let pos = guide_position(s, p, to_vertical)?;
     let color = if op == "new" { guide_color(p)? } else { None };
-    let index = p.get("index").and_then(Value::as_u64).map(|v| v as usize);
+    let index = match p.get("index") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().and_then(|value| usize::try_from(value).ok())
+            .ok_or_else(|| EngineError::BadParams { cmd: "view.guide".into(), msg: "index must be a valid non-negative integer".into() })?),
+    };
     let label = match op {
         "new" => "New Guide",
         "move" => "Move Guide",
