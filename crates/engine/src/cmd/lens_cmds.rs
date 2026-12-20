@@ -38,6 +38,51 @@ fn flag(p: &Value, k: &str, d: bool) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(d)
 }
 
+fn validate_lens_params(cmd: &str, p: &Value) -> Result<()> {
+    for key in ["correctDistortion", "correctVignette", "correctCA", "autoScale"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
+        }
+    }
+    for (key, min, max) in [
+        ("distortion", -100.0, 100.0), ("redCyan", -100.0, 100.0), ("blueYellow", -100.0, 100.0),
+        ("vignetteAmount", -100.0, 100.0), ("vignetteMidpoint", 0.0, 100.0),
+        ("vertical", -100.0, 100.0), ("horizontal", -100.0, 100.0),
+        ("angle", -180.0, 180.0), ("scale", 50.0, 150.0), ("focalLength", 0.0, 10_000.0),
+    ] {
+        if let Some(value) = p.get(key) {
+            if !value.as_f64().is_some_and(|number| number.is_finite() && (min..=max).contains(&number)) {
+                return Err(bad(cmd, format!("`{key}` must be a finite number from {min} to {max}")));
+            }
+        }
+    }
+    match p.get("profile") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if ["none", "", "auto", "generic"].contains(&value.as_str()) => {}
+        Some(_) => return Err(bad(cmd, "`profile` must be none, auto or generic")),
+    }
+    match p.get("edge") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if ["transparency", "edgeExtension", "extension", "black", "white", "background", "color"].contains(&value.as_str()) => {}
+        Some(_) => return Err(bad(cmd, "`edge` must be transparency, edgeExtension, black, white or color")),
+    }
+    if let Some(value) = p.get("straighten") {
+        let points = value.as_array().filter(|points| points.len() == 2)
+            .ok_or_else(|| bad(cmd, "`straighten` must contain exactly two [x, y] points"))?;
+        for (index, point) in points.iter().enumerate() {
+            let coords = point.as_array().filter(|coords| coords.len() == 2)
+                .ok_or_else(|| bad(cmd, format!("straighten[{index}] must be [x, y]")))?;
+            if coords.iter().any(|coord| !coord.as_f64().is_some_and(f64::is_finite)) {
+                return Err(bad(cmd, format!("straighten[{index}] coordinates must be finite numbers")));
+            }
+        }
+    }
+    if matches!(p.get("edge").and_then(Value::as_str), Some("background" | "color")) {
+        crate::commands::color_param(cmd, p, "edgeColor", [0.0, 0.0, 0.0, 1.0])?;
+    }
+    Ok(())
+}
+
 // ---------- params ----------
 
 /// Lens Correction settings from params; `exif` resolves `"profile":"auto"`.
@@ -325,6 +370,7 @@ fn run_filter(s: &mut Session, cmd: &str, label: &str, p: &Value, stored: Value,
 }
 
 fn lens_correction(s: &mut Session, p: &Value) -> Result<Value> {
+    validate_lens_params(LENS, p)?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let frame = st.doc.bounds();
     let info = camera_info(&st.doc);
