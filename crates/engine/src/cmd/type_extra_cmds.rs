@@ -490,7 +490,7 @@ fn warp_text(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(value)) => value.as_str(),
         Some(_) => return Err(bad(cmd, "`style` must be a warp style name")),
     };
-    let psd = photocraft_text::warp::psd_style(style).ok_or_else(|| bad(cmd, format!("unknown warp style \\"{style}\\"")))?;
+    let psd = photocraft_text::warp::psd_style(style).ok_or_else(|| bad(cmd, format!("unknown warp style \"{style}\"")))?;
     let number = |key: &str, default: f64| -> Result<f32> {
         match p.get(key) {
             None | Some(Value::Null) => Ok(default as f32),
