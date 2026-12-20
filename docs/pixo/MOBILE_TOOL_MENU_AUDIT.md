@@ -559,3 +559,11 @@ Regression-test source was added for Image Size/Canvas Size/Crop/Trim, Warp para
 - OpenType toggles validate explicit on/off and character ranges. Paste Lorem Ipsum validates its new-layer flag and point size.
 
 Regression-test source covers malformed type creation/editing, Warp Text and OpenType options with document/history unchanged on rejection. Tests remain unrun.
+
+### Artboards, slices, floating selections and layer utilities
+
+- Artboard rectangle parsing no longer filters malformed coordinates out of an array. Preset, name, move-contents, side and duplicate controls are type-checked before board edits.
+- Remove Background rejects wrong-type Sample All Layers and Refine switches before launching its job; the existing regression expectation was updated accordingly.
+- Layer-based Slice metadata and the Lock Slices toggle now reject wrong types. Float Selection validates copy and history step-name values. Smart Object Reveal validates dry-run, Layer Style effect transfer validates copy, and Blend If channel parsing no longer treats an unknown value as Gray.
+
+Regression-test source was added or updated for Artboard atomicity, Slice metadata/lock, Float Selection, Smart Object Reveal, Layer Style transfer, and Remove Background. None of these tests has been run.
