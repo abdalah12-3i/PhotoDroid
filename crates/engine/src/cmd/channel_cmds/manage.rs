@@ -10,6 +10,22 @@ use super::{
 // ---------------------------------------------------------------------------------------------
 // Channel management
 
+fn optional_name(cmd: &str, p: &Value) -> Result<Option<String>> {
+    match p.get("name").filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
+        Some(_) => Err(bad(cmd, "`name` must be a non-empty string")),
+    }
+}
+
+fn checked_bool(cmd: &str, p: &Value, key: &str, default: bool) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be a boolean"))),
+    }
+}
+
 fn indicates_param(v: Option<&Value>) -> Option<ColorIndicates> {
     match v?.as_str()? {
         "masked" | "maskedAreas" => Some(ColorIndicates::MaskedAreas),
@@ -27,11 +43,28 @@ fn color_value(cmd: &str, p: &Value, key: &str) -> Result<Option<Color>> {
 }
 
 pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
-    let fill = p.get("fill").and_then(Value::as_str).unwrap_or("black").to_string();
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string);
-    let indicates = indicates_param(p.get("indicates"));
-    let color = color_value("channel.new", p, "color")?;
-    let opacity = p.get("opacity").and_then(Value::as_f64).map(|v| (v as f32 / 100.0).clamp(0.0, 1.0));
+    let cmd = "channel.new";
+    let fill = match p.get("fill") {
+        None | Some(Value::Null) => "black",
+        Some(Value::String(value)) if matches!(value.as_str(), "black" | "white" | "selection") => value.as_str(),
+        Some(Value::String(value)) => return Err(bad(cmd, format!("unknown fill `{value}` (black|white|selection)"))),
+        Some(_) => return Err(bad(cmd, "`fill` must be a string")),
+    }.to_string();
+    let name = optional_name(cmd, p)?;
+    let indicates = match p.get("indicates").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) => indicates_param(Some(&Value::String(value.clone()))).ok_or_else(|| bad(cmd, "`indicates` must be masked or selected"))?,
+        Some(_) => return Err(bad(cmd, "`indicates` must be a string")),
+    };
+    let color = color_value(cmd, p, "color")?;
+    let opacity = match p.get("opacity").filter(|v| !v.is_null()) {
+        None => None,
+        Some(value) => {
+            let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+                .ok_or_else(|| bad(cmd, "`opacity` must be between 0 and 100"))?;
+            Some(n as f32 / 100.0)
+        }
+    };
     let i = s.edit("New Channel", |doc, _| {
         let area = doc.bounds();
         let fmt = channel_format(doc);
@@ -59,10 +92,15 @@ pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn new_spot(s: &mut Session, p: &Value) -> Result<Value> {
-    let color = color_value("channel.newSpot", p, "color")?.unwrap_or(Color::rgb(1.0, 0.0, 0.0));
-    let solidity = p.get("solidity").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 100.0) as f32 / 100.0;
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string);
-    let from_sel = p.get("fromSelection").and_then(Value::as_bool).unwrap_or(true);
+    let cmd = "channel.newSpot";
+    let color = color_value(cmd, p, "color")?.unwrap_or(Color::rgb(1.0, 0.0, 0.0));
+    let solidity = match p.get("solidity").filter(|v| !v.is_null()) {
+        None => 0.0,
+        Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+            .ok_or_else(|| bad(cmd, "`solidity` must be between 0 and 100"))? as f32,
+    } / 100.0;
+    let name = optional_name(cmd, p)?;
+    let from_sel = checked_bool(cmd, p, "fromSelection", true)?;
     let i = s.edit("New Spot Channel", |doc, _| {
         let area = doc.bounds();
         let fmt = channel_format(doc);
@@ -100,10 +138,17 @@ pub(super) fn duplicate_channel(s: &mut Session, p: &Value) -> Result<Value> {
         ChanRef::Color(k) => color_names(edit_mode(&src.doc))[k].to_string(),
         _ => composite_name(edit_mode(&src.doc)).to_string(),
     };
-    ch.name = p.get("name").and_then(Value::as_str).map_or_else(|| format!("{base} copy"), str::to_string);
-    if p.get("invert").and_then(Value::as_bool).unwrap_or(false) {
+    ch.name = match p.get("name").filter(|v| !v.is_null()) {
+        None => format!("{base} copy"),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
+    if checked_bool(cmd, p, "invert", false)? {
         let v: Vec<f32> = read_plane(&ch.surface, area).into_iter().map(|v| 1.0 - v).collect();
         ch.surface = plane_surface(&v, area, ch.surface.format());
+    }
+    if p.get("document").is_some_and(|v| !v.is_null() && v.as_str().map_or(true, |name| name != "new")) {
+        return Err(bad(cmd, "`document` must be `new` when provided"));
     }
     match p.get("document") {
         Some(Value::String(x)) if x == "new" => {
@@ -252,22 +297,22 @@ pub(super) fn set_visible(s: &mut Session, p: &Value) -> Result<Value> {
     let n = doc.channels.len();
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
     let v = &mut st.channel_view;
-    let visible = |cur: bool| p.get("visible").and_then(Value::as_bool).unwrap_or(!cur);
+    let visible = |cur: bool| checked_bool(cmd, p, "visible", !cur);
     match r {
         ChanRef::Composite => {
             let all = v.visible_colors(colors) == colors;
-            let on = visible(all);
+            let on = visible(all)?;
             v.color_hidden = vec![!on; colors];
         }
         ChanRef::Color(k) if k < colors => {
-            let on = visible(v.color_visible(k));
+            let on = visible(v.color_visible(k))?;
             v.set_color_visible(k, on);
         }
         ChanRef::Alpha(i) if i < n => {
-            let on = visible(v.alpha_shown(i));
+            let on = visible(v.alpha_shown(i))?;
             v.set_alpha_visible(i, on);
         }
-        ChanRef::QuickMask => v.quick_mask_hidden = !visible(!v.quick_mask_hidden),
+        ChanRef::QuickMask => v.quick_mask_hidden = !visible(!v.quick_mask_hidden)?,
         _ => return Err(bad(cmd, "that channel has no visibility")),
     }
     fix_view_now(st);
