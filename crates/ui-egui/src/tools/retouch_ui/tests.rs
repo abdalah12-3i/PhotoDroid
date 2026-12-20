@@ -358,6 +358,21 @@ fn object_selection_options_bar_exposes_selection_combine_controls() {
 }
 
 #[test]
+fn object_finder_click_uses_the_object_selection_toolbar_mode() {
+    let mut app = app();
+    app.ui.tool = Tool::ObjectSelection;
+    app.ui.tool_options.object_finder = true;
+    app.ui.selection_mode = 3; // Intersect
+    app.run("select.rect", json!({"x": 5, "y": 5, "width": 10, "height": 10})).unwrap();
+
+    finish_object_selection(&mut app, [50.0, 30.0], [50.0, 30.0], egui::Modifiers::NONE);
+    let (id, params) = app.session.journal.last().unwrap();
+    assert_eq!(id, "select.object");
+    assert_eq!(params["mode"], "intersect");
+    assert_eq!(params["point"], json!([50.0, 30.0]));
+}
+
+#[test]
 fn object_selection_rect_runs_object_selection_and_reports() {
     let mut app = app();
     app.run("paint.pencil", json!({"points": [[20, 10], [20, 50]], "size": 8, "color": "#ff0000"})).unwrap();
