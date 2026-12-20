@@ -587,6 +587,11 @@ public class PhotoCraftActivity extends NativeActivity {
         runOnUiThread(() -> {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
+            // Save As destinations are remembered for later ordinary Save operations. Ask the
+            // provider for a persistable write grant so that URI remains usable after relaunch.
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             intent.setType(mime);
             intent.putExtra(Intent.EXTRA_TITLE, name);
             try {
@@ -621,6 +626,21 @@ public class PhotoCraftActivity extends NativeActivity {
             return;
         }
         Uri uri = data.getData();
+        int grantFlags = data.getFlags()
+                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((grantFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0
+                || (data.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0) {
+            events.add(join("saveas", "", ""));
+            events.add(join("error", "", "The selected document provider did not grant persistent write access. Choose another Save As destination."));
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(uri, grantFlags);
+        } catch (RuntimeException e) {
+            events.add(join("saveas", "", ""));
+            events.add(join("error", "", "The Save As destination could not be kept for later saves: " + describe(e)));
+            return;
+        }
         String name = displayName(getContentResolver(), uri);
         if (name == null || name.isEmpty()) {
             name = pendingSaveName;
