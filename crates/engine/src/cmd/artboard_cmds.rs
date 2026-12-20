@@ -129,7 +129,7 @@ fn board_rect(cmd: &str, [x, y, w, h]: [i64; 4]) -> Result<Rect> {
 /// `rect` as `[x, y, w, h]` or `x`/`y`/`width`/`height` keys over `base` (`[x, y, w, h]`, wide so
 /// a default position past the edge reaches [`board_rect`] instead of overflowing).
 fn rect_param(p: &Value, base: [i64; 4], cmd: &str) -> Result<Rect> {
-    if let Some(value) = p.get("rect") {
+    if let Some(value) = p.get("rect").filter(|v| !v.is_null()) {
         let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(|| bad(cmd, "`rect` must be [x, y, width, height]"))?;
         let mut values = [0_i64; 4];
         for (i, item) in a.iter().enumerate() {
