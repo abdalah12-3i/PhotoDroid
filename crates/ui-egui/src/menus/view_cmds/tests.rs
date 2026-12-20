@@ -64,8 +64,12 @@ fn android_disables_file_menu_routes_the_saf_adapter_cannot_answer() {
 }
 
 #[test]
-fn image_assets_menu_is_not_advertised_without_a_generator() {
-    assert!(!is_live("file.generate.imageAssets"));
+fn image_assets_is_live_but_disabled_until_generator_preference_is_enabled() {
+    let (mut app, _) = app_with(1);
+    assert!(is_live("file.generate.imageAssets"), "the engine command is implemented");
+    assert!(!crate::menus::is_enabled(&app, "file.generate.imageAssets"), "Generator is opt-in");
+    app.run("prefs.set", json!({"path": "plugIns.generatorEnabled", "value": true})).unwrap();
+    assert!(crate::menus::is_enabled(&app, "file.generate.imageAssets"));
 }
 
 #[test]
