@@ -592,3 +592,5 @@ Regression-test source covers invalid lookup, placement, brush texture atomicity
 - Profile inspection and embedded-profile mismatch resolution reject wrong-type profile/action values rather than falling back to the current document or Preserve behavior.
 
 Regression-test source covers malformed proof/profile options. No tests, compilation, or runtime verification were run.
+
+Color Settings now also validates reset, working/monitor profile strings, policy enums, mismatch/paste/missing toggles, rendering intent and blend-text gamma before updating preferences. Mode conversion and Convert to Profile validate explicit profile and Black Point Compensation inputs.
