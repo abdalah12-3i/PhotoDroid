@@ -943,3 +943,37 @@ This pass follows the phone hit-target sweep and continues the Phase 1 tool/comm
 | Vector masks and smart-filter masks | Existing — source reviewed | Trace each paint/fill/filter/transform command against the intended mask target and test unsupported operations' feedback. |
 
 No builds, tests, APKs or workflows were run. This follows the release gate: verification remains deferred until the feature audit is complete. The next source-review pass is the full Layers command family, especially multi-layer targeting, group/clip semantics, reorder/duplicate/merge behavior and undo/redo.
+
+
+### Layers command family — structural and multi-layer source review — 2026-12-20
+
+This pass follows the channel/mask review. It inspects the multi-layer selection, structure, movement, alignment, merge and cross-document copy paths. Source review only; no test/build execution or Android verification is claimed.
+
+#### Confirmed source behavior
+
+- Layer selection is document UI state, not a pixel/document history edit. Commands that change structure or pixels use a single document history step; selection is restored/pruned around structural changes.
+- Multi-layer targeting resolves an explicit layer first, otherwise the current multi-selection, otherwise the active layer. Commands that create masks filter multi-selection to eligible non-background layers without an existing mask.
+- Grouping keeps selected top-level layers in document order, creates a collapsed group at the top-most selected position, refuses to nest artboards, and checks the maximum group depth before publishing the edit.
+- Link Layers allocates a distinct link-group ID, supports explicit idempotent link/unlink state, removes singleton groups, and has overflow-safe ID allocation. Linked layers are included in move operations.
+- Layer movement accounts for position locks, pixel/vector content and linked masks. An unlinked layer mask can be moved alone when it is the target; linked masks move with their layer.
+- Arrange/reverse, duplicate, group, merge, lock, rename, link/unlink, align and distribute are registered through the multi-layer command family. The implementation has explicit handling for background layers, nested groups and artboards.
+- Cross-document copy preserves layer content, masks, styles and blending, places copies above the destination's active layer in one destination history step, activates the destination document, and converts content to the destination colour mode/profile and bit depth. Duplicate-to-new-document has a separate path.
+
+#### Existing source regression coverage
+
+- Multi-layer tests cover selection state, grouping order and depth limits, linked-layer movement and undo, unlinked-mask movement, locks, duplicate naming, reverse, align/distribute, merge/merge-group behavior, backgrounds, clipping, group effects, tile damage and bounded undo/redo damage.
+- Cross-document copy tests cover destination ordering, colour mode/bit-depth conversion, placement, backgrounds, patterns, linked groups, smart objects, type layers/styles, duplicate-to-new-document and failure atomicity.
+- Layer navigation tests cover visible panel row order, collapsed groups, range-add selection, boundaries and the rule that selecting layers does not dirty the document.
+- These are test definitions found in source; none were run in this pass.
+
+#### Audit classification and remaining work
+
+| Area | Current audit state | Remaining verification |
+|---|---|---|
+| Multi-layer selection and navigation | Implemented — source reviewed | Verify touch multi-select/range gestures, collapsed-group behavior and selection restoration on device. |
+| Group, link, lock, rename and reverse | Implemented — source reviewed | Run regression tests; verify group depth, background preservation, link IDs and undo/redo under real documents. |
+| Layer move, arrange, align and distribute | Implemented — source reviewed | Verify drag/drop targets, touch hit regions, off-canvas layers, linked masks, artboards and large-canvas damage. |
+| Merge, merge down and merge group | Implemented — source reviewed | Compare output with reference documents for effects, masks, clipping, hidden layers and pixels outside canvas bounds. |
+| Duplicate / copy to another document | Implemented — source reviewed | Run colour-profile/depth conversion tests; verify type styles, smart-object assets, linked groups and destination activation on Android. |
+
+The layer engine has broad source and regression-test coverage, but this is not proof of complete Photoshop parity or working Android interactions. The next source-review target is layer effects/blending, smart-object and linked/embedded asset workflows, followed by filters/adjustments and file open/save/export. Typography and neural AI remain behind the editing-tools release gate.
