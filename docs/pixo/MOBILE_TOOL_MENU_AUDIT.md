@@ -207,4 +207,4 @@ No claim of end-to-end functionality should be made until this path is tested.
 - Added an **Edit Adjustment…** action to the options bar to open the Properties panel for the active adjustment layer.
 - Changed the violet drag preview to use the pressure-aware dab renderer with the same size, hardness and opacity values used by the committed mask stroke; authored a regression test for soft-edge and opacity coverage.
 
-**Still incomplete:** creating the first adjustment layer and painting its first stroke are now grouped into one undo step in source; this change is not test-run; richer mask operations/refinement, complete UI/engine integration coverage, narrow-screen review, test execution and device verification remain. No tests, builds, APKs or device checks have been run.
+**Still incomplete:** first-layer creation and its first stroke are grouped into one undo step in source; an Undo/Redo regression test is authored but not run; richer mask operations/refinement, complete UI/engine integration coverage, narrow-screen review, test execution and device verification remain. No tests, builds, APKs or device checks have been run.
