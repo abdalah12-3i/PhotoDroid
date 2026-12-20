@@ -596,7 +596,7 @@ fn list_looks(_: &mut Session, _: &Value) -> Result<Value> {
 
 /// Apply a pressure-aware brush stroke to an adjustment layer's mask. A matching active
 /// adjustment layer is reused; otherwise a new layer with a hidden mask is created first.
-/// The creation and stroke are currently separate history edits (the UI transaction is a follow-up).
+/// Creating a new adjustment layer and painting its first mask stroke are currently separate history edits; atomic undo grouping remains pending.
 fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "adjustment.brush";
     let kind = p.get("kind").and_then(Value::as_str).unwrap_or("brightnessContrast");
