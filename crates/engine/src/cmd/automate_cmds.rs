@@ -610,8 +610,14 @@ fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(cmd, "`depth` must be 8 or 16")),
     };
     let caption_px = if caption { font_pt * res / 72.0 * 1.5 } else { 0.0 };
-    let cell_w = ((f64::from(pw) - f64::from(cols + 1) * hs) / f64::from(cols)).max(1.0);
-    let cell_h = ((f64::from(ph) - f64::from(rows + 1) * vs) / f64::from(rows)).max(1.0);
+    if hs * f64::from(cols + 1) >= f64::from(pw) || vs * f64::from(rows + 1) >= f64::from(ph) {
+        return Err(bad(cmd, "horizontal or vertical spacing leaves no room for the requested grid"));
+    }
+    let cell_w = (f64::from(pw) - f64::from(cols + 1) * hs) / f64::from(cols);
+    let cell_h = (f64::from(ph) - f64::from(rows + 1) * vs) / f64::from(rows);
+    if caption && caption_px >= cell_h {
+        return Err(bad(cmd, "caption font size is too large for the selected page height and row count"));
+    }
     let box_h = (cell_h - caption_px).max(1.0);
     let per_page = (cols * rows) as usize;
     let mut docs = Vec::new();
