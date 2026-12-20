@@ -95,6 +95,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 crate::widgets::vline(ui, 22.0);
                 lbl(ui, tl!("Curve Fit:"));
                 crate::widgets::value_field(ui, &mut o.curve_fit, 0.5..=10.0, "px", 58.0);
+                crate::widgets::vline(ui, 22.0);
+                crate::widgets::checkbox(ui, &mut o.freeform_magnetic, tl!("Magnetic"));
+                if o.freeform_magnetic {
+                    lbl(ui, tl!("Width:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_width, 1.0..=256.0, "px", 58.0);
+                    lbl(ui, tl!("Contrast:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_contrast, 1.0..=100.0, "%", 58.0);
+                    lbl(ui, tl!("Frequency:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_frequency, 0.0..=100.0, "", 52.0);
+                    crate::widgets::checkbox(ui, &mut o.magnetic_pressure, tl!("Stylus Pressure"));
+                }
                 let alt = crate::shortcuts::pretty("Alt");
                 lbl(ui, &crate::i18n::fmt(tl!("Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close"), &[("alt", &alt)]));
             }
