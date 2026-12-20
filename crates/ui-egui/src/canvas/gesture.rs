@@ -104,16 +104,20 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
     }
     match d.tool {
         Tool::SelectionBrush => {
-            let points: Vec<[f64; 3]> = app.stylus.stroke_points(&d.points).into_iter().map(|p| [p[0], p[1], p[2] as f64]).collect();
-            let o = &app.ui.tool_options;
+            // Drag samples already carry document-space x/y and pen pressure; selection
+            // strokes must not enter the paint-stroke pipeline or mutate layer pixels.
+            let points = d.points.clone();
+            let size = app.ui.tool_options.selection_brush_size;
+            let hardness = app.ui.tool_options.selection_brush_hardness / 100.0;
+            let opacity = app.ui.tool_options.selection_brush_opacity / 100.0;
             let mode = selection_mode(app, d.modifiers);
             let result = app.run(
                 "select.brush",
                 json!({
                     "points": points,
-                    "size": o.selection_brush_size,
-                    "hardness": o.selection_brush_hardness / 100.0,
-                    "opacity": o.selection_brush_opacity / 100.0,
+                    "size": size,
+                    "hardness": hardness,
+                    "opacity": opacity,
                     "mode": mode
                 }),
             );
