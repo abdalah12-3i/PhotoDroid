@@ -1067,8 +1067,8 @@ The toolbar inventory is now 71 tools, not the original 69. Two additions have d
 ### Adjustment Brush — implemented in source, not verified
 - `Tool::AdjustmentBrush` is present in `Tool::ALL` and has its own toolbar slot, persisted settings and pointer gesture path.
 - `adjustment.brush` creates or reuses an adjustment layer and paints white/black into its mask for add/erase.
-- The options bar provides adjustment-kind, size, hardness, opacity and erase controls; **Edit Adjustment…** opens Properties for the active adjustment layer.
-- The preview uses the pressure-aware dab renderer with the same brush size, hardness and opacity parameters as the committed mask stroke.
+- The options bar provides adjustment-kind, size, hardness, opacity, flow and erase controls, with Flow persisted separately from the pixel Brush; **Edit Adjustment…** opens Properties for the active adjustment layer.
+- The preview uses the pressure-aware dab renderer with the same brush size, hardness, opacity and flow parameters as the committed mask stroke.
 - Engine and UI regression tests are authored but have not been run.
 - Remaining: first-layer creation and its first stroke are grouped into one undo step in source; an Undo/Redo regression test is authored but not run; richer mask modes/refinement, complete integration coverage, narrow-screen review and device verification.
 
