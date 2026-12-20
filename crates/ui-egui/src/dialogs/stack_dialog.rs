@@ -234,7 +234,8 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
 /// OK: load the list (or the folder) into a new document.
 pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value, String> {
     let use_folder = match f.get("use") {
-        None | Some(Value::String(s)) if s == "files" => false,
+        None => false,
+        Some(Value::String(s)) if s == "files" => false,
         Some(Value::String(s)) if s == "folder" => true,
         Some(_) => return Err("Source mode must be Files or Folder".into()),
     };
@@ -263,7 +264,7 @@ pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value,
     let r = if statistics(f) {
         let mode = match f.get("mode") {
             None => "median",
-            Some(Value::String(mode)) if photocraft_doc::StackMode::ALL.iter().any(|candidate| candidate.id() == mode) => mode.as_str(),
+            Some(Value::String(mode)) if photocraft_doc::StackMode::ALL.iter().any(|candidate| candidate.id() == mode.as_str()) => mode.as_str(),
             Some(_) => return Err("Stack mode is not supported".into()),
         };
         app.run(STATISTICS, json!({"paths": paths, "align": align, "mode": mode}))
