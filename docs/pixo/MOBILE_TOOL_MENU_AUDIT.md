@@ -516,3 +516,7 @@ A source trace across Clone Stamp, Healing Brush, Spot Healing, Patch, Content-A
 ### Sequential-dab retouch controls
 
 The same option-type audit was extended to Blur, Sharpen, Smudge, Dodge, Burn and Sponge. Their explicit `strength`, `exposure`, `range`, `mode`, `protectTones`, `protectDetail`, `fingerPainting`, `vibrance` and `sampleAllLayers` values are now validated for type and documented range before the effect is built. Wrong-type values no longer silently fall back to defaults. Regression-test source now includes wrong-type cases for each sequential-dab family; it has not been executed.
+
+### Color Replacement and Mixer Load controls
+
+The retouch pass also hardened Color Replacement's explicit Tolerance (finite 0–100) and Anti-alias (boolean) options, and Mixer Load's Sample All Layers switch (boolean). Added regression-test source checks malformed values do not change pixels, mixer reservoir state or history. These tests remain unrun.
