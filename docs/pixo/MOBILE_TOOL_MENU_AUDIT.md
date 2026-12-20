@@ -804,3 +804,60 @@ Changes committed:
 The Type pointer path otherwise routes creation, area type and text-on-path through `type.create`, `type.fillPath` and `type.attachToPath`; it opens the text editor only after a valid layer identifier is returned. Type engine modules provide dedicated commands for text formatting, area/path attachment, styles and extra operations. Existing UI test sources cover IME composition, keyboard editing, font selection/commit, vertical alignment, Type Mask behavior, locked layers and canvas hit-testing.
 
 **Verification status:** the new regression test and all existing tests remain unrun, as requested. No build or device validation has started.
+
+## Deep tool audit — Analysis, Slices, Frames, Artboards and Erasers — 2026-12-20
+
+**Scope inspected (source only; no tests executed):**
+- UI: `tools/analysis_ui.rs` and its tests; `tools/slice_ui.rs` and tests; `tools/frame_tool.rs` and tests; `tools/artboard_tool.rs`, `artboard_tool/add_mode.rs`, and `artboard_tool/bar.rs`; `tools/eraser_ui.rs`.
+- Engine: `cmd/analysis_cmds.rs`, `cmd/slice_cmds.rs`, `cmd/frame_cmds.rs`, `cmd/artboard_cmds.rs`, and `cmd/eraser_cmds.rs`.
+
+### Analysis and measurement tools
+
+- Ruler: pointer routing creates, edits and clears the ruler; endpoint dragging, Shift angle constraint, Alt protractor arm and Straighten Layer availability/refusal are represented in source. Straighten is an engine edit and checks the active target's visibility/lock/type constraints.
+- Count: add, move, remove, clear, group management and group appearance/settings have separate engine commands. UI tests cover add/move/remove and option values.
+- Note: note creation uses the configured author/colour; selecting existing notes updates the options state; movement, deletion confirmation, Notes panel and import path are present.
+- Color Sampler: sampler points are stored in document state and have add/move/remove handling, overlay/readout, per-document behavior and crop-removal reporting.
+- Measurement scale, data-point selection, scale marker placement, record measurements, Measurement Log listing/deletion and CSV export are routed through UI dialogs and engine commands. CSV export uses the save picker and configured writer; failure is surfaced through the command/picker result.
+- Existing UI test source includes ruler/protractor/clear, count add/move/remove, note create/move/panel, sampler place/move/remove/per-document behavior, dialogs, measurement controls, and Straighten Layer disabled/refusal cases.
+- Source-level caution: ruler state is measurement metadata rather than a pixel edit, so its no-history behavior is intentional; count/note and other document mutations use their engine command/history paths. Actual serialization and PSD interoperability still require the later file round-trip pass.
+
+### Slice and Slice Select
+
+- The UI supports drawing slices, fixed-ratio/fixed-size modes, selecting, moving, resizing handles, hiding auto slices, promoting auto/layer slices, dividing, editing Slice Options, deleting, and Slices From Guides.
+- View › Lock Slices is checked in the pointer and command paths; locked operations are refused with a visible status message. UI tests cover locking, geometry modes, handle resize, covered-slice movement, keyboard deletion and option controls.
+- Engine commands provide new/from-guides/set/promote/delete/divide/list/layer-based/lock/clear operations with validation and history journaling for mutations.
+- **Functional boundary to carry forward:** `slice_cmds::specs()` contains no slice-image export command. This module manages slice metadata and geometry; the separate File > Export / Save for Web path must be checked before claiming Photoshop-style slice export is available. Do not count slice creation as proof of slice export.
+
+### Frame tool
+
+- UI source handles drawing rectangular/elliptical/custom-shape frame placeholders, selecting frame/content/both, moving, resizing, rotation/transform previews, keyboard nudges, cancellation, and content drag/drop/auto-commit behavior.
+- Engine commands create frames, create frames from selected layers, set properties, convert shape/type layers to frames, replace frame content, and fit content/frame. Frames retain a vector clipping mask in the document model so compositing/export paths share the clip.
+- Existing UI tests cover creation/undo, handles and resize, move, live preview cancellation, content selection, modifiers, hidden ancestors, invalid pointer coordinates, keyboard nudges, content replacement/cancellation, and smart-object double-click behavior.
+- Source review did not establish real-device hit-target quality or complete PSD/PSB round-trip fidelity; those remain in the deferred verification phase.
+
+### Artboard tool
+
+- UI supports drawing/selecting/moving/resizing boards, proportion-preserving Shift resize, side "+" creation and Alt duplicate, add-at-click mode, size presets/custom dimensions, backgrounds and options/gear actions.
+- Engine source supports new artboards, artboard-from-group/layers, properties/background changes, add-beside, guide clearing, exporting artboards to files and PDF, and creating an artboard document. Export implementations are present in the engine; picker/writer integration and actual output files still need end-to-end verification.
+- UI tests cover draw/move/resize, rotated-view cursors, plus buttons, proportional behavior and shortcut cycling. Engine and I/O test sources also cover artboard structure/export naming and format round trips.
+- Remaining checks: narrow-screen options-bar reachability, touch precision, export picker integration, large-board memory behavior, and PSD/PSB round trips.
+
+### Eraser family
+
+- Eraser Brush/Pencil/Block modes are routed through the shared paint path; Pencil uses hard aliased erase behavior and Block uses a fixed screen-space square. The ordinary brush mode inherits brush size/hardness/opacity/flow controls.
+- Magic Eraser click builds a command payload from tolerance, anti-alias, contiguous, sample-all-layers and opacity settings. Engine validates the active pixel target/locks, applies selection coverage, handles Background-to-layer conversion and locked transparency, and bounds work for mobile safety.
+- Background Eraser stroke parameters carry sampling mode, limits, tolerance, protect-foreground and deterministic stroke seed. The engine has a shared setup path for live preview/commit and supports colour-channel targets as well as normal raster erase.
+- UI source contains explicit command-error reporting and a bounded angle input path. Existing related UI/engine test sources cover Background Eraser popup/tolerance/angle/alternate-click behavior, lock handling, reset behavior and Magic Eraser tolerance/transparency cases.
+- Remaining checks: ordinary Eraser brush/Pencil/Block end-to-end option forwarding, preview-vs-commit parity on the phone, stylus pressure, and undo/redo after each eraser mode.
+
+### Verification and open gaps
+
+| Area | Source reviewed | UI/engine test source found | Tests run | Device verified |
+|---|---:|---:|---:|---:|
+| Ruler / Count / Note / Color Sampler / Measurement Log | Yes | Yes | No | No |
+| Slice / Slice Select | Yes | Yes | No | No |
+| Frame | Yes | Yes | No | No |
+| Artboard | Yes | Yes | No | No |
+| Eraser / Background Eraser / Magic Eraser | Yes | Yes, across related test files | No | No |
+
+No test, build, CI job, APK installation, or device interaction was performed as part of this source audit.
