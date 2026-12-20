@@ -56,6 +56,18 @@ fn click(app: &mut PhotocraftApp, at: [f64; 2], mods: Modifiers) {
 }
 
 #[test]
+fn anchor_hit_target_uses_touch_reach_without_relaxing_desktop_precision() {
+    let mut phone = app(Tool::DirectSelection);
+    phone.phone_layout = true;
+    with_path(&mut phone);
+    assert!(super::hit_target(&phone, [58.0, 120.0], false).is_some(), "an anchor 18 screen points away is touch reachable");
+
+    let mut desktop = app(Tool::DirectSelection);
+    with_path(&mut desktop);
+    assert!(super::hit_target(&desktop, [58.0, 120.0], false).is_none(), "desktop keeps the 6 point hit radius");
+}
+
+#[test]
 fn dragging_an_anchor_moves_it_in_one_undoable_step() {
     let mut app = app(Tool::DirectSelection);
     with_path(&mut app);
