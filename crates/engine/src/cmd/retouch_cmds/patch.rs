@@ -247,6 +247,7 @@ fn is_hard_rect_within(sel: &Surface, bounds: Rect, limit: u64) -> bool {
 }
 
 pub(super) fn patch(s: &mut Session, p: &Value) -> Result<Value> {
+    super::checked_bool(p, "contentAware", CMD)?;
     if flag(p, "contentAware", false) {
         return patch_content_aware(s, p);
     }
