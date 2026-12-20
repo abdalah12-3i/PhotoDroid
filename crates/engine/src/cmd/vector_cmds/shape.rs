@@ -945,4 +945,23 @@ mod arrow_affine_regression_tests {
         assert!((axial - 2.0).abs() < 1e-10);
         assert!((perpendicular - 2.0).abs() < 1e-10);
     }
+    #[test]
+    fn path_parser_rejects_malformed_knots_handles_and_subpath_flags() {
+        for path in [
+            json!({"subpaths": [{"knots": [[0, 0], ["bad", 1]]}]}),
+            json!({"subpaths": [{"knots": [{"anchor": [0, 0], "out": [1]}]}]}),
+            json!({"subpaths": [{"knots": [{"anchor": [0, 0], "smooth": "yes"}]}]}),
+            json!({"subpaths": [{"knots": [[0, 0]], "closed": 1}]}),
+            json!({"subpaths": [{"knots": [[0, 0]], "op": 2}]}),
+            json!({"subpaths": [{"knots": [[0, 0]]}], "fillRule": "mystery"}),
+            json!({"subpaths": [{"knots": [[0, 0]]}], "inverted": "true"}),
+            json!({"subpaths": [{"knots": [[1000001, 0]]}]}),
+            json!({"subpaths": [{"knots": [[0, 0, 1]]}]}),
+        ] {
+            assert!(parse_path(&path).is_err(), "{path}");
+        }
+        let valid = json!({"subpaths": [{"knots": [{"anchor": [0, 0], "in": [0, 0], "out": [10, 10], "smooth": true}], "closed": false, "op": "combine"}], "fillRule": "evenodd", "inverted": false});
+        assert!(parse_path(&valid).is_ok());
+    }
+
 }
