@@ -4,9 +4,9 @@ This is the working inventory for Phase 1. It is deliberately broader than the v
 
 **Important status rule:** a name in the existing source inventory is not proof of production readiness. Every entry must be audited against its engine behavior, Android UI access, options, undo/redo, layer/mask targeting, stylus/touch behavior and low-memory behavior. Mark an item Complete only after source review and later device verification. Do not create duplicate tools when a working engine implementation already exists.
 
-## 1. Existing toolbar inventory — 69 declared tools
+## 1. Existing toolbar inventory — 71 declared tools
 
-The current `crates/ui-egui/src/state/tool.rs` declares 69 tools. The current toolbar groups them in Photoshop-like flyouts.
+The current `crates/ui-egui/src/state/tool.rs` declares 71 tools in `Tool::ALL`. The toolbar groups them in Photoshop-like flyouts. Selection Brush and Adjustment Brush are separate tools with their own gesture/command paths; their source implementation progress and remaining caveats are recorded below.
 
 ### Navigation and document layout
 - Move Tool
@@ -22,6 +22,7 @@ The current `crates/ui-egui/src/state/tool.rs` declares 69 tools. The current to
 - Magnetic Lasso Tool
 - Object Selection Tool
 - Quick Selection Tool
+- Selection Brush Tool
 - Magic Wand Tool
 - Crop Tool
 - Perspective Crop Tool
@@ -1085,3 +1086,26 @@ Inspected `selection_cmds.rs`, `brush_cmds.rs`, `adjust_cmds.rs`, tool state and
 6. Only then expose each tool in the toolbar, All Tools, options bar and persisted tool state.
 
 Both dedicated tools remain **Missing**. This source review does not claim implementation or test/build/device verification.
+
+
+## 8. Current source implementation updates — 2026-12-20
+
+The toolbar inventory is now 71 tools, not the original 69. Two additions have distinct engine commands and dedicated canvas input paths:
+
+### Selection Brush — implemented in source, not verified
+- `Tool::SelectionBrush` is present in `Tool::ALL` and the Selection flyout.
+- Per-tool size, hardness and opacity are persisted and exposed in the options bar.
+- `select.brush` produces a pressure-aware grayscale selection mask and supports replace/add/subtract/intersect combination.
+- Input is routed through a non-paint gesture path; the brush does not paint document pixels.
+- Regression tests are authored for coverage, combination modes, undo and invalid input; they have not been run.
+- Remaining: preview fidelity, cursor-size feedback, full UI/engine integration coverage, narrow-screen review and device verification.
+
+### Adjustment Brush — implemented in source, not verified
+- `Tool::AdjustmentBrush` is present in `Tool::ALL` and has its own toolbar slot, persisted settings and pointer gesture path.
+- `adjustment.brush` creates or reuses an adjustment layer and paints white/black into its mask for add/erase.
+- The options bar provides adjustment-kind, size, hardness, opacity and erase controls; **Edit Adjustment…** opens Properties for the active adjustment layer.
+- The preview uses the pressure-aware dab renderer with the same brush size, hardness and opacity parameters as the committed mask stroke.
+- Engine and UI regression tests are authored but have not been run.
+- Remaining: first-layer creation plus first stroke are two undo steps; richer mask modes/refinement, complete integration coverage, narrow-screen review and device verification.
+
+**Verification boundary:** these are source-level implementation notes only. No tests, builds, CI, APK generation or real-device checks were performed. Do not describe either tool as complete or device verified.
