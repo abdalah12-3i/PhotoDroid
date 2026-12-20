@@ -1068,6 +1068,6 @@ The toolbar inventory is now 71 tools, not the original 69. Two additions have d
 - The options bar provides adjustment-kind, size, hardness, opacity and erase controls; **Edit Adjustment…** opens Properties for the active adjustment layer.
 - The preview uses the pressure-aware dab renderer with the same brush size, hardness and opacity parameters as the committed mask stroke.
 - Engine and UI regression tests are authored but have not been run.
-- Remaining: first-layer creation plus first stroke are two undo steps; richer mask modes/refinement, complete integration coverage, narrow-screen review and device verification.
+- Remaining: first-layer creation and its first stroke are now grouped into one undo step in source; this change is not test-run; richer mask modes/refinement, complete integration coverage, narrow-screen review and device verification.
 
 **Verification boundary:** these are source-level implementation notes only. No tests, builds, CI, APK generation or real-device checks were performed. Do not describe either tool as complete or device verified.
