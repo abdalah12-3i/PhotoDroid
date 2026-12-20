@@ -122,7 +122,7 @@ fn hex(c: &Color) -> String {
 /// The gradient a `gradient.fill.create` uses: a preset (`"gradient"`), explicit `"stops"`,
 /// else the current gradient (Gradients panel); explicit `"transparency"` stops replace its own.
 fn preset_param(s: &Session, p: &Value, cmd: &str) -> Result<GradientPreset> {
-    if let Some(value) = p.get("gradient") {
+    if let Some(value) = p.get("gradient").filter(|v| !v.is_null()) {
         let name = value.as_str().ok_or_else(|| bad(cmd, "`gradient` must be a preset name"))?;
         let groups = &s.presets.gradients;
         return groups
@@ -396,10 +396,12 @@ pub fn apply_stop(f: &Fill, p: &Value, fg: [f32; 4], bg: [f32; 4]) -> Result<Fil
     let mut out = f.clone();
     let Fill::Gradient { stops, opacity_stops, midpoints, .. } = &mut out else { return Err(bad(CMD, "not a gradient fill")) };
     let action = p.get("action").and_then(Value::as_str).ok_or_else(|| bad(CMD, "missing `action` (add|move|delete|color|opacity|midpoint)"))?;
-    let opacity_kind = match p.get("kind").and_then(Value::as_str).unwrap_or("color") {
-        "color" => false,
-        "opacity" => true,
-        o => return Err(bad(CMD, format!("unknown kind `{o}` (color|opacity)"))),
+    let opacity_kind = match p.get("kind").filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::String(value)) if value == "color" => false,
+        Some(Value::String(value)) if value == "opacity" => true,
+        Some(Value::String(value)) => return Err(bad(CMD, format!("unknown kind `{value}` (color|opacity)"))),
+        Some(_) => return Err(bad(CMD, "`kind` must be color or opacity")),
     };
     // The `index` param, checked against the `len` entries it can address (`what`, e.g.
     // "colour stop" or "segment") before any arithmetic on it: an index is untrusted and can be as
