@@ -2751,7 +2751,7 @@ fn image_processor_rejects_malformed_options_before_creating_output() {
         json!({"format": 7}),
         json!({"format": ""}),
         json!({"width": "large"}),
-        json!({"width": 0}),
+        json!({"width": -1}),
         json!({"height": -1}),
         json!({"height": 1e100}),
         json!({"convertToSrgb": "yes"}),
@@ -2767,6 +2767,12 @@ fn image_processor_rejects_malformed_options_before_creating_output() {
         assert!(error.contains("file.scripts.imageProcessor") || error.contains("quality") || error.contains("format"), "{index}: {error}");
         assert!(!std::path::Path::new(&output).exists(), "{index}: invalid settings must fail before processing");
     }
+    // The Image Processor dialog uses 0×0 to mean no resize bounds.
+    let output = join(&dir, "zero-means-unset");
+    let result = Session::new().execute("file.scripts.imageProcessor", json!({
+        "input": input, "output": output, "format": "png", "width": 0, "height": 0
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
     // Explicit null quality keeps the same optional/default behavior as SaveOpts.
     let output = join(&dir, "null-quality");
     let result = Session::new().execute("file.scripts.imageProcessor", json!({
