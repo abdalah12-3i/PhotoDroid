@@ -41,9 +41,8 @@ fn place_embedded_enablement_does_not_require_native_doc() {
 }
 
 #[test]
-fn image_assets_menu_is_disabled_until_the_generator_is_implemented() {
-    let (app, _) = app_with(1);
-    assert_eq!(is_live("file.generate.imageAssets"), Some(false));
+fn image_assets_menu_is_not_advertised_without_a_generator() {
+    assert!(!is_live("file.generate.imageAssets"));
 }
 
 #[test]
