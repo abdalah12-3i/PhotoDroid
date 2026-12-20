@@ -33,33 +33,75 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
 
 // --------------------------------------------------------------------------- parse helpers
 
-fn parse_kind(v: &Value) -> Option<VarKind> {
-    match v.get("type").and_then(Value::as_str)? {
-        "visibility" => Some(VarKind::Visibility),
-        "textReplacement" | "text" => Some(VarKind::TextReplacement),
+fn parse_kind(v: &Value, cmd: &str) -> Result<VarKind> {
+    let kind = v.get("type").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a variable needs a string type"))?;
+    match kind {
+        "visibility" => Ok(VarKind::Visibility),
+        "textReplacement" | "text" => Ok(VarKind::TextReplacement),
         "pixelReplacement" | "pixel" => {
-            let method = match v.get("method").and_then(Value::as_str) {
-                Some("fill") => PixelMethod::Fill,
-                Some("asIs") => PixelMethod::AsIs,
-                Some("conform") => PixelMethod::Conform,
-                _ => PixelMethod::Fit,
+            let method = match v.get("method") {
+                None | Some(Value::Null) => PixelMethod::Fit,
+                Some(Value::String(method)) => match method.as_str() {
+                    "fit" => PixelMethod::Fit,
+                    "fill" => PixelMethod::Fill,
+                    "asIs" => PixelMethod::AsIs,
+                    "conform" => PixelMethod::Conform,
+                    _ => return Err(bad(cmd, "pixel replacement method must be fit, fill, asIs or conform")),
+                },
+                Some(_) => return Err(bad(cmd, "pixel replacement method must be a string")),
             };
-            let align = match v.get("align").and_then(Value::as_str) {
-                Some("topLeft") => PixelAlign::TopLeft,
-                Some("topCenter") => PixelAlign::TopCenter,
-                Some("topRight") => PixelAlign::TopRight,
-                Some("centerLeft") => PixelAlign::CenterLeft,
-                Some("centerRight") => PixelAlign::CenterRight,
-                Some("bottomLeft") => PixelAlign::BottomLeft,
-                Some("bottomCenter") => PixelAlign::BottomCenter,
-                Some("bottomRight") => PixelAlign::BottomRight,
-                _ => PixelAlign::Center,
+            let align = match v.get("align") {
+                None | Some(Value::Null) => PixelAlign::Center,
+                Some(Value::String(align)) => match align.as_str() {
+                    "topLeft" => PixelAlign::TopLeft,
+                    "topCenter" => PixelAlign::TopCenter,
+                    "topRight" => PixelAlign::TopRight,
+                    "centerLeft" => PixelAlign::CenterLeft,
+                    "center" => PixelAlign::Center,
+                    "centerRight" => PixelAlign::CenterRight,
+                    "bottomLeft" => PixelAlign::BottomLeft,
+                    "bottomCenter" => PixelAlign::BottomCenter,
+                    "bottomRight" => PixelAlign::BottomRight,
+                    _ => return Err(bad(cmd, "pixel replacement align must be a supported anchor")),
+                },
+                Some(_) => return Err(bad(cmd, "pixel replacement align must be a string")),
             };
-            let clip = v.get("clip").and_then(Value::as_bool).unwrap_or(false);
-            Some(VarKind::PixelReplacement { method, align, clip })
+            let clip = match v.get("clip") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Err(bad(cmd, "pixel replacement clip must be true or false")),
+            };
+            Ok(VarKind::PixelReplacement { method, align, clip })
         }
-        _ => None,
+        _ => Err(bad(cmd, format!("unknown variable type {kind}"))),
     }
+}
+
+fn parse_values(value: Option<&Value>, defs: &[VariableDef], cmd: &str) -> Result<Vec<DataValue>> {
+    let items = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(bad(cmd, "values must be an array")),
+    };
+    let mut values = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let variable = item.get("variable").and_then(Value::as_str)
+            .ok_or_else(|| bad(cmd, format!("values[{index}] needs a variable name")))?;
+        let definition = defs.iter().find(|definition| definition.name == variable)
+            .ok_or_else(|| bad(cmd, format!("values[{index}] refers to unknown variable {variable}")))?;
+        let parsed = parse_value(item).ok_or_else(|| bad(cmd, format!("values[{index}] needs a valid kind and value")))?;
+        let matches = matches!(
+            (&definition.kind, &parsed),
+            (VarKind::Visibility, VarValue::Visibility(_))
+                | (VarKind::TextReplacement, VarValue::Text(_))
+                | (VarKind::PixelReplacement { .. }, VarValue::Pixels(_))
+        );
+        if !matches {
+            return Err(bad(cmd, format!("values[{index}] kind does not match variable {variable}")));
+        }
+        values.push(DataValue { variable: variable.to_string(), value: parsed });
+    }
+    Ok(values)
 }
 
 fn kind_json(k: &VarKind) -> Value {
@@ -128,7 +170,7 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
         if doc.layer(layer).is_none() {
             return Err(EngineError::NoLayer(layer));
         }
-        let kind = parse_kind(d).ok_or_else(|| bad("image.variables.define", "a def needs a valid `type`"))?;
+        let kind = parse_kind(d, "image.variables.define")?;
         if defs.iter().any(|e: &VariableDef| e.name == name) {
             return Err(bad("image.variables.define", format!("duplicate variable `{name}`")));
         }
@@ -140,18 +182,19 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn data_sets(s: &mut Session, p: &Value) -> Result<Value> {
     let rows = p.get("dataSets").and_then(Value::as_array).ok_or_else(|| bad("image.variables.dataSets", "need `dataSets`"))?;
+    let defs = s.active().ok_or(EngineError::NoDocument)?.doc.variables.defs.clone();
     let mut sets = Vec::with_capacity(rows.len());
-    for r in rows {
-        let name = r.get("name").and_then(Value::as_str).ok_or_else(|| bad("image.variables.dataSets", "a data set needs `name`"))?;
-        let mut values = Vec::new();
-        for v in r.get("values").and_then(Value::as_array).into_iter().flatten() {
-            let variable = v.get("variable").and_then(Value::as_str).ok_or_else(|| bad("image.variables.dataSets", "a value needs `variable`"))?;
-            let value = parse_value(v).ok_or_else(|| bad("image.variables.dataSets", "a value needs `kind` and `value`"))?;
-            values.push(DataValue { variable: variable.to_string(), value });
-        }
+    for (index, row) in rows.iter().enumerate() {
+        let name = row.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| bad("image.variables.dataSets", format!("dataSets[{index}] needs a non-empty name")))?;
+        let values = parse_values(row.get("values"), &defs, "image.variables.dataSets")?;
         sets.push(DataSet { name: name.to_string(), values });
     }
-    let append = p.get("append").and_then(Value::as_bool).unwrap_or(false);
+    let append = match p.get("append") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("image.variables.dataSets", "append must be true or false")),
+    };
     set_vars(s, |v| {
         if append {
             v.data_sets.extend(sets);
@@ -178,7 +221,7 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
         if doc.layer(layer).is_none() {
             return Err(EngineError::NoLayer(layer));
         }
-        let kind = parse_kind(d).ok_or_else(|| bad(cmd, "a def needs a valid `type`"))?;
+        let kind = parse_kind(d, cmd)?;
         if defs.iter().any(|entry: &VariableDef| entry.name == name) {
             return Err(bad(cmd, format!("duplicate variable `{name}`")));
         }
@@ -187,14 +230,10 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
 
     let rows = p.get("dataSets").and_then(Value::as_array).ok_or_else(|| bad(cmd, "need `dataSets`"))?;
     let mut sets = Vec::with_capacity(rows.len());
-    for row in rows {
-        let name = row.get("name").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a data set needs `name`"))?;
-        let mut values = Vec::new();
-        for value in row.get("values").and_then(Value::as_array).into_iter().flatten() {
-            let variable = value.get("variable").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a value needs `variable`"))?;
-            let parsed = parse_value(value).ok_or_else(|| bad(cmd, "a value needs `kind` and `value`"))?;
-            values.push(DataValue { variable: variable.to_string(), value: parsed });
-        }
+    for (index, row) in rows.iter().enumerate() {
+        let name = row.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| bad(cmd, format!("dataSets[{index}] needs a non-empty name")))?;
+        let values = parse_values(row.get("values"), &defs, cmd)?;
         sets.push(DataSet { name: name.to_string(), values });
     }
 
