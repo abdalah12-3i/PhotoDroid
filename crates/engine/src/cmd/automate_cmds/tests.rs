@@ -53,6 +53,39 @@ fn automation_file_lists_reject_invalid_entries_instead_of_silently_dropping_the
 }
 
 #[test]
+fn contact_sheet_rejects_malformed_settings_instead_of_substituting_defaults() {
+    let dir = tmp("contact-sheet-strict-options");
+    let input = images(&dir, 1, 12, 8);
+    let invalid = [
+        json!({"units": "yards"}),
+        json!({"width": "wide"}),
+        json!({"height": 0}),
+        json!({"resolution": -1}),
+        json!({"columns": 2.5}),
+        json!({"rows": 0}),
+        json!({"autoSpacing": "yes"}),
+        json!({"horizontal": "large", "autoSpacing": false}),
+        json!({"vertical": -2, "autoSpacing": false}),
+        json!({"placeAcrossFirst": 1}),
+        json!({"rotateForBestFit": "false"}),
+        json!({"caption": 0}),
+        json!({"font": ""}),
+        json!({"fontSize": 0}),
+        json!({"flatten": "true"}),
+        json!({"mode": "indexed"}),
+        json!({"depth": 32}),
+    ];
+    for (index, options) in invalid.into_iter().enumerate() {
+        let mut params = json!({"input": input, "name": format!("must-not-matter-{index}")});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let mut s = Session::new();
+        let error = s.execute("file.automate.contactSheetII", params).unwrap_err().to_string();
+        assert!(error.contains("file.automate.contactSheetII") || error.contains("contactSheetII"), "{index}: {error}");
+        assert!(s.documents().is_empty(), "{index}: validation must happen before creating a page");
+    }
+}
+
+#[test]
 fn scripts_parse_json_and_lines() {
     let a = parse_script(r#"[["file.new", {"width": 10}], {"command": "layer.flattenImage"}, "edit.undo"]"#).unwrap();
     assert_eq!(a.len(), 3);
