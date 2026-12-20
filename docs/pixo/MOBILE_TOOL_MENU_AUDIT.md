@@ -243,3 +243,12 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added engine regression-test source covering null, numeric, string, and array values for each toggle, asserting that rejected input leaves the document and history unchanged.
 - This closes a narrow command-contract gap found during mask review; it does not add new mask modes or prove UI/engine runtime integration.
 - Tests remain authored but unrun. No build, CI, APK, or device verification was performed.
+
+
+## Vector-mask Properties controls — 2026-12-20
+
+- The targeted Vector Mask Properties section now exposes Enable Mask, Link Mask, and Invert Mask controls in addition to Density and Feather.
+- Enable and Link write explicit boolean values through `layer.vectorMask.edit`; Invert invokes the engine's inversion operation. Errors are surfaced through the normal status channel.
+- Added UI regression-test source that checks all three controls are present and verifies each dispatch updates the selected vector mask.
+- This extends the vector-mask editing surface; it does not imply advanced Select and Mask refinement or pixel-mask vector conversion is complete.
+- Tests have not been run. No build, CI, APK, or device verification was performed.
