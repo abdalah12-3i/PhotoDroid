@@ -602,14 +602,19 @@ pub(super) fn draw_drag_preview(app: &mut PhotocraftApp, painter: &egui::Painter
     }
     match d.tool {
         Tool::SelectionBrush => {
-            // A blue coverage trail previews the selection gesture; it is deliberately separate
-            // from the paint brush renderer and never writes to the document.
+            // Preview the same soft-disk coverage model as select.brush, including pressure,
+            // hardness and opacity; this trail is separate from paint pixels.
             let Some(st) = app.session.active() else { return };
             let size = [st.doc.size.width, st.doc.size.height];
             let doc_rect = xf.doc_rect(st.doc.bounds());
-            let diameter = app.ui.tool_options.selection_brush_size;
+            let options = &app.ui.tool_options;
             let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
-            trail.feed(&d.points, diameter);
+            trail.feed_selection(
+                &d.points,
+                options.selection_brush_size,
+                options.selection_brush_hardness / 100.0,
+                options.selection_brush_opacity / 100.0,
+            );
             trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(45, 130, 255, 105));
         }
         Tool::AdjustmentBrush => {
