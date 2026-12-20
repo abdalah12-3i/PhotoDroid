@@ -981,14 +981,14 @@ The layer engine has broad source and regression-test coverage, but this is not 
 
 ### Current Photoshop toolbar gap check — 2026-12-20
 
-This pass compared PIXO's declared `Tool::ALL` / `TOOL_SECTIONS` inventory with Adobe's current Photoshop desktop help material. It identifies concrete missing tools; it does not add placeholder enum values.
+This pass compared PIXO's declared `Tool::ALL` / `TOOL_SECTIONS` inventory with Adobe's current Photoshop desktop help material. The two confirmed gaps below have since received source implementations; neither should be treated as device-verified.
 
-#### Confirmed missing toolbar tools
+#### Confirmed toolbar gaps — current implementation status
 
-1. **Selection Brush Tool** — absent from the current 69-value `Tool` enum and all toolbar flyouts. Adobe documents it as a distinct brush-and-lasso selection workflow, with add/subtract selection behavior, brush hardness/opacity and a colored selection overlay. It is not equivalent to Quick Selection or Quick Mask. Required PIXO work: a distinct tool state, touch/stylus brush gesture, selection combine modes, overlay rendering, brush size/hardness/opacity controls, cancel/undo semantics, and tests for partial-opacity selection edges.
-2. **Adjustment Brush Tool** — absent from the current 69-value `Tool` enum and all toolbar flyouts. Adobe documents it as a local non-destructive adjustment workflow that creates an adjustment layer and mask from a painted region, with adjustment-type selection and subsequent editable Properties controls. It is not equivalent to the standard Brush or a global adjustment layer. Required PIXO work: a distinct tool state, brush gesture and mask accumulation, supported adjustment-type picker, adjustment-layer creation, Properties integration, add/subtract/refine behavior, undo/redo and tests.
+1. **Selection Brush Tool** — now has a distinct `Tool` entry, toolbar flyout, persisted size/hardness/opacity options, dedicated touch/stylus gesture path, engine `select.brush` mask coverage and selection-combine modes, plus source regression tests. Remaining: preview fidelity to the soft mask, cursor-size feedback, full UI/engine integration coverage, narrow-screen review, test execution and device verification. It remains distinct from Quick Selection and Quick Mask.
+2. **Adjustment Brush Tool** — now has a distinct `Tool` entry and toolbar slot, persisted options, adjustment-type picker, dedicated pointer gesture, violet stroke preview and engine `adjustment.brush` command. It creates a hidden-mask adjustment layer, paints white/black coverage into the mask, reuses the active layer of the same type, and preserves Properties edits between strokes. Remaining: expose adjustment parameter editing in the Properties workflow more directly, combine new-layer creation and first stroke into one undo step, add/subtract/refine semantics beyond mask erasing, complete UI/engine regression coverage, execute tests and verify on device.
 
-These are confirmed inventory gaps against Adobe's documented desktop tools, not claims that PIXO should clone cloud-only AI services. Do not add only enum labels: each tool must be connected end-to-end from toolbar and phone All Tools through options, pointer/touch dispatch, engine mutation, history and save/reopen.
+These are confirmed parity requirements against Adobe's documented desktop tools, not claims that PIXO should clone cloud-only AI services. Source presence is not proof of working behavior: both tools remain behind the no-build/no-test/device-verification gate until the remaining items above are completed.
 
 #### Menu and options-bar source findings
 
