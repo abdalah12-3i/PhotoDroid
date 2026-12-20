@@ -1227,3 +1227,13 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Added source regression coverage for Lens Correction settings. Tests remain unexecuted.
 
 - Additional Lens Correction and HDR regression cases were added for invalid interpolation, exposure data, ghost index, and dialog values. These remain source-only tests and have not been executed.
+
+### File > Print / Package / Export Paths / Export LUTs / Preset Import
+
+- `file.print` and `file.printOneCopy` now validate supplied dialog fields before rendering or spooling: boolean toggles, copy count, scale, offsets/bleed, orientation, color policy/intent, paper geometry, driver printable geometry, and driver settings. Invalid values no longer silently become defaults (for example copies=1 or portrait) or get clamped into a different print job. Missing/null optional fields retain their documented defaults.
+- Paper dimensions now reject non-finite values explicitly; orientation is validated rather than treating every unknown string as portrait.
+- Package now rejects blank directories and malformed/unsupported format types instead of treating a non-string format as the default PhotoCraft package. Illustrator path export validates the scope and output path instead of silently returning in-memory output when a malformed path was supplied.
+- Color Lookup Tables export validates title and output path types/blank paths; previously invalid values could silently fall back to the document title or return an in-memory cube.
+- ABR brush, image-brush and GRD gradient import now reject malformed `replace`/`select` flags before reading files or starting background work.
+- Export As confirmation validates all supplied settings before remembering them or opening the destination picker, and rejects malformed selected-layer ID arrays instead of silently dropping invalid IDs.
+- Added source regression cases for print, package, Illustrator export, LUT export, preset imports, and Export As validation. Tests have not been run.
