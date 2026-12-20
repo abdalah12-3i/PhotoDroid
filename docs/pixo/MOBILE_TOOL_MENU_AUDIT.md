@@ -520,3 +520,7 @@ The same option-type audit was extended to Blur, Sharpen, Smudge, Dodge, Burn an
 ### Color Replacement and Mixer Load controls
 
 The retouch pass also hardened Color Replacement's explicit Tolerance (finite 0–100) and Anti-alias (boolean) options, and Mixer Load's Sample All Layers switch (boolean). Added regression-test source checks malformed values do not change pixels, mixer reservoir state or history. These tests remain unrun.
+
+## Next audit checkpoint
+
+The next source-review group is the shared Brush / Pencil / Eraser input path (`brush_cmds::parse_points`, `resolve_brush`, live stroke preview vs committed stroke), followed by transform, crop, fill/gradient and shape-tool gesture parity. This is a continuation checkpoint, not a claim that the remaining tools have been reviewed.
