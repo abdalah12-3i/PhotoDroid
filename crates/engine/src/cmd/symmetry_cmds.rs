@@ -325,6 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn symmetry_path_source_rejects_wrong_types_without_changing_state() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 80, "height": 60})).unwrap();
+        let before = s.active().unwrap().symmetry.clone();
+        for name in [json!(7), json!(false), json!("")] {
+            let params = json!({"name": name});
+            assert!(s.execute("paint.symmetryFromPath", params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().symmetry, before);
+        }
+    }
+
+    #[test]
     fn symmetry_paints_mirrored_pixels_and_disable_stops_it() {
         let mut s = Session::new();
         s.execute("file.new", json!({"width": 80, "height": 60, "background": "white"})).unwrap();
