@@ -46,7 +46,7 @@ pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "channel.new";
     let fill = match p.get("fill") {
         None | Some(Value::Null) => "black",
-        Some(Value::String(value)) if matches!(value.as_str(), "black" | "white" | "selection") => value.as_str(),
+        Some(Value::String(value)) if matches!(value.as_str(), "black" | "white" | "selection" | "transparent") => value.as_str(),
         Some(Value::String(value)) => return Err(bad(cmd, format!("unknown fill `{value}` (black|white|selection)"))),
         Some(_) => return Err(bad(cmd, "`fill` must be a string")),
     }.to_string();
@@ -96,8 +96,8 @@ pub(super) fn new_spot(s: &mut Session, p: &Value) -> Result<Value> {
     let color = color_value(cmd, p, "color")?.unwrap_or(Color::rgb(1.0, 0.0, 0.0));
     let solidity = match p.get("solidity").filter(|v| !v.is_null()) {
         None => 0.0,
-        Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
-            .ok_or_else(|| bad(cmd, "`solidity` must be between 0 and 100"))? as f32,
+        Some(value) => value.as_f64().filter(|n| n.is_finite())
+            .ok_or_else(|| bad(cmd, "`solidity` must be finite"))?.clamp(0.0, 100.0) as f32,
     } / 100.0;
     let name = optional_name(cmd, p)?;
     let from_sel = checked_bool(cmd, p, "fromSelection", true)?;
@@ -333,9 +333,9 @@ pub(super) fn options(s: &mut Session, p: &Value) -> Result<Value> {
         match p.get(key).filter(|v| !v.is_null()) {
             None => Ok(None),
             Some(value) => {
-                let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
-                    .ok_or_else(|| bad(cmd, format!("`{key}` must be between 0 and 100")))?;
-                Ok(Some(n as f32 / 100.0))
+                let n = value.as_f64().filter(|n| n.is_finite())
+                    .ok_or_else(|| bad(cmd, format!("`{key}` must be finite")))?;
+                Ok(Some((n as f32 / 100.0).clamp(0.0, 1.0)))
             }
         }
     };
