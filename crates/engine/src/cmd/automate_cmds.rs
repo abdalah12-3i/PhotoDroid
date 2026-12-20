@@ -553,7 +553,7 @@ fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
         let value = value.as_f64().filter(|v| v.is_finite())
             .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
         if value < min || value > max || (!allow_zero && value == 0.0) {
-            return Err(bad(cmd, format!("`{key}` must be in {}..={max}", if allow_zero { min.to_string() } else { min.to_string() })));
+            return Err(bad(cmd, format!("`{key}` must be in {min}..={max}")));
         }
         Ok(value)
     };
