@@ -195,6 +195,17 @@ fn data_sets(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(bad("image.variables.dataSets", "append must be true or false")),
     };
+    let existing = if append {
+        s.active().ok_or(EngineError::NoDocument)?.doc.variables.data_sets.clone()
+    } else {
+        Vec::new()
+    };
+    let mut names: std::collections::HashSet<String> = existing.iter().map(|set| set.name.clone()).collect();
+    for set in &sets {
+        if !names.insert(set.name.clone()) {
+            return Err(bad("image.variables.dataSets", format!("duplicate data-set name {}", set.name)));
+        }
+    }
     set_vars(s, |v| {
         if append {
             v.data_sets.extend(sets);
@@ -230,9 +241,13 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
 
     let rows = p.get("dataSets").and_then(Value::as_array).ok_or_else(|| bad(cmd, "need `dataSets`"))?;
     let mut sets = Vec::with_capacity(rows.len());
+    let mut names = std::collections::HashSet::new();
     for (index, row) in rows.iter().enumerate() {
         let name = row.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty())
             .ok_or_else(|| bad(cmd, format!("dataSets[{index}] needs a non-empty name")))?;
+        if !names.insert(name.to_string()) {
+            return Err(bad(cmd, format!("duplicate data-set name {name}")));
+        }
         let values = parse_values(row.get("values"), &defs, cmd)?;
         sets.push(DataSet { name: name.to_string(), values });
     }
