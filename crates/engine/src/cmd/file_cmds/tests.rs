@@ -3285,6 +3285,9 @@ fn selected_cube_validation_is_explicit_and_never_mutates_the_document() {
         json!({"layers": [a, "oops"]}),
         json!({"layers": [u64::MAX]}),
         json!({"layers": [raster]}),
+        json!({"title": 7}),
+        json!({"path": ""}),
+        json!({"path": 42}),
     ] {
         assert!(s.execute("file.export.colorLookupTables", params.clone()).is_err(), "{params}");
         assert_eq!(s.active().unwrap().revision, rev, "{params}: export must be read-only");
