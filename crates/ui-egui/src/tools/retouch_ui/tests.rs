@@ -326,6 +326,7 @@ fn object_selection_click_falls_back_to_quick_selection_and_honours_combine_mode
     app.ui.tool = Tool::ObjectSelection;
     app.ui.tool_options.object_finder = false;
     app.ui.selection_mode = 0;
+    app.run("select.rect", json!({"x": 5, "y": 5, "width": 10, "height": 10})).unwrap();
     let mods = egui::Modifiers::SHIFT | egui::Modifiers::ALT;
     tool_event(&mut app, ToolEvent::Down { x: 50.0, y: 30.0, pressure: 1.0 }, mods);
     tool_event(&mut app, ToolEvent::Up { x: 50.0, y: 30.0 }, mods);
