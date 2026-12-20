@@ -20,7 +20,7 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
         "file.saveAs",
     ] {
         let result = invoke(&mut app, &ctx, id, json!({"path": 42}));
-        assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+        assert!(matches!(&result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
         assert!(!app.file_dialog_open(), "{id} must not open a picker for malformed input");
     }
     for id in ["file.open", "file.saveAs"] {
