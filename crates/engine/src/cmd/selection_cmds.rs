@@ -304,12 +304,14 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
         (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY),
         |(lx, ly, hx, hy), (x, y, _)| (lx.min(*x), ly.min(*y), hx.max(*x), hy.max(*y)),
     );
+    let clamp_x = |value: f32| value.clamp(canvas.x0 as f32, canvas.x1 as f32) as i32;
+    let clamp_y = |value: f32| value.clamp(canvas.y0 as f32, canvas.y1 as f32) as i32;
     let bounds = Rect::new(
-        (min_x - radius - 1.0).floor().max(canvas.x0 as f32) as i32,
-        (min_y - radius - 1.0).floor().max(canvas.y0 as f32) as i32,
-        (max_x + radius + 1.0).ceil().min(canvas.x1 as f32) as i32,
-        (max_y + radius + 1.0).ceil().min(canvas.y1 as f32) as i32,
-    ).intersect(&canvas);
+        clamp_x((min_x - radius - 1.0).floor()),
+        clamp_y((min_y - radius - 1.0).floor()),
+        clamp_x((max_x + radius + 1.0).ceil()),
+        clamp_y((max_y + radius + 1.0).ceil()),
+    );
     if bounds.is_empty() {
         let selected = s.edit("Selection Brush", |doc, _| {
             doc.selection = sel::combine_band(doc.selection.as_ref(), &[], Rect::EMPTY, mode(p));
