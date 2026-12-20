@@ -172,8 +172,9 @@ fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
     let from = checked_point("from")?;
     let to = checked_point("to")?;
     let shape = match p.get("style") {
-        None | Some(Value::Null) | Some(Value::String(s)) if s == "linear" => GradientShape::Linear,
+        None | Some(Value::Null) => GradientShape::Linear,
         Some(Value::String(s)) => match s.as_str() {
+            "linear" => GradientShape::Linear,
             "radial" => GradientShape::Radial,
             "angle" => GradientShape::Angle,
             "reflected" => GradientShape::Reflected,
@@ -197,7 +198,7 @@ fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(value) = p.get("mode") {
         let name = value.as_str().ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`mode` must be a blend-mode name".into() })?;
-        if blend_from_str(name).is_none_or(|m| m == photocraft_color::BlendMode::PassThrough) {
+        if blend_from_str(name).map_or(true, |m| m == photocraft_color::BlendMode::PassThrough) {
             return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient blend mode `{name}`") });
         }
     }
