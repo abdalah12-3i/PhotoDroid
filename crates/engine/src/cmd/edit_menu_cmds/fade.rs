@@ -83,9 +83,9 @@ fn fade_job(s: &Session, p: &Value) -> Result<FadeJob> {
     let src = s.edit_state.fade.clone().ok_or_else(|| bad(cmd, "nothing to fade"))?;
     let opacity = match p.get("opacity") {
         None | Some(Value::Null) => 100.0,
-        Some(value) => value.as_f64().filter(|number| number.is_finite() && (0.0..=100.0).contains(number))
-            .ok_or_else(|| bad(cmd, "opacity must be a finite number from 0 to 100"))? as f32,
-    } / 100.0;
+        Some(value) => value.as_f64().filter(|number| number.is_finite())
+            .ok_or_else(|| bad(cmd, "opacity must be a finite number"))? as f32,
+    }.clamp(0.0, 100.0) / 100.0;
     let mode = match p.get("mode") {
         None | Some(Value::Null) => "normal",
         Some(Value::String(mode)) => mode.as_str(),
