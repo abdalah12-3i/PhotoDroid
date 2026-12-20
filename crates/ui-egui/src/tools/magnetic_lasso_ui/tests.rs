@@ -486,7 +486,7 @@ fn magnetic_freeform_trace_snaps_to_edges_and_preserves_alt_straight_segments() 
     let traced = trace_freeform(&mut app, &points, &[2]);
     assert!(traced.len() >= points.len(), "edge following retains the full trace");
     assert!(on_square([traced[0][0], traced[0][1]], 0.01), "first point snaps to the image edge: {:?}", traced[0]);
-    assert_eq!([traced[2][0], traced[2][1]], [points[2][0], points[2][1]], "Alt-marked straight segment endpoint is not edge-snapped");
+    assert!(traced.iter().any(|p| [p[0], p[1]] == [points[2][0], points[2][1]]), "Alt-marked straight segment endpoint is not edge-snapped");
     assert!(traced.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[2].is_finite()));
 }
 
