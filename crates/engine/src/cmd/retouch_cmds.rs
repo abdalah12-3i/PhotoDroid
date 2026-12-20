@@ -133,14 +133,14 @@ fn point(p: &Value, k: &str) -> Option<(f64, f64)> {
 /// Reject an explicitly supplied value of the wrong JSON type instead of silently using a default.
 pub(super) fn checked_bool(p: &Value, key: &str, cmd: &str) -> Result<()> {
     if p.get(key).is_some_and(|v| !v.is_boolean()) {
-        return Err(bad(cmd, format!("\`{key}\` must be a boolean")));
+        return Err(bad(cmd, format!("`{key}` must be a boolean")));
     }
     Ok(())
 }
 
 pub(super) fn checked_string(p: &Value, key: &str, cmd: &str) -> Result<()> {
     if p.get(key).is_some_and(|v| !v.is_string()) {
-        return Err(bad(cmd, format!("\`{key}\` must be a string")));
+        return Err(bad(cmd, format!("`{key}` must be a string")));
     }
     Ok(())
 }
