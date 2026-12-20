@@ -629,7 +629,23 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
     if !reusable {
         let mut layer_params = adjustment_params.as_object().cloned().unwrap_or_default();
         layer_params.insert("__brushMask".into(), Value::Bool(true));
-        super::adjust_params::new_adjustment(s, adjustment, &Value::Object(layer_params), CMD)?;
+        super::adjust_params::new_adjustment(s, adjustment.clone(), &Value::Object(layer_params), CMD)?;
+    } else if let Some(id) = s.active().and_then(|st| st.active_layer) {
+        // Keep the active adjustment editable while allowing the options bar to change its type
+        // parameters between strokes. Avoid a redundant history entry when nothing changed.
+        let changed = s.active().and_then(|st| st.doc.layer(id)).is_some_and(|layer| {
+            matches!(&layer.content, LayerContent::Adjustment(current) if current != &adjustment)
+        });
+        if changed {
+            s.edit("Modify Adjustment", |doc, _| {
+                let layer = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
+                let LayerContent::Adjustment(current) = &mut layer.content else {
+                    return Err(EngineError::Other("active layer is not an adjustment layer".into()));
+                };
+                *current = adjustment.clone();
+                Ok(())
+            })?;
+        }
     }
 
     let erase = p.get("erase").and_then(Value::as_bool).unwrap_or(false);
