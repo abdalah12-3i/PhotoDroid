@@ -445,3 +445,11 @@ The shared mode path was also reviewed for New / Add / Subtract / Intersect, mod
 **Source fixes in this batch:** Object Selection now exposes and obeys all four combine modes for Finder clicks, rectangle drags, and the Quick Selection fallback; Select Subject now receives each tool's current combine mode and per-tool Sample All Layers option.
 
 **Evidence status:** source reviewed; regression-test source exists or was extended for the changed paths. No tests were executed, no build or CI was run, and no Android/desktop device interaction was performed. This is not a claim of full Photoshop parity or verified segmentation quality. Select and Mask capabilities that depend on unavailable refinement algorithms remain explicitly incomplete.
+
+## Pen tool options-bar coverage — 2026-12-20
+
+The Pen-family source review confirmed the shared options-bar branch exposes Mode, Path Operations, shape stroke controls when in Shape mode, Pen Auto Add/Delete, Freeform Pen Curve Fit, and tool-specific usage hints. Existing source tests already cover anchor placement, smooth/corner handles, Alt handle breaking, Shift angle constraints, close-path behavior, undo, path ownership, Freeform fitting, Curvature Pen smoothing, and shape/path commits.
+
+A missing regression area was the options-bar dispatch itself: unlike Shape and Path Selection, there was no focused test asserting that the three Pen-family tools each received their own controls. Added `pen_family_options_bars_expose_their_distinct_controls` to assert Mode and Path Operations plus Auto Add/Delete, Curve Fit, or the Curvature Pen hint as appropriate.
+
+This is test-source coverage only. The test has not been executed, and narrow-phone layout, touch-target behavior, and real-device curve editing remain unverified.
