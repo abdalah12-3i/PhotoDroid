@@ -61,6 +61,15 @@ pub(super) fn vector_mask_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "layer.vectorMask.edit";
     let id = layer_id(s, p)?;
     let path = p.get("path").map(parse_path).transpose().map_err(|e| bad(CMD, e))?;
+    // Do not silently ignore malformed toggle values: callers must get the same strict
+    // parameter contract as density/feather, with no history entry on invalid input.
+    for key in ["enabled", "linked", "invert"] {
+        if let Some(value) = p.get(key)
+            && !value.is_boolean()
+        {
+            return Err(bad(CMD, format!("\`{key}\` must be a boolean")));
+        }
+    }
     // Same range as a pixel mask's feather (`layer.layerMask.edit`), checked before any edit (#4201).
     let feather = p
         .get("feather")
