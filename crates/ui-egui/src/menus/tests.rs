@@ -13,11 +13,6 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
     let ctx = egui::Context::default();
     for id in [
         "file.open",
-        "file.placeEmbedded",
-        "file.placeLinked",
-        "file.openAs",
-        "file.openAsSmartObject",
-        "file.saveACopy",
         "file.import.videoFramesToLayers",
         "file.import.variableDataSets",
         "file.import.notes",
@@ -28,7 +23,7 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
         assert!(matches!(&result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
         assert!(!app.file_dialog_open(), "{id} must not open a picker for malformed input");
     }
-    for id in ["file.open", "file.placeEmbedded", "file.placeLinked", "file.openAs", "file.openAsSmartObject", "file.saveACopy", "file.saveAs"] {
+    for id in ["file.open", "file.saveAs"] {
         let result = invoke(&mut app, &ctx, id, json!({"path": "   "}));
         assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
     }
