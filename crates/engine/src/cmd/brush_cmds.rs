@@ -246,11 +246,11 @@ fn find_preset<'a>(s: &'a Session, name: &str, cmd: &str) -> Result<&'a BrushPre
 /// params; colours from the session; seed from `seed` or the points.
 pub fn resolve_brush(s: &Session, p: &Value, cmd: &str) -> Result<BrushSettings> {
     let mut b = s.tools.brush.clone();
-    if let Some(value) = p.get("preset") {
+    if let Some(value) = p.get("preset").filter(|v| !v.is_null()) {
         let name = value.as_str().ok_or_else(|| bad(cmd, "`preset` must be a brush preset name"))?;
         b = find_preset(s, name, cmd)?.picked_over(&s.tools.brush);
     }
-    if let Some(value) = p.get("brush") {
+    if let Some(value) = p.get("brush").filter(|v| !v.is_null()) {
         let patch = value.as_object().ok_or_else(|| bad(cmd, "`brush` must be an object"))?;
         let _ = patch;
         b = merge_brush(&b, value, cmd)?;
@@ -263,17 +263,17 @@ pub fn resolve_brush(s: &Session, p: &Value, cmd: &str) -> Result<BrushSettings>
         ("spacing", 0.01, 10.0),
         ("smoothing", 0.0, 1.0),
     ] {
-        if let Some(value) = p.get(key) {
+        if let Some(value) = p.get(key).filter(|v| !v.is_null()) {
             let n = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
             if !(min..=max).contains(&n) {
                 return Err(bad(cmd, format!("`{key}` must be between {min} and {max}")));
             }
         }
     }
-    if p.get("erase").is_some_and(|v| !v.is_boolean()) {
+    if p.get("erase").is_some_and(|v| !v.is_null() && !v.is_boolean()) {
         return Err(bad(cmd, "`erase` must be a boolean"));
     }
-    if let Some(value) = p.get("color") {
+    if let Some(value) = p.get("color").filter(|v| !v.is_null()) {
         match value {
             Value::Array(a) if (3..=4).contains(&a.len()) => {
                 if a.iter().any(|v| v.as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).is_none()) {
