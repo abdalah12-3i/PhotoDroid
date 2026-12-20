@@ -22,6 +22,18 @@ fn layers_to_files_rejects_malformed_options_before_writing() {
     }
 }
 
+/// Save quality is optional, but a supplied nonnumeric/nonfinite value must not be silently dropped.
+#[test]
+fn save_options_reject_malformed_quality_values() {
+    let s = Session::new();
+    for value in [json!("high"), json!(true), json!([])] {
+        let error = SaveOpts::from_params(&s, &json!({"quality": value}), "file.saveACopy").unwrap_err();
+        assert!(error.to_string().contains("quality"), "{error}");
+    }
+    assert_eq!(SaveOpts::from_params(&s, &json!({}), "file.saveACopy").unwrap().quality, None);
+    assert_eq!(SaveOpts::from_params(&s, &json!({"quality": 8.5}), "file.saveACopy").unwrap().quality, Some(8.5));
+}
+
 /// A malformed TIFF Layers checkbox is an error, not a silent fallback to flattened TIFF.
 #[test]
 fn save_options_reject_malformed_tiff_layers_checkbox() {
