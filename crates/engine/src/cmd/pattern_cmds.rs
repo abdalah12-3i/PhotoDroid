@@ -366,9 +366,10 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
         let fmt = surf.format();
         surf = surf.convert(PixelFormat::new(fmt.mode, fmt.sample, false));
     }
-    let name = match p.get("name").and_then(Value::as_str) {
-        Some(n) if !n.trim().is_empty() => n.to_string(),
-        _ => default_name(s),
+    let name = match p.get("name") {
+        None | Some(Value::Null) => default_name(s),
+        Some(Value::String(name)) if !name.trim().is_empty() => name.clone(),
+        Some(_) => return Err(bad(cmd, "name must be a non-empty string")),
     };
     let pat = Pattern::new(name, surf, r.width(), r.height());
     let id = pat.id.clone();
@@ -424,10 +425,14 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(value)) if !value.is_empty() => Some(value.as_str()),
         Some(_) => return Err(bad(cmd, "`data` must be a non-empty base64 string")),
     };
+    if path.is_some() && data.is_some() {
+        return Err(bad(cmd, "give either path or data, not both"));
+    }
     let bytes = match (path, data) {
-        (Some(path), _) => std::fs::read(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?,
+        (Some(path), None) => std::fs::read(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?,
         (None, Some(b64)) => photocraft_paint::tile::b64_decode(b64).ok_or_else(|| bad(cmd, "`data` is not base64"))?,
         (None, None) => return Err(bad(cmd, "missing `path` (.pat file) or `data`")),
+        (Some(_), Some(_)) => unreachable!(),
     };
     let pats = photocraft_io::pattern_map::read_pat(&bytes).map_err(EngineError::Other)?;
     let mut ids = Vec::new();
@@ -441,7 +446,7 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "pattern.export";
-    let path = p.get("path").and_then(Value::as_str).ok_or_else(|| bad(cmd, "missing `path`"))?;
+    let path = p.get("path").and_then(Value::as_str).filter(|path| !path.trim().is_empty()).ok_or_else(|| bad(cmd, "path must be a non-empty string"))?;
     let pats: Vec<Pattern> = match p.get("patterns").filter(|v| !v.is_null()) {
         Some(value) => {
             let keys = value.as_array().filter(|a| a.len() <= 10_000).ok_or_else(|| bad(cmd, "`patterns` must be an array with at most 10000 IDs or names"))?;
