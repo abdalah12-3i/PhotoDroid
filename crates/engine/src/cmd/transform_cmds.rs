@@ -965,8 +965,12 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
         (m[6].abs() < 1e-12 && m[7].abs() < 1e-12).then(|| Affine { m: [m[0] / m[8], m[3] / m[8], m[1] / m[8], m[4] / m[8], m[2] / m[8], m[5] / m[8]] });
     let interpolation = match p.get("interpolation") {
         None | Some(Value::Null) => "bicubic",
-        Some(Value::String(name)) if matches!(name.as_str(), "nearest" | "bilinear" | "bicubic") => name.as_str(),
-        Some(Value::String(name)) => return Err(bad(format!("unknown interpolation `{name}` (nearest|bilinear|bicubic)"))),
+        Some(Value::String(name)) if matches!(name.as_str(), "nearest" | "bilinear" | "bicubic" | "bicubicSharper" | "bicubicSmoother" | "bicubicAutomatic") => {
+            // Photoshop exposes the three bicubic variants; this renderer currently uses its
+            // Bicubic kernel for all three, as documented by the command contract.
+            if name.starts_with("bicubic") { "bicubic" } else { name.as_str() }
+        }
+        Some(Value::String(name)) => return Err(bad(format!("unknown interpolation `{name}` (nearest|bilinear|bicubic|bicubicSharper|bicubicSmoother|bicubicAutomatic)"))),
         Some(_) => return Err(bad("`interpolation` must be a string")),
     };
     let interp = Interp::parse(interpolation);
