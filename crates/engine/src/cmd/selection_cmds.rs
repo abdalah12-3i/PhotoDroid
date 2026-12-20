@@ -21,6 +21,8 @@ mod color_range_window_tests;
 mod wand_seed_outside_tests;
 #[cfg(test)]
 mod selection_brush_mode_tests;
+#[cfg(test)]
+mod polygon_selection_mode_tests;
 
 fn has_doc(s: &Session) -> std::result::Result<(), String> {
     s.active().map(|_| ()).ok_or_else(|| "no document open".into())
@@ -1203,9 +1205,8 @@ pub(crate) fn polygon_selection(s: &mut Session, cmd: &str, label: &str, pts: &[
     // edge; its y samples are whole rows plus the same sub-row fractions).
     let band = polygon_rows(pts, area);
     let mask = sel::polygon(pts, band, b(p, "antiAlias", true));
-    let m = mode(p);
     let selected = s.edit(label, |doc, _| {
-        doc.selection = combine_band(doc.selection.as_ref(), &mask, band, m);
+        doc.selection = combine_band(doc.selection.as_ref(), &mask, band, selection_mode);
         Ok(doc.selection.is_some())
     })?;
     Ok(json!({ "selected": selected }))
