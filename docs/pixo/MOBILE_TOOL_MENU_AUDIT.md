@@ -1281,3 +1281,39 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - The WIA command already reported `available: false`, but its command spec still reported the menu item enabled. That invited users to launch an acquisition flow that does not exist.
 - The command now exposes an explicit unavailable enablement reason, so the menu item is disabled until WIA enumeration and transfer are implemented. The direct status command continues to report `available: false`.
 - Extended the source test to assert both the disabled menu state and the unavailable response. Test not run.
+
+
+## File menu reconciliation — Open As, EXR selection, Stack dialogs, and Android SAF (2026-12-21)
+
+### Item-by-item File menu pass
+
+Rechecked the 71 File-catalog rows (including separators) against the menu dispatch, shell-owned dialogs, engine command registry, and platform file-dialog adapter. Existing handlers for Open as Smart Object, Open EXR Parts, Save a Copy, Place Embedded/Linked, Print, and Export dialogs were confirmed in `view_cmds::dialogs` / `file_ui`; duplicate routes briefly explored in `menus::invoke` were removed rather than keeping two competing owners.
+
+### Concrete fixes
+
+- **Open As was routed to ordinary File Open.** The menu handler called `open_dialog_file()`, which opened files normally and never invoked `file.openAs`. It now uses a single-file picker and then calls the actual decoder-aware `file.openAs` command for native paths; content-based pickers use the exported `open_bytes_as` core. Added a source regression test that saves a PNG, chooses it through the picker, and checks the opened document/path.
+- **Notes import picker filtering:** the real route is `analysis_ui::menu` (which runs before the generic File dispatcher). It now requests only PSD, PSB, and PhotoCraft files, refocuses the document that requested the picker, imports the notes, and opens the Notes panel after success. Added source tests for filter/contents handling and malformed explicit paths. This corrects the earlier exploratory duplicate branch: the duplicate in `menus::invoke` was not the route used for an ordinary menu click.
+- **Load Files into Stack / Statistics dialog validation:** the dialog previously used `filter_map` and could silently discard malformed file-list entries; invalid source mode, booleans, and stack mode could also fall back to defaults. Confirmation now validates every supplied file entry, source mode, folder path, boolean option, and statistics mode before invoking the engine. Folder enumeration errors are surfaced in the status bar instead of being replaced with an empty list. Selected-row conversion now uses checked `usize` conversion.
+- **Open EXR Parts parameter validation:** malformed `view` and `precomp` values previously defaulted, and malformed `part/<name>` / `group/<name>` flags were silently ignored. They now return command-specific parameter errors; empty selection names and non-boolean flags are rejected before file access. Added source regression cases.
+
+### Android file-dialog parity
+
+- The Android adapter currently implements multi-file Open through the normal Open inbox and Save As through the persistable document URI flow. It explicitly cancels single-file and folder requests; a multi-file Open reply is not delivered back to a command-specific dialog.
+- To prevent menu actions from appearing usable and then silently falling into ordinary Open or cancellation, Android now disables the File menu routes that require those unsupported replies: Place Embedded/Linked, Open As, Open as Smart Object, Open EXR Parts, Video Frames to Layers, Variable Data Sets, Notes import, Scripts Browse, Load Files into Stack, and Statistics.
+- This is an honest availability gate, not a replacement for SAF support. A future Android picker implementation must deliver the selected URI/bytes (and folder-tree grants where needed) to the original pending command rather than to the general Open inbox.
+- Windows/desktop picker request/reply flow remains asynchronous in source. Native Windows overwrite, provider and physical-printer behavior still require runtime testing.
+
+### Confirmed unavailable menu entry
+
+- `File > Generate > Image Assets` has a catalogue row and stale checked-state plumbing, but no live engine or shell handler/export pipeline. The menu liveness gate therefore leaves it disabled; it is not counted as an implemented feature.
+
+### Source regression coverage added
+
+- Open As uses its own single-file picker and executes the Open As decoder command.
+- Notes import requests the expected file extensions and restores the requesting document.
+- Load Stack rejects malformed file arrays, source modes, booleans and stack modes.
+- EXR Parts rejects malformed view/precomp/selection flags.
+- Android-only menu availability checks cover the unsupported SAF routes.
+- Image Assets is asserted not to have a live handler.
+
+**Verification boundary:** all changes above are source edits and test definitions only. No test was executed, no CI was run, no Windows/Android build was produced, and no APK/device validation was performed. The full PIXO project audit is still not complete until remaining non-File tool families are reconciled and the deferred runtime/build/device verification is carried out.
