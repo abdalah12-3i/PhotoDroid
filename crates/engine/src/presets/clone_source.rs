@@ -165,6 +165,11 @@ fn checked_pt(p: &Value, k: &str, cmd: &str) -> Result<Option<(f64, f64)>> {
     Ok(Some((x, y)))
 }
 
+fn pt(p: &Value, k: &str) -> Option<(f64, f64)> {
+    let a = p.get(k)?.as_array()?;
+    Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+}
+
 fn checked_transform(p: &Value, cmd: &str) -> Result<[f64; 4]> {
     for key in ["flipH", "flipV"] {
         if p.get(key).is_some_and(|v| !v.is_boolean()) {
