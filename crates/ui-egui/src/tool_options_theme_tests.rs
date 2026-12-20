@@ -24,6 +24,10 @@ const TOOLS: [Tool; 11] = [
     Tool::MagneticLasso,
     Tool::PaintBucket,
     Tool::Move,
+    Tool::QuickSelection,
+    Tool::ObjectSelection,
+    Tool::SelectionBrush,
+    Tool::AdjustmentBrush,
 ];
 
 /// The options bar for `tool` under `theme`, with a document open, after a few settled frames.
