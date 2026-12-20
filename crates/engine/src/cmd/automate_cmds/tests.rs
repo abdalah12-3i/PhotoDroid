@@ -82,6 +82,24 @@ fn browse_runs_a_script_file() {
 }
 
 #[test]
+fn script_files_reject_invalid_utf8_in_browse_and_script_events() {
+    let dir = tmp("invalid-utf8");
+    let path = format!("{dir}/broken.pcs");
+    std::fs::write(&path, [0xff, 0xfe, 0xfd]).unwrap();
+
+    let mut s = Session::new();
+    let error = s.execute("file.scripts.browse", json!({"path": path})).unwrap_err().to_string();
+    assert!(error.contains("UTF-8"), "{error}");
+
+    s.execute("file.scripts.scriptEventsManager", json!({
+        "add": {"event": "newDocument", "script": path}
+    })).unwrap();
+    s.execute("file.new", json!({"width": 8, "height": 8})).unwrap();
+    let event = s.file_menu.event_log.last().unwrap();
+    assert!(event["error"].as_str().unwrap().contains("UTF-8"), "{event}");
+}
+
+#[test]
 fn browse_rejects_photoshop_extendscript() {
     let dir = tmp("jsx");
     let jsx = format!("{dir}/hello.jsx");
