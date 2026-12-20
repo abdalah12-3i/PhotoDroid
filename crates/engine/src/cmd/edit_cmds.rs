@@ -486,6 +486,7 @@ pub(crate) fn clear_area(doc: &mut Document, id: LayerId, area: Rect, sel: Optio
     Ok(())
 }
 
+/// Validate optional view-centre and canvas-clamping options before any paste target is mutated.
 fn paste_offset_params(p: &Value) -> Result<Option<(f64, f64)>> {
     let center = match p.get("center") {
         None | Some(Value::Null) => None,
@@ -541,7 +542,10 @@ fn paste(s: &mut Session, p: &Value, in_place: bool) -> Result<Value> {
     let fmt = d.doc.pixel_format();
     let shift = board_shift(&clip, &d.doc, d.active_layer, p, true);
     let board = shift.map(|(_, _, b)| b);
-    let (dx, dy) = shift.map(|(dx, dy, _)| (dx, dy)).unwrap_or(paste_offset(&clip, d.doc.id, canvas, p, in_place)?);
+    let (dx, dy) = match shift {
+        Some((dx, dy, _)) => (dx, dy),
+        None => paste_offset(&clip, d.doc.id, canvas, p, in_place)?,
+    };
     if mode.is_none()
         && let Some(layers) = clip.layers.as_deref().filter(|_| crate::layer_copy_cmds::layered(d.doc.mode))
     {
@@ -683,7 +687,10 @@ pub(crate) fn paste_to_target(s: &mut Session, p: &Value, in_place: bool, limit:
     // move what goes into it.
     let shift = if crate::channel_cmds::is_channel_target(p) { None } else { board_shift(&clip, &d.doc, layer, p, false) };
     let shift = shift.map(|(dx, dy, _)| (dx, dy));
-    let (dx, dy) = shift.unwrap_or_else(|| paste_offset(&clip, d.doc.id, canvas, p, in_place));
+    let (dx, dy) = match shift {
+        Some(shift) => shift,
+        None => paste_offset(&clip, d.doc.id, canvas, p, in_place)?,
+    };
     let src = shifted(&clip.surface, dx, dy);
     let area = src.content_bounds().intersect(&canvas);
     s.edit(label, |doc, _| {
