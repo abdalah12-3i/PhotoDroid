@@ -88,11 +88,50 @@ fn apply(s: &mut Session, label: &str, region: Option<&Region>, m: SelectionMode
     Ok(json!({ "selected": selected, "changed": true, "bounds": bbox.map(|r| [r.x0, r.y0, r.width() as i32, r.height() as i32]) }))
 }
 
-fn points(p: &Value) -> Vec<(f32, f32)> {
-    p.get("points")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|q| Some((q.get(0)?.as_f64()? as f32, q.get(1)?.as_f64()? as f32))).collect())
-        .unwrap_or_default()
+fn points(p: &Value, cmd: &str) -> Result<Vec<(f32, f32)>> {
+    const MAX_POINTS: usize = 100_000;
+    let bad = |message: &str| bad(cmd, message);
+    let input = p.get("points").and_then(Value::as_array).ok_or_else(|| bad("points must be an array"))?;
+    if input.is_empty() || input.len() > MAX_POINTS {
+        return Err(bad("points must contain 1..100000 samples"));
+    }
+    input.iter().map(|point| {
+        let pair = point.as_array().filter(|values| values.len() == 2)
+            .ok_or_else(|| bad("each point must be an [x, y] pair"))?;
+        let (x, y) = (pair[0].as_f64().ok_or_else(|| bad("point x must be numeric"))?,
+                      pair[1].as_f64().ok_or_else(|| bad("point y must be numeric"))?);
+        if !x.is_finite() || !y.is_finite() || x.abs() > crate::brush_cmds::MAX_COORD || y.abs() > crate::brush_cmds::MAX_COORD {
+            return Err(bad("point coordinates must be finite and within ±1000000"));
+        }
+        Ok((x as f32, y as f32))
+    }).collect()
+}
+
+fn checked_mode(p: &Value, cmd: &str, default: &str) -> Result<SelectionMode> {
+    let name = match p.get("mode") {
+        None => default,
+        Some(Value::String(name)) if matches!(name.as_str(), "new" | "replace" | "add" | "subtract" | "intersect") => name,
+        Some(_) => return Err(bad(cmd, "mode must be replace|add|subtract|intersect")),
+    };
+    Ok(SelectionMode::parse(if name == "new" { "replace" } else { name }))
+}
+
+fn checked_bool(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None => Ok(default),
+        Some(value) => value.as_bool().ok_or_else(|| bad(cmd, &format!("{key} must be a boolean"))),
+    }
+}
+
+fn checked_number(p: &Value, key: &str, default: f32, min: f32, max: f32, cmd: &str) -> Result<f32> {
+    let value = match p.get(key) {
+        None => default,
+        Some(value) => value.as_f64().ok_or_else(|| bad(cmd, &format!("{key} must be numeric")))? as f32,
+    };
+    if !value.is_finite() || !(min..=max).contains(&value) {
+        return Err(bad(cmd, &format!("{key} must be finite and between {min} and {max}")));
+    }
+    Ok(value)
 }
 
 /// Auto-Enhance for Quick Selection: a light edge refinement that flows the edge towards image
@@ -101,19 +140,11 @@ const ENHANCE: RefineParams = RefineParams { radius: 4.0, smart_radius: true, sm
 
 /// Expands a selection around sampled points using image gradients, optionally enhancing edges.
 fn quick_selection(s: &mut Session, p: &Value) -> Result<Value> {
-    let pts = points(p);
-    if pts.is_empty() {
-        return Err(bad("select.quick", "needs at least one point"));
-    }
-    let size = f(p, "size", 30.0).clamp(1.0, 5000.0);
-    let m = match p.get("mode").and_then(Value::as_str).unwrap_or("add") {
-        "subtract" => SelectionMode::Subtract,
-        "intersect" => SelectionMode::Intersect,
-        "replace" | "new" => SelectionMode::Replace,
-        _ => SelectionMode::Add,
-    };
-    let enhance = b(p, "enhanceEdge", false);
-    let all_layers = b(p, "sampleAllLayers", false);
+    let pts = points(p, "select.quick")?;
+    let size = checked_number(p, "size", 30.0, 1.0, 5000.0, "select.quick")?;
+    let m = checked_mode(p, "select.quick", "add")?;
+    let enhance = checked_bool(p, "enhanceEdge", false, "select.quick")?;
+    let all_layers = checked_bool(p, "sampleAllLayers", false, "select.quick")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&d.doc);
     let layer = d.active_layer;
@@ -165,22 +196,30 @@ fn quick_selection(s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-fn rect_param(p: &Value) -> Option<Rect> {
-    let a = p.get("rect")?.as_array()?;
-    let v: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
-    if v.len() < 4 {
-        return None;
+fn rect_param(p: &Value, cmd: &str) -> Result<Option<Rect>> {
+    let Some(value) = p.get("rect") else { return Ok(None) };
+    let bad_rect = || bad(cmd, "rect must be [x, y, width, height] with finite coordinates");
+    let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(bad_rect)?;
+    let v = a.iter().map(|value| value.as_f64().filter(|v| v.is_finite()).ok_or_else(bad_rect))
+        .collect::<Result<Vec<_>>>()?;
+    let (x, y, w, h) = (v[0], v[1], v[2], v[3]);
+    let (x0, x1) = (x.min(x + w), x.max(x + w));
+    let (y0, y1) = (y.min(y + h), y.max(y + h));
+    if [x0, x1, y0, y1].iter().any(|v| v.abs() > crate::brush_cmds::MAX_COORD) {
+        return Err(bad_rect());
     }
-    // Negative sizes (dragging up/left) are normalised.
-    let (x0, x1) = (v[0].min(v[0] + v[2]), v[0].max(v[0] + v[2]));
-    let (y0, y1) = (v[1].min(v[1] + v[3]), v[1].max(v[1] + v[3]));
-    Some(Rect::new(x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32))
+    Ok(Some(Rect::new(x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32)))
 }
 
-fn point_param(p: &Value) -> Option<(f32, f32)> {
-    let a = p.get("point")?.as_array()?;
-    let (x, y) = (a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32);
-    (x.is_finite() && y.is_finite()).then_some((x, y))
+fn point_param(p: &Value, cmd: &str) -> Result<Option<(f32, f32)>> {
+    let Some(value) = p.get("point") else { return Ok(None) };
+    let bad_point = || bad(cmd, "point must be [x, y] with finite coordinates within ±1000000");
+    let a = value.as_array().filter(|a| a.len() == 2).ok_or_else(bad_point)?;
+    let (x, y) = (a[0].as_f64().ok_or_else(bad_point)?, a[1].as_f64().ok_or_else(bad_point)?);
+    if !x.is_finite() || !y.is_finite() || x.abs() > crate::brush_cmds::MAX_COORD || y.abs() > crate::brush_cmds::MAX_COORD {
+        return Err(bad_point());
+    }
+    Ok(Some((x as f32, y as f32)))
 }
 
 /// The layer [`with_doc_sampler`] samples for `layer` / `all_layers`: `None` = the composite.
@@ -286,11 +325,11 @@ pub fn empty_sampled_area(doc: &Document, layer: Option<LayerId>, all_layers: bo
 
 /// `select.object` with `"point"`: the Object Finder's object under the point (cached).
 fn object_at_point(s: &mut Session, p: &Value, (x, y): (f32, f32)) -> Result<Value> {
-    let all_layers = b(p, "sampleAllLayers", false);
+    let all_layers = checked_bool(p, "sampleAllLayers", false, "select.object")?;
+    let selection_mode = checked_mode(p, "select.object", "replace")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     check_sampled_pixels(&d.doc, d.active_layer, all_layers, Rect::from_xywh(x.floor() as i32, y.floor() as i32, 1, 1))?;
     let target = sampled_target(&d.doc, d.active_layer, all_layers);
-    let selection_mode = mode(p, "replace");
     if let Some(region) = s.object_finder.lookup(&d.doc, target, x, y) {
         let out = apply(s, "Object Selection", Some(&region), selection_mode)?;
         if let Some(active) = s.active() {
@@ -335,18 +374,19 @@ fn object_at_point(s: &mut Session, p: &Value, (x, y): (f32, f32)) -> Result<Val
 }
 
 fn object_selection(s: &mut Session, p: &Value) -> Result<Value> {
-    if p.get("rect").is_none()
-        && let Some(pt) = point_param(p)
-    {
-        return object_at_point(s, p, pt);
+    let point = point_param(p, "select.object")?;
+    if p.get("rect").is_none() {
+        if let Some(pt) = point {
+            return object_at_point(s, p, pt);
+        }
     }
-    let rect = rect_param(p).ok_or_else(|| bad("select.object", "needs \"rect\": [x, y, w, h] or \"point\": [x, y]"))?;
-    let all_layers = b(p, "sampleAllLayers", false);
+    let rect = rect_param(p, "select.object")?.ok_or_else(|| bad("select.object", "needs \"rect\": [x, y, w, h] or \"point\": [x, y]"))?;
+    let all_layers = checked_bool(p, "sampleAllLayers", false, "select.object")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     check_sampled_pixels(&d.doc, d.active_layer, all_layers, rect)?;
     let doc = std::sync::Arc::clone(&d.doc);
     let layer = d.active_layer;
-    let selection_mode = mode(p, "replace");
+    let selection_mode = checked_mode(p, "select.object", "replace")?;
     crate::jobs::run(
         s,
         "Object Selection",
@@ -391,12 +431,12 @@ impl SubjectCache {
 
 fn select_subject(s: &mut Session, p: &Value) -> Result<Value> {
     // The selected layer's pixels; the composite only when no pixel layer is selected.
-    let all_layers = b(p, "sampleAllLayers", false);
+    let all_layers = checked_bool(p, "sampleAllLayers", false, "select.subject")?;
+    let selection_mode = checked_mode(p, "select.subject", "replace")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     // What `with_doc_sampler` samples: the active layer's pixels, else the composite.
     let layer = d.active_layer;
     let target = layer.filter(|id| !all_layers && d.doc.layer(*id).and_then(Layer::surface).is_some());
-    let selection_mode = mode(p, "replace");
     let cache = &s.subject_cache;
     let hit = cache.target == target && cache.doc.upgrade().is_some_and(|old| crate::layer_multi_cmds::same_pixels(&old, &d.doc));
     if hit {
@@ -446,9 +486,10 @@ fn select_subject(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn focus_area(s: &mut Session, p: &Value) -> Result<Value> {
-    let (range, noise) = (f(p, "range", 0.5).clamp(0.0, 1.0), f(p, "noise", 0.0).clamp(0.0, 1.0));
-    let all_layers = b(p, "sampleAllLayers", true);
-    let selection_mode = mode(p, "replace");
+    let range = checked_number(p, "range", 0.5, 0.0, 1.0, "select.focusArea")?;
+    let noise = checked_number(p, "noise", 0.0, 0.0, 1.0, "select.focusArea")?;
+    let all_layers = checked_bool(p, "sampleAllLayers", true, "select.focusArea")?;
+    let selection_mode = checked_mode(p, "select.focusArea", "replace")?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&d.doc);
     let layer = d.active_layer;
