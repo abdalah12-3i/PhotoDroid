@@ -613,3 +613,11 @@ Regression-test source covers both cases and verifies no state/history change on
 ### Smart Filter stack controls
 
 Smart Filter visibility, parameter replacement, blend mode/opacity and filter transfer now validate their explicit switch, object, enum and numeric types. Malformed parameters are rejected before the filter stack is changed. Regression-test source covers visibility, parameter replacement and blending with document/history unchanged on rejection; tests remain unrun.
+
+### Shared brush and transform follow-up — 2026-12-20
+
+The shared Brush/Pencil/Eraser input audit was extended to reject malformed point objects/arrays and invalid stylus channels (pressure, tilt, rotation, time, wheel) instead of silently accepting or dropping bad samples. Explicit brush overrides now validate type and range, including size, hardness, opacity, flow, spacing, smoothing, erase, preset, brush patch and colour. Source regression cases cover malformed samples and option values; they have not been run.
+
+A transform contract mismatch was also corrected: the command specification advertised Photoshop's `bicubicSharper`, `bicubicSmoother`, and `bicubicAutomatic`, while the parser rejected them. They are now accepted and routed to the current Bicubic renderer, matching the documented renderer limitation. Source regression cases cover all three aliases and reject unknown/wrong-type interpolation values. Tests remain unrun.
+
+**Remaining before broad verification:** continue source review of Crop, Paint Bucket/Fill and Gradient edge cases, shape/path command validation, UI gesture/preview/commit parity, and persistence/undo/redo/PSD round trips. No test, build, CI, APK, or device verification has been executed.
