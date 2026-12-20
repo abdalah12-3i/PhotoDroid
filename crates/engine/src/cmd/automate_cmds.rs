@@ -402,7 +402,7 @@ fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(cmd, "`shim` must be true or false")),
     };
     let mut options = serde_json::Map::new();
-    for key in ["output", "format", "suffix"] {
+    for key in ["output", "format"] {
         if let Some(value) = p.get(key) {
             let text = value.as_str().filter(|text| !text.trim().is_empty())
                 .ok_or_else(|| bad(cmd, format!("`{key}` must be a non-empty string")))?;
@@ -492,8 +492,8 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(value) = opts.get("overrideOpen") {
         value.as_bool().ok_or_else(|| bad(cmd, "droplet overrideOpen must be true or false"))?;
     }
-    if let Some(value) = opts.get("suffix") {
-        value.as_str().ok_or_else(|| bad(cmd, "droplet suffix must be a string"))?;
+    if opts.get("suffix").is_some() {
+        return Err(bad(cmd, "droplet suffix is not a supported option; use the Batch naming settings instead"));
     }
     let mut inputs: Vec<String> = Vec::new();
     let raw: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
@@ -530,7 +530,7 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
         bp["action"] = name.clone();
     }
     // Override Open is saved with the droplet: a recorded Open then reads each dropped input.
-    for key in ["quality", "suffix", "overrideOpen"] {
+    for key in ["quality", "overrideOpen"] {
         if let Some(value) = opts.get(key) {
             bp[key] = value.clone();
         }
