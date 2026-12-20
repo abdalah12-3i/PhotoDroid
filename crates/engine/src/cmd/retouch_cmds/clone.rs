@@ -120,8 +120,8 @@ pub(super) fn clamp_samples(fmt: &PixelFormat, data: &mut [f32]) {
 
 pub(super) fn clone_stamp(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "paint.cloneStamp";
-    checked_bool(p, "aligned", CMD)?;
-    checked_bool(p, "wrap", CMD)?;
+    super::checked_bool(p, "aligned", CMD)?;
+    super::checked_bool(p, "wrap", CMD)?;
     let (stroke, id) = parse_brush(s, p, CMD)?;
     reject_huge_stroke(CMD, &stroke)?;
     let which = sample_layers(p, CMD)?;
