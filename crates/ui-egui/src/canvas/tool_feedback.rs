@@ -271,8 +271,10 @@ mod tests {
         assert_eq!(badge(&app, Tool::QuickSelection, none), Some(Badge::Intersect));
         assert_eq!(badge(&app, Tool::QuickSelection, shift), Some(Badge::Add));
         assert_eq!(badge(&app, Tool::QuickSelection, alt), Some(Badge::Subtract));
-        assert_eq!(badge(&app, Tool::ObjectSelection, none), None);
+        assert_eq!(badge(&app, Tool::ObjectSelection, none), Some(Badge::Intersect));
         assert_eq!(badge(&app, Tool::ObjectSelection, shift), Some(Badge::Add));
+        assert_eq!(badge(&app, Tool::ObjectSelection, alt), Some(Badge::Subtract));
+        assert_eq!(badge(&app, Tool::ObjectSelection, both), Some(Badge::Intersect));
         // Other tools never show one.
         for t in [Tool::Brush, Tool::Move, Tool::Zoom, Tool::Crop] {
             assert_eq!(badge(&app, t, shift), None);
