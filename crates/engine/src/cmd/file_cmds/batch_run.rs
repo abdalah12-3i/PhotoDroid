@@ -794,6 +794,10 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
     if format.is_empty() {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "format must not consist only of extension separators".into() });
     }
+    if let Some(value) = p.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "quality must be a finite number from 0 to 12".into() })?;
+    }
     // A batch inside a played action charges its inputs × steps (at least one each: an input is read,
     // decoded and saved even with no steps) to the playback tree it is in and
     // hands the count on, so nested batches cannot multiply past the limit. A top-level named
