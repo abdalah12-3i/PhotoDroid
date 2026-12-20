@@ -365,7 +365,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
             return Ok(json!(on));
         }
         let slot = snap_slot(&mut o.snap_to, k).ok_or("unknown Snap To item")?;
-        *slot = flag_param(p, *slot);
+        *slot = flag_param(p, *slot)?;
         return Ok(json!(*slot));
     }
     if let Some(k) = id.strip_prefix("view.screenMode.") {
