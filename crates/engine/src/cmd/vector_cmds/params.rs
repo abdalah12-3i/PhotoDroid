@@ -410,76 +410,102 @@ pub(super) fn live_json(l: &LiveShape) -> Value {
     serde_json::to_value(l).unwrap_or(Value::Null)
 }
 
+fn checked_nums<const N: usize>(p: &Value, key: &str, cmd: &str) -> Result<Option<[f64; N]>> {
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+    let a = value.as_array().filter(|a| a.len() == N).ok_or_else(|| bad(cmd, format!("`{key}` must contain exactly {N} numbers")))?;
+    let mut out = [0.0; N];
+    for (i, item) in a.iter().enumerate() {
+        out[i] = item.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0)
+            .ok_or_else(|| bad(cmd, format!("`{key}[{i}]` must be finite and within ±1000000")))?;
+    }
+    Ok(Some(out))
+}
+
+fn checked_radii(p: &Value, cmd: &str) -> Result<Option<[f64; 4]>> {
+    let Some(value) = p.get("radii").or_else(|| p.get("radius")).filter(|v| !v.is_null()) else { return Ok(None) };
+    match value {
+        Value::Number(number) => {
+            let radius = number.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+                .ok_or_else(|| bad(cmd, "`radius` must be between 0 and 1000000"))?;
+            Ok(Some([radius; 4]))
+        }
+        Value::Array(values) if values.len() == 4 => {
+            let mut out = [0.0; 4];
+            for (i, value) in values.iter().enumerate() {
+                out[i] = value.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+                    .ok_or_else(|| bad(cmd, format!("`radii[{i}]` must be between 0 and 1000000")))?;
+            }
+            Ok(Some(out))
+        }
+        _ => Err(bad(cmd, "`radii` must be a number or four-number array")),
+    }
+}
+
 /// Builds a live shape from `kind` + geometry params.
 pub(super) fn live_from_params(cmd: &str, kind: &str, p: &Value, prev: Option<&LiveShape>) -> Result<LiveShape> {
     let prev_rect = match prev {
         Some(LiveShape::Rect { rect, .. } | LiveShape::Ellipse { rect } | LiveShape::Polygon { rect, .. }) => Some(*rect),
         _ => None,
     };
-    let rect = || nums::<4>(p, "rect").or(prev_rect).ok_or_else(|| bad(cmd, "`rect`: [x, y, w, h] is required"));
+    let rect = || checked_nums::<4>(p, "rect", cmd)?.or(prev_rect).ok_or_else(|| bad(cmd, "`rect`: [x, y, w, h] is required"));
+    let checked_number = |key: &str, fallback: f64, min: f64, max: f64| -> Result<f64> {
+        match p.get(key).filter(|v| !v.is_null()) {
+            None => Ok(fallback),
+            Some(value) => value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be between {min} and {max}"))),
+        }
+    };
     Ok(match kind {
         "rect" | "rectangle" => {
-            let r = match prev {
-                Some(LiveShape::Rect { radii, .. }) => *radii,
-                _ => [0.0; 4],
-            };
-            LiveShape::Rect { rect: rect()?, radii: radii(p).unwrap_or(r) }
+            let previous = match prev { Some(LiveShape::Rect { radii, .. }) => *radii, _ => [0.0; 4] };
+            let radii = checked_radii(p, cmd)?.unwrap_or(previous);
+            LiveShape::Rect { rect: rect()?, radii }
         }
         "roundedRect" | "roundRect" => {
-            let r = match prev {
+            let previous = match prev {
                 Some(LiveShape::Rect { radii, .. }) if radii.iter().any(|v| *v > 0.0) => *radii,
                 _ => [10.0; 4],
             };
-            LiveShape::Rect { rect: rect()?, radii: radii(p).unwrap_or(r) }
+            let radii = checked_radii(p, cmd)?.unwrap_or(previous);
+            LiveShape::Rect { rect: rect()?, radii }
         }
         "ellipse" => LiveShape::Ellipse { rect: rect()? },
         "polygon" | "star" => {
-            let (ps, pr, pc) = match prev {
+            let (previous_sides, previous_ratio, previous_corner) = match prev {
                 Some(LiveShape::Polygon { sides, star_ratio, corner_radius, .. }) => (*sides, *star_ratio, *corner_radius),
                 _ => (5, if kind == "star" { 0.5 } else { 1.0 }, 0.0),
             };
-            let corner_radius = f64p(p, "cornerRadius").map_or(pc, |v| if v.is_finite() { v.clamp(0.0, 1.0e6) } else { pc });
-            let sides = f64p(p, "sides").map_or(ps, |v| v.round().clamp(3.0, 100.0) as u32);
-            let ratio = f64p(p, "starRatio").map_or(if kind == "star" && pr >= 1.0 { 0.5 } else { pr }, |v| v.clamp(0.01, 1.0));
-            LiveShape::Polygon {
-                rect: rect()?,
-                sides,
-                star_ratio: if kind == "polygon" && f64p(p, "starRatio").is_none() { 1.0 } else { ratio },
-                corner_radius,
-            }
+            let corner_radius = checked_number("cornerRadius", previous_corner, 0.0, 1_000_000.0)?;
+            let sides_value = checked_number("sides", f64::from(previous_sides), 3.0, 100.0)?;
+            let sides = sides_value.round() as u32;
+            let default_ratio = if kind == "star" && previous_ratio >= 1.0 { 0.5 } else { previous_ratio };
+            let ratio = checked_number("starRatio", if kind == "polygon" && p.get("starRatio").is_none() { 1.0 } else { default_ratio }, 0.01, 1.0)?;
+            LiveShape::Polygon { rect: rect()?, sides, star_ratio: ratio, corner_radius }
         }
         "line" => {
-            let (pf, pto, pw) = match prev {
+            let (previous_from, previous_to, previous_weight) = match prev {
                 Some(LiveShape::Line { from, to, weight }) | Some(LiveShape::ArrowLine { from, to, weight, .. }) => (Some(*from), Some(*to), *weight),
                 _ => (None, None, 1.0),
             };
-            let from = nums::<2>(p, "from").or(pf).ok_or_else(|| bad(cmd, "`from`: [x, y] is required"))?;
-            let to = nums::<2>(p, "to").or(pto).ok_or_else(|| bad(cmd, "`to`: [x, y] is required"))?;
-            let weight = f64p(p, "weight").unwrap_or(pw).max(0.0);
+            let from = checked_nums::<2>(p, "from", cmd)?.or(previous_from).ok_or_else(|| bad(cmd, "`from`: [x, y] is required"))?;
+            let to = checked_nums::<2>(p, "to", cmd)?.or(previous_to).ok_or_else(|| bad(cmd, "`to`: [x, y] is required"))?;
+            let weight = checked_number("weight", previous_weight, 0.0, 1_000_000.0)?;
             let arrow_fields = ["arrowStart", "arrowEnd", "arrowWidth", "arrowLength", "arrowConcavity"];
-            let is_arrow = matches!(prev, Some(LiveShape::ArrowLine { .. })) || arrow_fields.iter().any(|k| p.get(*k).is_some());
+            let is_arrow = matches!(prev, Some(LiveShape::ArrowLine { .. })) || arrow_fields.iter().any(|key| p.get(*key).is_some_and(|v| !v.is_null()));
             if is_arrow {
-                let (ps, pe, pwidth, plen, pc) = match prev {
+                let (previous_start, previous_end, previous_width, previous_length, previous_concavity) = match prev {
                     Some(LiveShape::ArrowLine { start, end, width, length, concavity, .. }) => (*start, *end, *width, *length, *concavity),
                     _ => (false, false, 52.0, 50.0, 0.0),
                 };
                 let dim = |key: &str, fallback: f64, min: f64, max: f64| -> Result<f64> {
-                    let value = match p.get(key) {
-                        Some(v) => v.as_f64().ok_or_else(|| bad(cmd, format!("`{key}` must be numeric")))?,
-                        None => fallback,
-                    };
-                    // Preserve scaled arrowhead dimensions when editing other properties.
-                    let preserved_scaled_size = p.get(key).is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
-                    let value = if preserved_scaled_size { value.max(min) } else { value };
-                    if !value.is_finite() || (!preserved_scaled_size && !(min..=max).contains(&value)) {
-                        return Err(bad(cmd, format!("`{key}` must be within {min}..={max}")));
-                    }
-                    Ok(value)
+                    let value = checked_number(key, fallback, min, max)?;
+                    let preserved_scaled_size = p.get(key).filter(|v| !v.is_null()).is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
+                    Ok(if preserved_scaled_size { value.max(min) } else { value })
                 };
-                // Reject invalid flag types rather than silently using defaults.
                 let flag = |key: &str, fallback: bool| -> Result<bool> {
-                    match p.get(key) {
-                        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, format!("`{key}` must be a boolean"))),
+                    match p.get(key).filter(|v| !v.is_null()) {
+                        Some(Value::Bool(value)) => Ok(*value),
+                        Some(_) => Err(bad(cmd, format!("`{key}` must be a boolean"))),
                         None => Ok(fallback),
                     }
                 };
@@ -487,16 +513,16 @@ pub(super) fn live_from_params(cmd: &str, kind: &str, p: &Value, prev: Option<&L
                     from,
                     to,
                     weight,
-                    start: flag("arrowStart", ps)?,
-                    end: flag("arrowEnd", pe)?,
-                    width: dim("arrowWidth", pwidth, 1.0, 4096.0)?,
-                    length: dim("arrowLength", plen, 1.0, 4096.0)?,
-                    concavity: dim("arrowConcavity", pc, 0.0, 100.0)?,
+                    start: flag("arrowStart", previous_start)?,
+                    end: flag("arrowEnd", previous_end)?,
+                    width: dim("arrowWidth", previous_width, 1.0, 4096.0)?,
+                    length: dim("arrowLength", previous_length, 1.0, 4096.0)?,
+                    concavity: dim("arrowConcavity", previous_concavity, 0.0, 100.0)?,
                 }
             } else {
                 LiveShape::Line { from, to, weight }
             }
         }
-        o => return Err(bad(cmd, format!("unknown kind `{o}`"))),
+        other => return Err(bad(cmd, format!("unknown kind `{other}`"))),
     })
 }
