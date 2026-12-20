@@ -2841,6 +2841,8 @@ fn batch_rejects_malformed_format_and_empty_output_before_writing() {
         json!({"format": 42}),
         json!({"format": ""}),
         json!({"format": "."}),
+        json!({"quality": -1}),
+        json!({"quality": 13}),
         json!({"output": ""}),
     ].into_iter().enumerate() {
         let output = join(&dir, &format!("out-{index}"));
