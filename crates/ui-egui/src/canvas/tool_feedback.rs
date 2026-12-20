@@ -55,8 +55,8 @@ pub fn is_selection_tool(tool: Tool) -> bool {
 
 /// The effective selection mode of `tool` for the options-bar mode `bar` (0 New, 1 Add,
 /// 2 Subtract, 3 Intersect) and the held modifiers: exactly what the tool's gesture will use.
-pub fn selection_mode(tool: Tool, bar: u8, m: egui::Modifiers) -> &'static str {
-    let _ = tool; // The four combine modes are shared by all selection tools.
+pub fn selection_mode(_tool: Tool, bar: u8, m: egui::Modifiers) -> &'static str {
+    // The four combine modes are shared by all selection tools.
     if m.shift && m.alt {
         "intersect"
     } else if m.shift {
