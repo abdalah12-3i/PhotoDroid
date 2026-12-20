@@ -127,7 +127,7 @@ Never upgrade one status to another without evidence.
 
 ## Toolbar inventory — source review
 
-The toolbar source initially declared 69 tool entries; Selection Brush has since been added, bringing the current Tool::ALL inventory to 70 entries across five visual sections and flyout groups. The entries below are the full current `TOOL_SECTIONS` inventory; this is a source inventory, not a claim that every gesture has been tested on a phone.
+The toolbar source initially declared 69 tool entries; Selection Brush and Adjustment Brush have since been added, bringing the current Tool::ALL inventory to 71 entries across five visual sections and flyout groups. The entries below are the full current `TOOL_SECTIONS` inventory; this is a source inventory, not a claim that every gesture has been tested on a phone.
 
 | Flyout group | Tools |
 |---|---|
@@ -146,6 +146,7 @@ The toolbar source initially declared 69 tool entries; Selection Brush has since
 | Fill | Gradient, Paint Bucket |
 | Blur and smudge | Blur, Sharpen, Smudge |
 | Tone | Dodge, Burn, Sponge |
+| Adjustment | Adjustment Brush |
 | Pen and anchors | Pen, Freeform Pen, Curvature Pen, Add Anchor Point, Delete Anchor Point, Convert Point |
 | Type | Type, Vertical Type, Vertical Type Mask, Horizontal Type Mask |
 | Path selection | Path Selection, Direct Selection |
