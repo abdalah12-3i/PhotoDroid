@@ -442,7 +442,7 @@ fn mixer_command_paints_strokes_beyond_the_preview_sample_and_dab_budgets() {
 /// reservoir or document.
 #[test]
 fn mixer_load_pixel_rejects_wrong_sample_all_layers_type_atomically() {
-    let mut s = fixture(PixelFormat::rgba(photocraft_color::SampleType::U8));
+    let mut s = fixture(PixelFormat::RGBA8);
     let before_doc = target(&s);
     let before_mixer = s.tools.mixer.clone();
     let history = s.active().unwrap().history.past_len();
