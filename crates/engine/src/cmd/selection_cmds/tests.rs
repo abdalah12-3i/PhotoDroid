@@ -945,3 +945,39 @@ fn selection_brush_rejects_invalid_input_without_creating_history() {
         assert_eq!(s.active().unwrap().history.entries(), before);
     }
 }
+
+#[test]
+fn grow_and_similar_reject_malformed_parameters_without_history_changes() {
+    let cases = [
+        ("tolerance", json!("32")),
+        ("tolerance", Value::Null),
+        ("tolerance", json!(-1.0)),
+        ("tolerance", json!(256.0)),
+        ("sampleAllLayers", json!("true")),
+        ("sampleAllLayers", Value::Null),
+    ];
+    for command in ["select.grow", "select.similar"] {
+        for (key, value) in cases {
+            let mut s = session();
+            s.execute("select.rect", json!({"x": 5, "y": 5, "width": 8, "height": 8})).unwrap();
+            let before = s.active().unwrap().history.past_len();
+            let mut params = json!({});
+            params.as_object_mut().unwrap().insert(key.into(), value.clone());
+            let error = s.execute(command, params).unwrap_err();
+            assert!(error.to_string().contains(key), "unexpected {command} error: {error}");
+            assert_eq!(s.active().unwrap().history.past_len(), before, "{command} {key} must not create history");
+            assert!(s.active().unwrap().doc.selection.is_some(), "{command} {key} must preserve selection");
+        }
+    }
+}
+
+#[test]
+fn grow_and_similar_accept_tolerance_boundaries() {
+    for command in ["select.grow", "select.similar"] {
+        for tolerance in [0.0, 255.0] {
+            let mut s = session();
+            s.execute("select.rect", json!({"x": 5, "y": 5, "width": 8, "height": 8})).unwrap();
+            s.execute(command, json!({"tolerance": tolerance, "sampleAllLayers": false})).unwrap();
+        }
+    }
+}
