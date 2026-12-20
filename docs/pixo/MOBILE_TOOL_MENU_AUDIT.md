@@ -1205,7 +1205,7 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - `File > Automate > Conditional Mode Change`: malformed `from` values previously defaulted to `any`, and unsupported source-mode strings silently produced a no-op. The engine now validates supported source-mode names and rejects malformed scalar/array entries.
 - `File > Scripts > Statistics`: malformed mode and `align` values previously fell back to median/false. Both are now validated before loading a stack.
 - `File > Scripts > Load Files into Stack`: `align` and `createSmartObject` now reject non-boolean values instead of silently behaving as false.
-- `File > Automate > Batch`: malformed `format` values previously defaulted to `same`; an empty output folder could pass initial parameter extraction. Both are now rejected before processing, and extension-like format strings are normalized before use.
+- `File > Automate > Batch`: malformed `format` values previously defaulted to `same`; an empty output folder could pass initial parameter extraction; and out-of-range quality values were clamped later by the encoder. These are now rejected before processing, and extension-like format strings are normalized before use.
 - Added source regression cases for these validation paths. Tests remain unexecuted.
 
 - `Create Droplet` / `Run Droplet`: added strict validation for droplet path/name/shim and saved option types/ranges, validated the droplet schema version and options object before processing, and rejected malformed input/output paths. The legacy `suffix` option is explicitly refused because Batch does not implement it; use Batch naming settings instead. Regression cases cover malformed creation and execution options; they have not been run.
