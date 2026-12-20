@@ -33,6 +33,76 @@ use crate::{EngineError, Result, Session};
 fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
+
+fn validate_print_params(p: &Value, cmd: &str) -> Result<()> {
+    for key in ["send", "dryRun", "cornerCropMarks", "centerCropMarks", "registrationMarks", "emulsionDown", "scaleToFit", "center", "description", "labels", "bpc"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
+        }
+    }
+    for key in ["output", "printer", "printServer", "printerProfile", "printerSettings"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_null() && !value.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                return Err(bad(cmd, format!("`{key}` must be a non-empty string")));
+            }
+        }
+    }
+    if let Some(value) = p.get("copies") {
+        if !value.as_u64().is_some_and(|n| (1..=999).contains(&n)) {
+            return Err(bad(cmd, "`copies` must be an integer from 1 to 999"));
+        }
+    }
+    if let Some(value) = p.get("scale") {
+        if !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0 && n <= 1_000_000.0) {
+            return Err(bad(cmd, "`scale` must be a finite percentage greater than 0 and at most 1000000"));
+        }
+    }
+    for key in ["top", "left", "bleed"] {
+        if let Some(value) = p.get(key) {
+            if !value.as_f64().is_some_and(|n| n.is_finite() && (key != "bleed" || n >= 0.0)) {
+                return Err(bad(cmd, format!("`{key}` must be a finite number{}", if key == "bleed" { " greater than or equal to zero" } else { "" })));
+            }
+        }
+    }
+    if let Some(value) = p.get("orientation") {
+        if !matches!(value.as_str(), Some("portrait" | "landscape")) {
+            return Err(bad(cmd, "`orientation` must be portrait or landscape"));
+        }
+    }
+    if let Some(value) = p.get("colorHandling") {
+        if !matches!(value.as_str(), Some("printerManages" | "photocraftManages" | "photoshopManages" | "noColorManagement" | "separations")) {
+            return Err(bad(cmd, "`colorHandling` is not a supported print color policy"));
+        }
+    }
+    if let Some(value) = p.get("intent") {
+        if !matches!(value.as_str(), Some("perceptual" | "relative" | "saturation" | "absolute")) {
+            return Err(bad(cmd, "`intent` must be perceptual, relative, saturation or absolute"));
+        }
+    }
+    if let Some(value) = p.get("paper") {
+        match value {
+            Value::String(name) if paper_size(name).is_some() => {}
+            Value::Array(values) if values.len() == 2 && values.iter().all(|v| v.as_f64().is_some_and(|n| n.is_finite() && n > 36.0)) => {}
+            _ => return Err(bad(cmd, "`paper` must be a supported paper name or two finite dimensions in points greater than 36")),
+        }
+    }
+    if let Some(value) = p.get("printable").filter(|v| !v.is_null()) {
+        let values = value.as_array().filter(|a| a.len() == 4)
+            .ok_or_else(|| bad(cmd, "`printable` must be [x, y, width, height]"))?;
+        if values.iter().any(|v| !v.as_f64().is_some_and(f64::is_finite)) {
+            return Err(bad(cmd, "`printable` values must be finite numbers"));
+        }
+    }
+    if let Some(value) = p.get("printerSettings") {
+        if !value.is_null() {
+            let hex = value.as_str().ok_or_else(|| bad(cmd, "`printerSettings` must be a hexadecimal string"))?;
+            if craft_print::rgb::DevMode::from_hex(hex).is_err() {
+                return Err(bad(cmd, "invalid printer settings data"));
+            }
+        }
+    }
+    Ok(())
+}
 fn other(e: impl std::fmt::Display) -> EngineError {
     EngineError::Other(e.to_string())
 }
@@ -842,13 +912,22 @@ fn paper(p: &Value, cmd: &str) -> Result<(f64, f64)> {
         Some(Value::String(name)) => {
             paper_size(name).ok_or_else(|| bad(cmd, format!("unknown paper `{name}` ({})", PAPERS.iter().map(|p| p.0).collect::<Vec<_>>().join("|"))))?
         }
-        Some(Value::Array(a)) if a.len() == 2 => (a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0)),
+        Some(Value::Array(a)) if a.len() == 2 => {
+            let w = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "paper width must be a finite number"))?;
+            let h = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "paper height must be a finite number"))?;
+            (w, h)
+        },
         _ => return Err(bad(cmd, "paper is a name or [width, height] in points")),
     };
     if !(w > 36.0 && h > 36.0) {
         return Err(bad(cmd, "paper is too small"));
     }
-    Ok(if p.get("orientation").and_then(Value::as_str) == Some("landscape") { (h.max(w), w.min(h)) } else { (w, h) })
+    let orientation = match p.get("orientation") {
+        None | Some(Value::Null) => "portrait",
+        Some(Value::String(value)) if matches!(value.as_str(), "portrait" | "landscape") => value.as_str(),
+        Some(_) => return Err(bad(cmd, "orientation must be portrait or landscape")),
+    };
+    Ok(if orientation == "landscape" { (h.max(w), w.min(h)) } else { (w, h) })
 }
 
 /// The driver's printable area (`printable`: [x, y, width, height] pt from the paper's top-left,
@@ -981,6 +1060,7 @@ pub fn layout(doc: &Document, p: &Value, cmd: &str) -> Result<PrintLayout> {
 
 /// Lays out, renders and (unless dry-run) spools a print. Shared by Print and Print One Copy.
 fn do_print(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
+    validate_print_params(p, cmd)?;
     let output = p.get("output").and_then(Value::as_str).filter(|v| !v.is_empty());
     let send = p.get("send").and_then(Value::as_bool).unwrap_or(output.is_none());
     let dry = p.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
