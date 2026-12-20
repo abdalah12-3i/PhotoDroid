@@ -485,6 +485,16 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Object(_)) => v["options"].clone(),
         Some(_) => return Err(bad(cmd, "droplet options must be an object")),
     };
+    if let Some(value) = opts.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| bad(cmd, "droplet quality must be a finite number from 0 to 12"))?;
+    }
+    if let Some(value) = opts.get("overrideOpen") {
+        value.as_bool().ok_or_else(|| bad(cmd, "droplet overrideOpen must be true or false"))?;
+    }
+    if let Some(value) = opts.get("suffix") {
+        value.as_str().ok_or_else(|| bad(cmd, "droplet suffix must be a string"))?;
+    }
     let mut inputs: Vec<String> = Vec::new();
     let raw: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
         Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
