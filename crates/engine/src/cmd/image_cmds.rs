@@ -683,7 +683,7 @@ fn anchor_factors(cmd: &str, a: &str) -> Result<(f64, f64)> {
 }
 
 fn extension_color(s: &Session, p: &Value) -> Result<[f32; 4]> {
-    let Some(value) = p.get("extensionColor") else { return Ok(s.tools.background) };
+    let Some(value) = p.get("extensionColor").filter(|v| !v.is_null()) else { return Ok(s.tools.background) };
     let name = value.as_str().ok_or_else(|| bad("image.canvasSize", "`extensionColor` must be a color name or hex value"))?;
     Ok(match name {
         "background" => s.tools.background,
