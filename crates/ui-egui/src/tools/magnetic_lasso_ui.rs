@@ -135,6 +135,7 @@ pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[
     let first_settings = settings(app, first[2] as f32);
     let start = source(app).and_then(|src| src.snap([first[0], first[1]], first_settings)).unwrap_or([first[0], first[1]]);
     let mut out = vec![[start[0], start[1], first[2]]];
+    let mut keep = vec![true];
     let mut from = start;
     for (index, point) in points.iter().copied().enumerate().skip(1).take(MAX_INPUT_POINTS - 1) {
         if !point[0].is_finite() || !point[1].is_finite() {
@@ -146,6 +147,7 @@ pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[
         }
         if straight.contains(&index) {
             out.push(point);
+            keep.push(true);
             from = to;
             continue;
         }
@@ -154,16 +156,38 @@ pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[
         let guide = [from, to];
         let traced = source(app).map(|src| src.trace(from, target, &guide, s)).unwrap_or_default();
         if traced.len() > 1 {
+            let before = out.len();
             out.extend(traced.into_iter().skip(1).map(|p| [p[0], p[1], point[2]]));
+            keep.extend(std::iter::repeat(false).take(out.len() - before));
         } else {
             out.push([target[0], target[1], point[2]]);
+            keep.push(false);
         }
         from = target;
         if out.len() >= 1_000_000 {
             break;
         }
     }
-    if out.len() < 2 { points.to_vec() } else { out }
+    if out.len() < 2 {
+        return points.to_vec();
+    }
+    // Frequency controls how often the fitted path is anchored, while Curve Fit controls how
+    // closely its Bézier segments follow those anchors. Alt-marked straight endpoints are kept.
+    let min_spacing = spacing(app, true).max(1.0);
+    let mut sampled = vec![out[0]];
+    let mut last = [out[0][0], out[0][1]];
+    let mut travelled = 0.0;
+    for (i, point) in out.iter().copied().enumerate().skip(1) {
+        travelled += dist(last, [point[0], point[1]]);
+        if keep.get(i).copied().unwrap_or(false) || travelled >= min_spacing || i + 1 == out.len() {
+            if dist(last, [point[0], point[1]]) > 1e-6 {
+                sampled.push(point);
+                last = [point[0], point[1]];
+            }
+            travelled = 0.0;
+        }
+    }
+    sampled
 }
 
 /// Pointer events while the Magnetic Lasso is the tool (it takes them all).
