@@ -469,9 +469,24 @@ fn camera_raw_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn lens_batch(s: &mut Session, p: &Value) -> Result<Value> {
+    validate_lens_params(LENS_BATCH, p)?;
     let inputs = crate::file_cmds::batch_inputs(p, LENS_BATCH)?;
     let output = crate::file_cmds::str_param(p, "output", LENS_BATCH)?.to_string();
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("same").to_string();
+    if output.trim().is_empty() {
+        return Err(bad(LENS_BATCH, "`output` must be a non-empty folder path"));
+    }
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "same".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(bad(LENS_BATCH, "`format` must be a non-empty file format")),
+    };
+    if format.is_empty() {
+        return Err(bad(LENS_BATCH, "`format` must not consist only of extension separators"));
+    }
+    if let Some(value) = p.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| bad(LENS_BATCH, "`quality` must be a finite number from 0 to 12"))?;
+    }
     let mut params = p.clone();
     if let Value::Object(m) = &mut params {
         for k in ["input", "files", "output", "format", "quality"] {
