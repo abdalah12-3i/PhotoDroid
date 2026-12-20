@@ -374,6 +374,36 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
             widgets::vline(ui, 22.0);
             select_and_mask_button(app, ui);
         }
+        Tool::AdjustmentBrush => {
+            let adjustment_kinds = [
+                ("brightnessContrast".to_string(), tl!("Brightness/Contrast")),
+                ("levels".to_string(), tl!("Levels")),
+                ("curves".to_string(), tl!("Curves")),
+                ("exposure".to_string(), tl!("Exposure")),
+                ("vibrance".to_string(), tl!("Vibrance")),
+                ("hueSaturation".to_string(), tl!("Hue/Saturation")),
+                ("colorBalance".to_string(), tl!("Color Balance")),
+                ("blackWhite".to_string(), tl!("Black & White")),
+                ("photoFilter".to_string(), tl!("Photo Filter")),
+                ("channelMixer".to_string(), tl!("Channel Mixer")),
+                ("posterize".to_string(), tl!("Posterize")),
+                ("threshold".to_string(), tl!("Threshold")),
+                ("gradientMap".to_string(), tl!("Gradient Map")),
+                ("selectiveColor".to_string(), tl!("Selective Color")),
+                ("colorLookup".to_string(), tl!("Color Lookup")),
+                ("invert".to_string(), tl!("Invert")),
+            ];
+            opt_label(ui, tl!("Adjustment"));
+            widgets::dropdown(ui, "adjustment-brush-kind", tl!("Adjustment"), &mut app.ui.tool_options.adjustment_brush_kind, &adjustment_kinds, 154.0);
+            widgets::vline(ui, 22.0);
+            opt_label(ui, tl!("Size"));
+            widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_size, 0.5..=1000.0, " px", 76.0);
+            opt_label(ui, tl!("Hardness"));
+            widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_hardness, 0.0..=100.0, "%", 66.0);
+            opt_label(ui, tl!("Opacity"));
+            widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_opacity, 0.0..=100.0, "%", 66.0);
+            widgets::checkbox(ui, &mut app.ui.tool_options.adjustment_brush_erase, tl!("Erase"));
+        }
         Tool::PaintBucket => {
             opt_label(ui, tl!("Fill"));
             let mut src = u8::from(app.ui.tool_options.bucket_fill_pattern);
