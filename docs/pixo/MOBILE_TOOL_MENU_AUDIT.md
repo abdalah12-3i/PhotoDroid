@@ -1196,7 +1196,7 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 ### Verification status and remaining File-menu work
 
 - The changes above are source edits plus new test cases only. **No tests have been run**, and no CI, app build, APK build, or device test has been started.
-- This pass did not complete the full File menu audit. Batch/Droplet option validation, Statistics and other Scripts dialogs, Open/Save/Save As/Place/Export routing, platform picker behavior, and Print still require item-by-item review and targeted source corrections where warranted.
+- This pass did not complete the full File menu audit. Remaining Batch/Droplet option families and action edge cases, Statistics and other Scripts end-to-end dialog flows, Open/Save/Save As/Place/Export routing, platform picker behavior, and Print still require item-by-item review and targeted source corrections where warranted.
 
 
 ### Additional File automation validation pass
