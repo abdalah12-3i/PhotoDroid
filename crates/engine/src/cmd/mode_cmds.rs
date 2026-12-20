@@ -753,7 +753,7 @@ fn duotone(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     let mut inks = match p.get("inks") {
-        None | Some(Value::Null) => default_inks(n),
+        None => default_inks(n),
         Some(v) => parse_inks(CMD, v, n)?,
     };
     if inks.len() < n {
