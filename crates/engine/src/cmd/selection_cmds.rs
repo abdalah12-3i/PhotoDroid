@@ -1132,13 +1132,29 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
 }
 
 fn lasso(s: &mut Session, p: &Value) -> Result<Value> {
-    let pts: Vec<(f32, f32)> = p
-        .get("points")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|q| Some((q.get(0)?.as_f64()? as f32, q.get(1)?.as_f64()? as f32))).collect())
-        .unwrap_or_default();
-    if pts.len() < 3 {
-        return Err(EngineError::BadParams { cmd: "select.lasso".into(), msg: "needs at least 3 points".into() });
+    const CMD: &str = "select.lasso";
+    const MAX_POINTS: usize = 10_000;
+    let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
+    let input = p.get("points").and_then(Value::as_array)
+        .ok_or_else(|| bad("missing points array".into()))?;
+    if input.len() < 3 || input.len() > MAX_POINTS {
+        return Err(bad(format!("points must contain 3..{MAX_POINTS} samples")));
+    }
+    let mut pts = Vec::with_capacity(input.len());
+    for point in input {
+        let values = point.as_array().ok_or_else(|| bad("each point must be an [x, y] array".into()))?;
+        if values.len() < 2 {
+            return Err(bad("each point must contain x and y".into()));
+        }
+        let x = values[0].as_f64().ok_or_else(|| bad("point x must be numeric".into()))?;
+        let y = values[1].as_f64().ok_or_else(|| bad("point y must be numeric".into()))?;
+        if !x.is_finite() || !y.is_finite()
+            || x.abs() > crate::brush_cmds::MAX_COORD
+            || y.abs() > crate::brush_cmds::MAX_COORD
+        {
+            return Err(bad("point coordinates must be finite and within ±1000000".into()));
+        }
+        pts.push((x as f32, y as f32));
     }
     // The History step is named after the tool: the Polygonal Lasso sends `polygonal` (Photoshop).
     // The Patch and Content-Aware Move tools draw with this command and send their own name as
