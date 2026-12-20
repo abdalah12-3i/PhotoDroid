@@ -427,8 +427,8 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
     // Excel's "CSV UTF-8" starts with a byte order mark that is not part of the first header cell.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let vars = s.active().ok_or(EngineError::NoDocument)?.doc.variables.clone();
-    let mut records = csv_records(text).filter(|r| !r.trim().is_empty());
-    let header: Vec<String> = records.next().map(|h| split_csv(h, delim)).unwrap_or_default();
+    let mut records = csv_records(text, "file.import.variableDataSets")?.into_iter().filter(|r| !r.trim().is_empty());
+    let header: Vec<String> = records.next().map(|h| split_csv(h, delim, "file.import.variableDataSets")).transpose()?.unwrap_or_default();
     if header.is_empty() {
         return Err(bad("file.import.variableDataSets", "empty CSV"));
     }
@@ -443,7 +443,10 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
     let mut set_names = std::collections::HashSet::new();
     let mut sets = Vec::new();
     for (row, record) in records.enumerate() {
-        let cells = split_csv(record, delim);
+        let cells = split_csv(record, delim, "file.import.variableDataSets")?;
+        if cells.len() != header.len() {
+            return Err(bad("file.import.variableDataSets", format!("row {} has {} fields; expected {}", row + 2, cells.len(), header.len())));
+        }
         let name = if named {
             cells.first().cloned().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| format!("Data Set {}", row + 1))
         } else {
@@ -481,32 +484,42 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
 }
 
 /// Split logical CSV records without changing line endings inside quoted fields.
-fn csv_records(text: &str) -> impl Iterator<Item = &str> {
-    let mut chars = text.char_indices();
+fn csv_records(text: &str, cmd: &str) -> Result<Vec<&str>> {
+    let mut chars = text.char_indices().peekable();
+    let mut records = Vec::new();
     let mut start = 0;
-    std::iter::from_fn(move || {
-        let mut quoted = false;
-        for (end, c) in chars.by_ref() {
-            if c == '"' {
-                // An escaped quote pair toggles twice, leaving the surrounding state intact.
+    let mut quoted = false;
+    while let Some((end, c)) = chars.next() {
+        if c == '"' {
+            if quoted && chars.peek().is_some_and(|(_, next)| *next == '"') {
+                // Escaped quote pair inside a quoted field.
+                chars.next();
+            } else {
                 quoted = !quoted;
-            } else if c == '\n' && !quoted {
-                let record = text.get(start..end)?;
-                start = end.saturating_add(1);
-                return Some(record.strip_suffix('\r').unwrap_or(record));
             }
+        } else if c == '\n' && !quoted {
+            let record = text.get(start..end).ok_or_else(|| bad(cmd, "invalid CSV character boundary"))?;
+            records.push(record.strip_suffix('\r').unwrap_or(record));
+            start = end.saturating_add(1);
         }
-        let record = text.get(start..)?;
-        start = text.len();
-        (!record.is_empty()).then_some(record)
-    })
+    }
+    if quoted {
+        return Err(bad(cmd, "CSV ends inside an unterminated quoted field"));
+    }
+    if let Some(record) = text.get(start..) {
+        if !record.is_empty() {
+            records.push(record.strip_suffix('\r').unwrap_or(record));
+        }
+    }
+    Ok(records)
 }
 
-/// Minimal CSV field splitter with double-quote support.
-fn split_csv(line: &str, delim: u8) -> Vec<String> {
+/// Split one logical CSV record, rejecting quotes in unquoted fields and junk after a closing quote.
+fn split_csv(line: &str, delim: u8, cmd: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut in_q = false;
+    let mut after_quote = false;
     let delim = char::from(delim);
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
@@ -514,26 +527,43 @@ fn split_csv(line: &str, delim: u8) -> Vec<String> {
             if c == '"' {
                 if chars.peek() == Some(&'"') {
                     cur.push('"');
-                    let _ = chars.next();
+                    chars.next();
                 } else {
                     in_q = false;
+                    after_quote = true;
                 }
             } else {
                 cur.push(c);
             }
-        } else if c == '"' {
-            in_q = true;
+        } else if after_quote {
+            if c == delim {
+                out.push(std::mem::take(&mut cur));
+                after_quote = false;
+            } else if c.is_ascii_whitespace() {
+                cur.push(c);
+            } else {
+                return Err(bad(cmd, "unexpected character after a closing CSV quote"));
+            }
         } else if c == delim {
             out.push(std::mem::take(&mut cur));
+        } else if c == '"' {
+            if cur.is_empty() {
+                in_q = true;
+            } else {
+                return Err(bad(cmd, "quote inside an unquoted CSV field"));
+            }
         } else {
             cur.push(c);
         }
     }
+    if in_q {
+        return Err(bad(cmd, "CSV field has an unterminated quote"));
+    }
     out.push(cur);
-    out
+    Ok(out)
 }
 
-/// Apply each data set in turn and export the flattened document, restoring the original after.
+/// Apply each data set in turn and export the flattened document, restoring the original after./// Apply each data set in turn and export the flattened document, restoring the original after.
 /// `{dir, format?("png"), dataSets?[names]}` → `{files:[…],count}`.
 fn export_as_files(s: &mut Session, p: &Value) -> Result<Value> {
     let dir = p.get("dir").and_then(Value::as_str).filter(|dir| !dir.trim().is_empty()).ok_or_else(|| bad("file.export.dataSetsAsFiles", "need a non-empty dir"))?.to_string();
