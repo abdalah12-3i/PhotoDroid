@@ -1274,3 +1274,10 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Extended `place_parameter_errors_name_the_embedded_or_linked_command` to cover malformed `fit` and `smartObject` for both Place Embedded and Place Linked.
 - The existing non-panicking geometry test continues to cover malformed legacy `scale`/`center` values; those legacy fallback semantics were not changed in this patch.
 - Source and test definitions only; tests remain unexecuted.
+
+
+### WIA menu state correction
+
+- The WIA command already reported `available: false`, but its command spec still reported the menu item enabled. That invited users to launch an acquisition flow that does not exist.
+- The command now exposes an explicit unavailable enablement reason, so the menu item is disabled until WIA enumeration and transfer are implemented. The direct status command continues to report `available: false`.
+- Extended the source test to assert both the disabled menu state and the unavailable response. Test not run.
