@@ -238,6 +238,9 @@ pub(super) fn gray_plane(doc: &Document, layer: Option<LayerId>, active: Option<
 /// A source spec `{document?, layer?, channel, invert?}`, reduced to planes over the canvas of
 /// the active document (sizes must match, as in Photoshop).
 pub(super) fn source(s: &Session, p: &Value, cmd: &str, gray: bool) -> Result<Vec<Vec<f32>>> {
+    if !p.is_object() {
+        return Err(bad(cmd, "a source must be an object"));
+    }
     let di = doc_index(s, p, "document")?;
     let st = &s.documents()[di];
     let target = s.active().ok_or(EngineError::NoDocument)?;
@@ -340,7 +343,7 @@ impl Blending {
 /// A source spec from `p[key]`, or from flat `<prefix>Document` / `<prefix>Layer` /
 /// `<prefix>Channel` / `<prefix>Invert` keys (what the generic dialog form sends).
 pub(crate) fn source_spec(p: &Value, key: &str, prefix: &str) -> Option<Value> {
-    if let Some(v) = p.get(key) {
+    if let Some(v) = p.get(key).filter(|value| !value.is_null()) {
         return Some(v.clone());
     }
     let mut m = serde_json::Map::new();
@@ -362,8 +365,9 @@ pub(crate) fn source_spec(p: &Value, key: &str, prefix: &str) -> Option<Value> {
 
 pub(super) fn mask_plane(s: &Session, p: &Value, cmd: &str) -> Result<Option<Vec<f32>>> {
     match source_spec(p, "mask", "mask") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(None),
-        Some(m) if m.get("channel").is_none_or(|c| c == "none") => Ok(None),
-        Some(m) => Ok(Some(source(s, &m, cmd, true)?.remove(0))),
+        None | Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Object(m)) if m.get("channel").is_none_or(|c| c == "none") => Ok(None),
+        Some(Value::Object(m)) => Ok(Some(source(s, &Value::Object(m), cmd, true)?.remove(0))),
+        Some(_) => Err(bad(cmd, "mask must be false or a source object")),
     }
 }
