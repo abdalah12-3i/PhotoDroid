@@ -1956,4 +1956,25 @@ mod settings_tests {
         assert!(s.active().unwrap().doc.icc_profile.is_none());
         assert!(s.execute("color.profileMismatch", json!({"action": "explode"})).is_err());
     }
+    #[test]
+    fn proof_and_profile_controls_reject_wrong_types() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 16, "height": 16})).unwrap();
+        for (cmd, params) in [
+            ("color.proofSetup", json!({"profile": 4})),
+            ("color.proofSetup", json!({"bpc": "true"})),
+            ("color.proofSetup", json!({"simulatePaper": 1})),
+            ("color.proofSetup", json!({"intent": 7})),
+            ("color.proofColors", json!({"on": "yes"})),
+            ("color.gamutWarning", json!({"on": 1})),
+            ("color.gamutWarning", json!({"threshold": "20"})),
+            ("color.gamutWarning", json!({"threshold": 101})),
+            ("color.gamutWarning", json!({"profile": false})),
+            ("color.profiles", json!({"profile": 8})),
+            ("color.profileMismatch", json!({"action": 3})),
+        ] {
+            assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        }
+    }
+
 }
