@@ -323,11 +323,32 @@ pub(super) fn options(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "channel.options";
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let r = p.get("channel").and_then(|v| parse_ref(v, doc)).ok_or_else(|| bad(cmd, "missing or unknown `channel`"))?;
-    let name = p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    let name = match p.get("name").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.trim().to_string()),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
     let color = color_value(cmd, p, "color")?;
-    let opacity = p.get("opacity").and_then(Value::as_f64).map(|v| (v as f32 / 100.0).clamp(0.0, 1.0));
-    let solidity = p.get("solidity").and_then(Value::as_f64).map(|v| (v as f32 / 100.0).clamp(0.0, 1.0));
-    let kind = p.get("indicates").and_then(Value::as_str).map(str::to_string);
+    let percent = |key: &str| -> Result<Option<f32>> {
+        match p.get(key).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(value) => {
+                let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+                    .ok_or_else(|| bad(cmd, format!("`{key}` must be between 0 and 100")))?;
+                Ok(Some(n as f32 / 100.0))
+            }
+        }
+    };
+    let opacity = percent("opacity")?;
+    let solidity = percent("solidity")?;
+    let kind = match p.get("indicates").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        Some(_) => return Err(bad(cmd, "`indicates` must be masked, selected or spot")),
+    };
+    if kind.as_deref().is_some_and(|v| !matches!(v, "masked" | "maskedAreas" | "selected" | "selectedAreas" | "spot")) {
+        return Err(bad(cmd, "`indicates` must be masked, selected or spot"));
+    }
     let display_only = name.is_none() && kind.is_none() && solidity.is_none();
     let apply = move |ch: &mut AlphaChannel| -> Result<()> {
         if let Some(n) = &name {
