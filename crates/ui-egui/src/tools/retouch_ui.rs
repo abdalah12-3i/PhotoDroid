@@ -987,7 +987,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             opt(ui, &crate::i18n::fmt(tl!("{key} to subtract"), &[("key", &crate::shortcuts::pretty("Alt"))]));
             crate::widgets::vline(ui, 22.0);
             if crate::widgets::secondary_button(ui, tl!("Select Subject"), 0.0).clicked() {
-                select_subject(app, Tool::QuickSelection, o.sample_all.quick_selection, tl!("No subject found — try Object Selection or the Lasso"));
+                let sample_all = o.sample_all.quick_selection;
+                select_subject(app, Tool::QuickSelection, sample_all, tl!("No subject found — try Object Selection or the Lasso"));
             }
         }
         Tool::ObjectSelection => {
@@ -1000,7 +1001,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             opt(ui, tl!("Drag a rectangle around the object"));
             crate::widgets::vline(ui, 22.0);
             if crate::widgets::secondary_button(ui, tl!("Select Subject"), 0.0).clicked() {
-                select_subject(app, Tool::ObjectSelection, o.sample_all.object_selection, tl!("No subject found — try a rectangle around the object"));
+                let sample_all = o.sample_all.object_selection;
+                select_subject(app, Tool::ObjectSelection, sample_all, tl!("No subject found — try a rectangle around the object"));
             }
         }
         Tool::RedEye => {
