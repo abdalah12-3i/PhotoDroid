@@ -165,7 +165,11 @@ fn browse(s: &mut Session, p: &Value) -> Result<Value> {
         reject_extendscript(cmd, name)?;
     }
     let steps = match (p.get("path").and_then(Value::as_str), p.get("script").and_then(Value::as_str), p.get("steps")) {
-        (Some(path), _, _) => parse_script(&String::from_utf8_lossy(&read_file(path)?))?,
+        (Some(path), _, _) => {
+            let bytes = read_file(path)?;
+            let text = std::str::from_utf8(&bytes).map_err(|e| bad(cmd, format!("script file must be UTF-8: {e}")))?;
+            parse_script(text)?
+        },
         (_, Some(text), _) => parse_script(text)?,
         (_, _, Some(v)) => parse_steps(v, cmd)?,
         _ => return Err(bad(cmd, "give \"path\" (a script file), \"script\" (its text) or \"steps\"")),
@@ -302,7 +306,10 @@ pub fn fire_event(s: &mut Session, event: &str) -> usize {
     for b in &jobs {
         let steps = match (&b.steps, &b.script) {
             (Some(st), _) => parse_steps(st, "scriptEvent"),
-            (None, Some(path)) => read_file(path).and_then(|bytes| parse_script(&String::from_utf8_lossy(&bytes))),
+            (None, Some(path)) => read_file(path).and_then(|bytes| {
+                let text = std::str::from_utf8(&bytes).map_err(|e| bad("scriptEvent", format!("script file must be UTF-8: {e}")))?;
+                parse_script(text)
+            }),
             _ => Ok(Vec::new()),
         };
         let entry = match steps {
