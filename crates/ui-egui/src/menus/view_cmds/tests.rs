@@ -40,6 +40,27 @@ fn place_embedded_enablement_does_not_require_native_doc() {
     }
 }
 
+#[cfg(target_os = "android")]
+#[test]
+fn android_disables_file_menu_routes_the_saf_adapter_cannot_answer() {
+    let (app, _) = app_with(1);
+    for id in [
+        "file.placeEmbedded",
+        "file.placeLinked",
+        "file.openAs",
+        "file.openAsSmartObject",
+        "file.openExrParts",
+        "file.import.videoFramesToLayers",
+        "file.import.variableDataSets",
+        "file.import.notes",
+        "file.scripts.browse",
+        "file.scripts.loadFilesIntoStack",
+        "file.scripts.statistics",
+    ] {
+        assert_eq!(is_enabled_with_engine(&app, id, || true), Some(false), "{id}");
+    }
+}
+
 #[test]
 fn image_assets_menu_is_not_advertised_without_a_generator() {
     assert!(!is_live("file.generate.imageAssets"));
