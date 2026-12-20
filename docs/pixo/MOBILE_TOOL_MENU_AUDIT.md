@@ -410,3 +410,17 @@ A source pass found that Object Selection was inconsistent with the other select
 - Shared cursor badge coverage for New/Add/Subtract/Intersect.
 
 This is a focused parity correction, not a claim that Object Selection's segmentation quality, Object Finder hover detection, or all selection-tool gestures are fully verified. Tests remain authored but unrun; no build, CI, APK, or device verification was performed.
+
+## Select Subject option propagation — 2026-12-20
+
+A follow-up trace found that the Select Subject buttons in Magic Wand, Quick Selection and Object Selection invoked `select.subject` with an empty parameter object. As a result, the engine's supported `mode` and `sampleAllLayers` parameters were not receiving the current toolbar mode or each tool's own Sample All Layers checkbox.
+
+**Source correction committed:**
+- Added one shared Select Subject action that resolves the active tool's current New/Add/Subtract/Intersect mode and passes its per-tool Sample All Layers value.
+- Routed all three Select Subject buttons through that action.
+- Kept the existing empty-result status feedback.
+
+**Regression-test source added (not executed):**
+- Verifies all three selection tools pass the selected Subtract mode and `sampleAllLayers: true` to `select.subject`.
+
+This corrects option propagation only; segmentation quality and real-image selection accuracy still require runtime and device verification.
