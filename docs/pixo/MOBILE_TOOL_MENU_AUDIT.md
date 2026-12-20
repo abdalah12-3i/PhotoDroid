@@ -1265,3 +1265,12 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - WIA scanner/camera acquisition remains explicitly unavailable until the Windows WIA integration exists.
 - Desktop file dialogs are asynchronous by design. This pass reviewed their request/reply lifecycle and the Windows print-specific code paths, but did not run native Windows picker, save-overwrite, or physical-printer tests.
 - The new changes and regression cases are source edits only. **No tests, CI, builds, APK builds, or device checks were run.**
+
+
+### Place Embedded / Place Linked parameter validation follow-up
+
+- `PlaceInput::with_file` previously used `as_bool().unwrap_or(preference)` for `fit` and `smartObject`. A malformed caller value therefore silently selected a preference-dependent behavior and could change whether the placed image was resized or converted to a Smart Object.
+- Both supplied options now require booleans (absent/null retain the existing preference defaults) and return a command-specific `BadParams` error before the place job is created.
+- Extended `place_parameter_errors_name_the_embedded_or_linked_command` to cover malformed `fit` and `smartObject` for both Place Embedded and Place Linked.
+- The existing non-panicking geometry test continues to cover malformed legacy `scale`/`center` values; those legacy fallback semantics were not changed in this patch.
+- Source and test definitions only; tests remain unexecuted.
