@@ -1099,3 +1099,19 @@ The File-menu audit found that `file.import.wiaSupport` returned `available: tru
 
 - Commit: `60ae9ce7bf5f90db0c4d84625752150e32b3f2ed`.
 - The test was added/updated in source but not run. No Windows WIA hardware test was performed.
+
+
+## File > Automate / Batch input validation — 2026-12-20
+
+**Source reviewed:** `crates/engine/src/cmd/file_cmds/batch_run.rs`, including the shared `batch_inputs` path used by Batch and Image Processor array inputs.
+
+**Concrete defect fixed:**
+- Array inputs previously used `filter_map(Value::as_str)`, silently discarding non-string entries. A mixed list could therefore complete while omitting selected files without reporting why.
+- The parser now validates every array element, rejects non-string and blank paths with an indexed `BadParams` error, and preserves the original order of valid paths.
+- Added source regression test `batch_inputs_rejects_malformed_array_entries_instead_of_silently_dropping_them`, covering a number, null, whitespace-only path, and a valid two-file list.
+
+**Commit:** `c943a8423b2e49ae89fde6d84130984293e715ea`.
+
+**Verification:** source change and test definition committed; test not run. No build, CI, APK or device check performed.
+
+**Remaining File-menu audit:** this pass does not establish complete coverage of Batch UI field validation, script execution, droplet generation/run, platform pickers, export dialogs, or printing. Those remain separate source and runtime checks.
