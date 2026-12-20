@@ -77,6 +77,24 @@ fn parse_kind(v: &Value, cmd: &str) -> Result<VarKind> {
     }
 }
 
+fn validate_definition_target(doc: &Document, layer: LayerId, kind: &VarKind, cmd: &str) -> Result<()> {
+    let target = doc.layer(layer).ok_or(EngineError::NoLayer(layer))?;
+    let compatible = match kind {
+        VarKind::Visibility => true,
+        VarKind::TextReplacement => matches!(&target.content, LayerContent::Text(_)),
+        VarKind::PixelReplacement { .. } => matches!(&target.content, LayerContent::Raster(_)),
+    };
+    if !compatible {
+        let expected = match kind {
+            VarKind::Visibility => "any layer",
+            VarKind::TextReplacement => "a text layer",
+            VarKind::PixelReplacement { .. } => "a pixel layer",
+        };
+        return Err(bad(cmd, format!("variable target layer {} must be {expected}", layer.0)));
+    }
+    Ok(())
+}
+
 fn parse_values(value: Option<&Value>, defs: &[VariableDef], cmd: &str) -> Result<Vec<DataValue>> {
     let items = match value {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -84,11 +102,15 @@ fn parse_values(value: Option<&Value>, defs: &[VariableDef], cmd: &str) -> Resul
         Some(_) => return Err(bad(cmd, "values must be an array")),
     };
     let mut values = Vec::with_capacity(items.len());
+    let mut seen = std::collections::HashSet::new();
     for (index, item) in items.iter().enumerate() {
         let variable = item.get("variable").and_then(Value::as_str)
             .ok_or_else(|| bad(cmd, format!("values[{index}] needs a variable name")))?;
         let definition = defs.iter().find(|definition| definition.name == variable)
             .ok_or_else(|| bad(cmd, format!("values[{index}] refers to unknown variable {variable}")))?;
+        if !seen.insert(variable) {
+            return Err(bad(cmd, format!("values[{index}] repeats variable {variable}")));
+        }
         let parsed = parse_value(item).ok_or_else(|| bad(cmd, format!("values[{index}] needs a valid kind and value")))?;
         let matches = matches!(
             (&definition.kind, &parsed),
@@ -138,12 +160,10 @@ fn value_json(v: &VarValue) -> Value {
 }
 
 fn parse_value(v: &Value) -> Option<VarValue> {
-    let var = v.get("variable").and_then(Value::as_str)?.to_string();
-    let _ = var; // the caller keeps the name
     match v.get("kind").and_then(Value::as_str) {
         Some("visibility") => Some(VarValue::Visibility(v.get("value").and_then(Value::as_bool)?)),
         Some("text") => Some(VarValue::Text(v.get("value").and_then(Value::as_str)?.to_string())),
-        Some("pixels") => Some(VarValue::Pixels(v.get("value").and_then(Value::as_str)?.to_string())),
+        Some("pixels") => Some(VarValue::Pixels(v.get("value").and_then(Value::as_str).filter(|path| !path.trim().is_empty())?.to_string())),
         _ => None,
     }
 }
@@ -171,6 +191,7 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(EngineError::NoLayer(layer));
         }
         let kind = parse_kind(d, "image.variables.define")?;
+        validate_definition_target(&doc, layer, &kind, "image.variables.define")?;
         if defs.iter().any(|e: &VariableDef| e.name == name) {
             return Err(bad("image.variables.define", format!("duplicate variable `{name}`")));
         }
@@ -233,6 +254,7 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(EngineError::NoLayer(layer));
         }
         let kind = parse_kind(d, cmd)?;
+        validate_definition_target(&doc, layer, &kind, cmd)?;
         if defs.iter().any(|entry: &VariableDef| entry.name == name) {
             return Err(bad(cmd, format!("duplicate variable `{name}`")));
         }
@@ -283,8 +305,23 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Apply one data set's values to the document (visibility, text, pixels). A history step.
 fn apply_to_doc(doc: &mut Document, vars: &Variables, set: &DataSet) -> Result<()> {
+    // Validate every target before changing any layer: deleted or converted variable targets
+    // must not turn a successful data-set apply into a partial no-op.
     for dv in &set.values {
-        let Some(def) = vars.def(&dv.variable) else { continue };
+        let def = vars.def(&dv.variable).ok_or_else(|| bad("image.applyDataSet", format!("unknown variable {}", dv.variable)))?;
+        let target = doc.layer(def.layer).ok_or(EngineError::NoLayer(def.layer))?;
+        let compatible = match (&def.kind, &dv.value, &target.content) {
+            (VarKind::Visibility, VarValue::Visibility(_), _) => true,
+            (VarKind::TextReplacement, VarValue::Text(_), LayerContent::Text(_)) => true,
+            (VarKind::PixelReplacement { .. }, VarValue::Pixels(_), LayerContent::Raster(_)) => true,
+            _ => false,
+        };
+        if !compatible {
+            return Err(bad("image.applyDataSet", format!("variable {} no longer matches its target layer", dv.variable)));
+        }
+    }
+    for dv in &set.values {
+        let def = vars.def(&dv.variable).ok_or_else(|| bad("image.applyDataSet", format!("unknown variable {}", dv.variable)))?;
         match (&def.kind, &dv.value) {
             (VarKind::Visibility, VarValue::Visibility(show)) => {
                 if let Some(l) = doc.layer_mut(def.layer) {
