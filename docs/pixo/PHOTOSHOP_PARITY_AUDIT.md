@@ -1008,3 +1008,12 @@ These are confirmed inventory gaps against Adobe's documented desktop tools, not
 #### Verification boundary
 
 Source reviewed: `Tool::ALL`, `TOOL_SECTIONS`, `options_bar.rs`, `menus/items.rs`, `menus/state.rs`, `menus/invoke.rs`, `menus/bar.rs`, and the parity calculator. Adobe documentation was consulted for the two missing tools. No tests, parity command, build, CI, APK or physical-device interaction was run in this pass.
+
+
+### Follow-up source correction — All Tools search semantics
+
+- Removed the `selection brush` alias from Quick Selection in the phone All Tools search. Photoshop's Selection Brush is a distinct tool and must not appear to be supported merely because searching its name returns Quick Selection.
+- Added a source regression assertion that the Quick Selection tool does not match the distinct phrase `selection brush`.
+- The Selection Brush remains **Missing**; this correction improves honesty and discoverability but does not implement the tool.
+- Adjustment layers and adjustment-property editors exist in the engine/UI, but the reviewed source does not establish the Adjustment Brush workflow: brush-driven local adjustment painting, adjustment-layer creation, mask accumulation, add/subtract/refine behavior and editable brush options as one integrated tool. It remains **Missing as a dedicated tool/workflow**, not a claim that all adjustment-layer functionality is absent.
+- No test was executed; the regression assertion was added to source only.
