@@ -260,3 +260,12 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added UI regression-test source for disabling and re-enabling the targeted pixel mask from Properties.
 - Pixel-mask linking remains represented by the chain control beside its thumbnail in the Layers panel; it was not duplicated in Properties.
 - Test source has not been run. No build, CI, APK, or device verification was performed.
+
+
+## Select and Mask remembered-settings validation — 2026-12-20
+
+- `SmOpts::apply` now requires an object and validates supplied boolean, numeric, view, opacity, overlay-color, indication, and output fields instead of silently ignoring malformed types or clamping out-of-range values.
+- Validation is atomic: values are applied to a clone and committed only after every supplied field passes, so a bad later field cannot leave earlier settings partially changed.
+- Added test source for malformed types/ranges, unchanged state after rejection, and valid boundary values.
+- This is settings-contract hardening only. It does not implement the disabled Refine Hair / Object Aware model features noted in the workspace source.
+- Tests have not been run. No build, CI, APK, or device verification was performed.
