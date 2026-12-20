@@ -292,3 +292,10 @@ The next Smart Object implementation pass should target one of those unverified 
 - Fixed the Selection Brush command to pass the already-validated `selection_mode` into `combine_band` instead of reparsing the raw parameters through the permissive legacy helper.
 - Added regression-test source for Add preserving the previous selection while adding the stroke, Replace replacing the previous selection, and malformed modes leaving both history and selection unchanged.
 - The fix addresses a gap between validation and execution; it does not establish runtime correctness until the tests are run. No tests, build, CI, APK, or device verification were performed.
+
+
+## Polygonal Lasso combine-mode application fix — 2026-12-20
+
+- Fixed the non-feathered polygon-selection path to apply the checked `selection_mode` value, matching the feathered path. It no longer reparses raw parameters through the permissive legacy helper after validation.
+- Added regression-test source for Add preserving the prior selection while including the polygon, and for invalid modes leaving selection and history unchanged.
+- This closes a second validation/application mismatch in selection tools. Tests remain authored but unrun; no build, CI, APK, or device verification was performed.
