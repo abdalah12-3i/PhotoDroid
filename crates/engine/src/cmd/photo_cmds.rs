@@ -1125,9 +1125,58 @@ fn shift_rgba(px: &[[f32; 4]], w: usize, h: usize, dx: i32, dy: i32) -> Vec<[f32
 fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.mergeToHdrPro";
     let t0 = Stopwatch::start();
+    let align = bool_param(p, "align", true, cmd)?;
+    let remove_ghosts = bool_param(p, "removeGhosts", false, cmd)?;
+    let mode = match p.get("mode") {
+        None | Some(Value::Null) => "32".to_string(),
+        Some(Value::String(value)) if ["32", "16", "8"].contains(&value.as_str()) => value.clone(),
+        Some(value) if value.as_f64().is_some_and(|n| n.fract() == 0.0 && [8.0, 16.0, 32.0].contains(&n)) => value.as_f64().unwrap().to_string(),
+        Some(_) => return Err(bad(cmd, "`mode` must be 32, 16 or 8")),
+    };
+    let method = match p.get("method") {
+        None | Some(Value::Null) => "localAdaptation",
+        Some(Value::String(value)) if ["localAdaptation", "exposureGamma", "highlightCompression", "equalizeHistogram"].contains(&value.as_str()) => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`method` must be localAdaptation, exposureGamma, highlightCompression or equalizeHistogram")),
+    };
+    let radius = finite_param(p, "radius", 7.0, 1.0, 500.0, cmd)? as f32;
+    let strength = finite_param(p, "strength", 0.52, 0.1, 4.0, cmd)? as f32;
+    let gamma = finite_param(p, "gamma", 1.0, 0.1, 2.0, cmd)? as f32;
+    let exposure = finite_param(p, "exposure", 0.0, -5.0, 5.0, cmd)? as f32;
+    let detail = finite_param(p, "detail", 30.0, -100.0, 300.0, cmd)? as f32;
+    let shadow = finite_param(p, "shadow", 0.0, -100.0, 100.0, cmd)? as f32;
+    let highlight = finite_param(p, "highlight", 0.0, -100.0, 100.0, cmd)? as f32;
+    let vibrance = finite_param(p, "vibrance", 0.0, -100.0, 100.0, cmd)? as f32;
+    let saturation = finite_param(p, "saturation", 20.0, -100.0, 100.0, cmd)? as f32;
+    let explicit_exposures = match p.get("exposures") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(values)) => Some(values.iter().enumerate().map(|(index, value)| {
+            let ev = value.as_f64().filter(|ev| ev.is_finite())
+                .ok_or_else(|| bad(cmd, format!("exposures[{index}] must be a finite EV number")))?;
+            let factor = 2.0f64.powf(ev);
+            if !factor.is_finite() || factor <= 0.0 {
+                return Err(bad(cmd, format!("exposures[{index}] is outside the representable exposure range")));
+            }
+            Ok(factor)
+        }).collect::<Result<Vec<_>>>()?),
+        Some(_) => return Err(bad(cmd, "`exposures` must be an array of EV values")),
+    };
+    let ghost_base = match p.get("ghostBase") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let index = value.as_u64().and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| bad(cmd, "`ghostBase` must be a non-negative image index"))?;
+            Some(index)
+        }
+    };
     let (srcs, _fmt, icc) = load_sources(s, p, cmd, None)?;
     if srcs.len() < 2 {
         return Err(bad(cmd, "Merge to HDR Pro needs two or more exposures"));
+    }
+    if explicit_exposures.as_ref().is_some_and(|values| values.len() != srcs.len()) {
+        return Err(bad(cmd, "`exposures` needs one EV value per image"));
+    }
+    if ghost_base.is_some_and(|index| index >= srcs.len()) {
+        return Err(bad(cmd, "`ghostBase` is an image index"));
     }
     let (w, h) = (srcs[0].w, srcs[0].h);
     if srcs.iter().any(|s| s.w != w || s.h != h) {
