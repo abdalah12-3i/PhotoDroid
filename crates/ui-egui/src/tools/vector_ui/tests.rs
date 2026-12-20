@@ -1279,6 +1279,22 @@ fn pen_last_anchor_can_be_broken_and_reshaped_while_drawing() {
 }
 
 #[test]
+fn pen_handle_hit_target_uses_phone_touch_reach_but_keeps_desktop_precision() {
+    let mut phone = app();
+    phone.phone_layout = true;
+    pen_down(&mut phone, 100.0, 100.0, false);
+    pen_move(&mut phone, 110.0, 100.0, false);
+    pen_up(&mut phone);
+    assert!(pen_grab_handle(&mut phone, 128.0, 100.0), "a handle within 22 screen points remains touch reachable");
+
+    let mut desktop = app();
+    pen_down(&mut desktop, 100.0, 100.0, false);
+    pen_move(&mut desktop, 110.0, 100.0, false);
+    pen_up(&mut desktop);
+    assert!(!pen_grab_handle(&mut desktop, 128.0, 100.0), "desktop keeps the tighter 6 point handle hit radius");
+}
+
+#[test]
 fn pen_last_anchor_hit_tolerance_tracks_zoom_and_draft_round_trips() {
     for zoom in [0.25, 1.0, 4.0] {
         let mut app = app();
