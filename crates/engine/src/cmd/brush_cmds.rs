@@ -428,7 +428,7 @@ fn with_blend_mode(mut b: BrushSettings, p: &Value) -> BrushSettings {
 pub fn paint_stroke(s: &mut Session, p: &Value) -> Result<Value> {
     let pts = parse_points(p, "paint.stroke")?;
     let brush = with_blend_mode(resolve_brush(s, p, "paint.stroke")?, p);
-    let label = if brush.erase && !clear_mode(p) { "Eraser" } else { "Brush Tool" };
+    let label = p.get("historyName").and_then(Value::as_str).unwrap_or_else(|| if brush.erase && !clear_mode(p) { "Eraser" } else { "Brush Tool" });
     if flag(p, "fill", false) {
         return fill_region(s, p, label, brush, pts);
     }
