@@ -90,13 +90,37 @@ pub(super) fn parse_steps(v: &Value) -> Result<Vec<(String, Value)>> {
 pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.imageProcessor";
     let output = str_param(p, "output", cmd)?.to_string();
+    if output.trim().is_empty() {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`output` must be a non-empty folder path".into() });
+    }
     let inputs = batch_inputs_tree(p, cmd, &output)?;
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("jpg").to_string();
-    let fit = match (size_param(p, "width"), size_param(p, "height")) {
+    let format = match p.get("format") {
+        None => "jpg".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`format` must be a non-empty file format".into() }),
+    };
+    let dimension = |key: &str| -> Result<Option<f64>> {
+        let Some(value) = p.get(key) else { return Ok(None) };
+        let n = value.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n <= 1_000_000.0)
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite positive number no greater than 1000000") })?;
+        Ok(Some(n))
+    };
+    let width = dimension("width")?;
+    let height = dimension("height")?;
+    let fit = match (width, height) {
         (None, None) => None,
         (w, h) => Some(json!({"width": w.unwrap_or(1e9), "height": h.unwrap_or(1e9), "dontEnlarge": true})),
     };
-    let to_srgb = p.get("convertToSrgb").and_then(Value::as_bool).unwrap_or(false);
+    let to_srgb = match p.get("convertToSrgb") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`convertToSrgb` must be true or false".into() }),
+    };
+    if let Some(quality) = p.get("quality") {
+        let quality = quality.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`quality` must be a finite number from 0 to 12".into() })?;
+        let _ = quality;
+    }
     let r = process_tree(s, &inputs, &output, &format, SaveOpts::from_params(s, p, cmd)?.or_quality(8.0), "", &|scratch, _| {
         if to_srgb && scratch.active().is_some_and(|d| d.doc.mode != ColorMode::Rgb) {
             scratch.execute("image.mode.rgb", json!({}))?;
