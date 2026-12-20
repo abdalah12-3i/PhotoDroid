@@ -730,6 +730,65 @@ fn stroke_coordinate_validation_keeps_the_existing_bounds() {
 }
 
 #[test]
+fn stroke_parser_rejects_malformed_samples_instead_of_dropping_them() {
+    let invalid = [
+        json!({"points": [[1, 2], ["bad", 4]]}),
+        json!({"points": [[1, 2, "0.5"]]}),
+        json!({"points": [[1, 2, 1.1]]}),
+        json!({"points": [[1, 2, 1, 91]]}),
+        json!({"points": [[1, 2, 1, 0, 0, 361]]}),
+        json!({"points": [[1, 2, 1, 0, 0, 0, -1]]}),
+        json!({"points": [{"x": 1, "y": 2, "pressure": null}]}),
+        json!({"points": [null]}),
+        json!({"points": [[1, 2, 1, 0, 0, 0, 0, 1, 99]]}),
+    ];
+    for params in invalid {
+        assert!(parse_points(&params, "paint.stroke").is_err(), "{params}");
+    }
+    let mixed = json!({"points": [[1, 2], ["bad", 4]]});
+    assert!(parse_points(&mixed, "paint.stroke").is_err(), "a bad sample must not be silently dropped");
+    assert!(parse_points(&json!({"points": [{"x": 1, "y": 2, "pressure": 0.5, "tiltX": -90, "tiltY": 90, "rotation": 360, "time": 0, "wheel": 1}]}), "paint.stroke").is_ok());
+}
+
+#[test]
+fn live_stroke_rejects_invalid_stylus_channels() {
+    let mut s = session(32, 32);
+    let mut live = LiveStroke::begin(&s, &json!({"points": [[8, 8]], "size": 4})).unwrap();
+    for point in [
+        StrokePoint { pressure: 1.5, ..StrokePoint::new(10.0, 10.0, 1.0) },
+        StrokePoint { tilt_x: f32::NAN, ..StrokePoint::new(10.0, 10.0, 1.0) },
+        StrokePoint { wheel: -0.1, ..StrokePoint::new(10.0, 10.0, 1.0) },
+        StrokePoint { time: -1.0, ..StrokePoint::new(10.0, 10.0, 1.0) },
+    ] {
+        assert!(live.push(&[point]).is_err());
+    }
+    // A rejected live sample must not mutate the document or the accepted preview state.
+    assert_eq!(s.active().unwrap().history.past_len(), 0);
+}
+
+#[test]
+fn brush_scalar_overrides_reject_wrong_types_and_out_of_range_values() {
+    let s = Session::new();
+    for params in [
+        json!({"size": "20"}),
+        json!({"size": 0}),
+        json!({"hardness": 2}),
+        json!({"opacity": "50"}),
+        json!({"flow": -0.1}),
+        json!({"spacing": 0}),
+        json!({"smoothing": 2}),
+        json!({"erase": "yes"}),
+        json!({"preset": 42}),
+        json!({"brush": []}),
+        json!({"color": [1, 0, "bad"]}),
+        json!({"color": "#12345g"}),
+    ] {
+        assert!(resolve_brush(&s, &params, "paint.stroke").is_err(), "{params}");
+    }
+    assert!(resolve_brush(&s, &json!({"size": 12, "hardness": 0.5, "opacity": 1, "flow": 0.8, "spacing": 0.1, "smoothing": 0.25, "color": "#aabbcc"}), "paint.stroke").is_ok());
+}
+
+#[test]
 fn live_brush_and_pencil_reject_invalid_batches_without_changing_the_preview() {
     for depth in [8, 16, 32] {
         let mut s = Session::new();
