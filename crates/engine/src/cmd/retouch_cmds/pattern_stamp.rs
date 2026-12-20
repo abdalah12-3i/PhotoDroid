@@ -43,6 +43,8 @@ pub(super) struct Setup {
 impl Setup {
     pub(super) fn parse(s: &Session, p: &Value) -> Result<Self> {
         const CMD: &str = "paint.patternStamp";
+        super::checked_bool(p, "aligned", CMD)?;
+        super::checked_bool(p, "impressionist", CMD)?;
         let (mut stroke, id) = parse_brush(s, p, CMD)?;
         let mode = blend_param(p, CMD)?;
         let aligned = flag(p, "aligned", true);
