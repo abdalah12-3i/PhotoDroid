@@ -37,6 +37,17 @@ fn stroke_validation_rejects_hostile_values_without_editing_history() {
         json!({"color": {"gradient": {"stops": "red"}}}),
         json!({"color": {"gradient": {"opacityStops": {}}}}),
         json!({"color": {"gradient": {"midpoints": 1}}}),
+        json!({"color": {"gradient": {"stops": [[0.0, "#ff0000"], ["bad", "#000000"]]}}}),
+        json!({"color": {"gradient": {"stops": [[0.0, "#ff0000"], [1.0, [1, 0, "bad"]]]}}}),
+        json!({"color": {"gradient": {"style": 9}}}),
+        json!({"color": {"gradient": {"style": "spiral"}}}),
+        json!({"color": {"gradient": {"reverse": "true"}}}),
+        json!({"color": {"gradient": {"angle": "90"}}}),
+        json!({"color": {"gradient": {"scale": 0}}}),
+        json!({"color": {"gradient": {"opacityStops": [[0.5, "bad"]]}}}),
+        json!({"color": {"gradient": {"midpoints": ["bad"]}}}),
+        json!({"color": {"gradient": {"dither": 1}}}),
+        json!({"color": {"gradient": {"align": "yes"}}}),
     ];
     for stroke in invalid {
         assert!(s.execute("shape.edit", json!({"layer": id, "stroke": stroke})).is_err(), "{stroke}");
@@ -66,14 +77,14 @@ fn gradient_stops_take_a_stored_color_and_keep_its_model() {
     let Fill::Gradient { stops, .. } = &sh.stroke.as_ref().unwrap().paint else { panic!("a gradient stroke") };
     assert_eq!(stops[0], (0.0, cmyk));
     assert_eq!(stops[1], (1.0, Color::WHITE), "hex stops still parse as before");
-    // A stored colour that isn't finite or has alpha past 1 is not a colour: the stop is dropped,
-    // as an unparseable hex stop is.
+    // A stored colour with invalid alpha is rejected atomically instead of silently dropping
+    // that stop and changing the gradient's shape.
     let bad = json!({"mode": "Cmyk", "c": [0.1, 0.2, 0.3, 0.9], "alpha": 2.0});
-    s.execute("shape.edit", json!({"layer": id, "stroke": {"color": {"gradient": {"stops": [[0.0, bad], [1.0, "#000000"]]}}}})).unwrap();
-    let doc = &s.active().unwrap().doc;
-    let LayerContent::Shape(sh) = &doc.layer(LayerId(id)).unwrap().content else { panic!("a shape layer") };
-    let Fill::Gradient { stops, .. } = &sh.stroke.as_ref().unwrap().paint else { panic!("a gradient stroke") };
-    assert_eq!(stops.as_slice(), [(1.0, Color::BLACK)]);
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    assert!(s.execute("shape.edit", json!({"layer": id, "stroke": {"color": {"gradient": {"stops": [[0.0, bad], [1.0, "#000000"]]}}}})).is_err());
+    assert_eq!(s.active().unwrap().doc, before);
+    assert_eq!(s.active().unwrap().history.past_len(), history);
 }
 
 /// A gradient stroke keeps every gradient field through `shape.edit`, and `shape.info` reports
