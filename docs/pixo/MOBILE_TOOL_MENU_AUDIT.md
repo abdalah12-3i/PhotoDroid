@@ -1136,3 +1136,23 @@ The File-menu audit found that `file.import.wiaSupport` returned `available: tru
 **Verification:** source changes and test definition committed. Tests have not been run. No CI, build, APK or device checks performed.
 
 **Remaining audit:** review Script Events Manager validation and event execution, script file decoding/error handling, Contact Sheet option parsing, Image Processor input/output validation, and remaining File menu handlers. This pass does not claim the File menu is fully audited.
+
+
+## Script Events Manager validation — 2026-12-21
+
+**Source reviewed:** `crates/engine/src/cmd/automate_cmds.rs` and `crates/engine/src/cmd/automate_cmds/tests.rs`.
+
+**Concrete defects fixed:**
+- Invalid types for `enabled`, `removeAll`, and `remove` were previously ignored or treated as absent.
+- Empty script paths could be registered, creating a binding that cannot be loaded.
+- A binding could specify both `script` and `steps`; execution silently preferred inline steps and ignored the script path.
+- Parameters are now type-checked, script paths must be non-empty, and each binding must specify exactly one source.
+- Added invalid-input cases to `script_events_fire_on_new_and_close` for malformed booleans, negative removal index, empty script path, conflicting sources, and malformed enable flag.
+
+**Commits:**
+- `c6d4d210c2d217524bd976b29b3e340d0fa87ebc` — validation.
+- `36a2dc3ae356711b39b9fb3a0ecad748e219d60f` — regression coverage.
+
+**Verification:** source and test definitions committed; tests not run. Runtime event timing and app-shell event hooks remain unverified.
+
+**Outstanding:** script-file decoding currently uses lossy UTF-8 conversion in the Browse and Script Events routes; review whether malformed UTF-8 should be rejected rather than silently replaced. Continue auditing Contact Sheet and Image Processor option parsing and the remaining File menu routes.
