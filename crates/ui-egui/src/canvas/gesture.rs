@@ -149,7 +149,13 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
         Tool::ObjectSelection => crate::retouch_ui::finish_object_selection(app, d.start, [end[0], end[1]], d.modifiers),
         Tool::FreeformPen => {
             if let Some(owner) = d.pen_owner {
-                crate::vector_ui::freeform_finish_owned(app, &d.points, d.lasso.as_ref().map_or(&[], |l| l.straight()), owner);
+                let straight = d.lasso.as_ref().map_or(&[][..], |l| l.straight());
+                let points = if app.ui.tool_options.freeform_magnetic {
+                    crate::magnetic_lasso_ui::trace_freeform(app, &d.points, straight)
+                } else {
+                    d.points.clone()
+                };
+                crate::vector_ui::freeform_finish_owned(app, &points, straight, owner);
             }
         }
         // Photoshop: a click without dragging opens Create Rectangle / Ellipse / … instead. In Path
