@@ -499,13 +499,21 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn statistics(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.statistics";
-    let mode = p.get("mode").or_else(|| p.get("stackMode")).and_then(Value::as_str).unwrap_or("median");
+    let mode = match p.get("mode").or_else(|| p.get("stackMode")) {
+        None => "median",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`mode` must be a non-empty stack mode name")),
+    };
     let sm = photocraft_doc::StackMode::ALL
         .into_iter()
         .find(|m| m.id().eq_ignore_ascii_case(mode))
         .ok_or_else(|| bad(cmd, format!("unknown stack mode `{mode}`")))?;
     let input = p.get("input").or_else(|| p.get("paths")).cloned().ok_or_else(|| bad(cmd, "missing \"input\" (files or a folder)"))?;
-    let align = p.get("align").and_then(Value::as_bool).unwrap_or(false);
+    let align = match p.get("align") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`align` must be true or false")),
+    };
     let r = s.execute("file.scripts.loadFilesIntoStack", json!({"paths": input, "align": align, "createSmartObject": true}))?;
     let n = r["layers"].as_u64().unwrap_or(0);
     let id = s.active().and_then(|d| d.doc.layers.first().map(|l| l.id)).ok_or(EngineError::NoDocument)?;
