@@ -103,6 +103,25 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
         return;
     }
     match d.tool {
+        Tool::SelectionBrush => {
+            let points: Vec<[f64; 3]> = app.stylus.stroke_points(&d.points).into_iter().map(|p| [p[0], p[1], p[2] as f64]).collect();
+            let o = &app.ui.tool_options;
+            let mode = selection_mode(app, d.modifiers);
+            let result = app.run(
+                "select.brush",
+                json!({
+                    "points": points,
+                    "size": o.selection_brush_size,
+                    "hardness": o.selection_brush_hardness / 100.0,
+                    "opacity": o.selection_brush_opacity / 100.0,
+                    "mode": mode
+                }),
+            );
+            if let Err(error) = result {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+        }
         Tool::ObjectSelection => crate::retouch_ui::finish_object_selection(app, d.start, [end[0], end[1]], d.modifiers),
         Tool::FreeformPen => {
             if let Some(owner) = d.pen_owner {
