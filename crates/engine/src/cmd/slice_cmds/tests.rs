@@ -384,20 +384,18 @@ fn divide_refuses_more_parts_than_one_division_makes() {
 
 #[test]
 fn slice_metadata_and_lock_options_reject_wrong_types_atomically() {
-    let mut s = session();
-    let layer = s.active().unwrap().active_layer.unwrap();
+    let mut s = session(8);
+    let layer = add_square(&mut s, Rect::new(10, 10, 40, 40));
     for params in [
         json!({"name": 3}),
         json!({"url": false}),
         json!({"alt": []}),
     ] {
+        let mut input = params.clone();
+        input["layer"] = json!(layer.0);
         let before = s.active().unwrap().doc.clone();
         let history = s.active().unwrap().history.past_len();
-        assert!(s.execute("layer.newLayerBasedSlice", json!({"layer": layer.0}).as_object().map(|o| {
-            let mut value = params.clone();
-            for (k, v) in o { value[k] = v.clone(); }
-            value
-        }).unwrap()).is_err(), "{params}");
+        assert!(s.execute("layer.newLayerBasedSlice", input.clone()).is_err(), "{input}");
         assert_eq!(s.active().unwrap().doc, before);
         assert_eq!(s.active().unwrap().history.past_len(), history);
     }
