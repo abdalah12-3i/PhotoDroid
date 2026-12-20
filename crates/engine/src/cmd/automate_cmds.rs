@@ -442,7 +442,10 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     let opts = v.get("options").cloned().unwrap_or(json!({}));
     let mut inputs: Vec<String> = Vec::new();
     let raw: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("input[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(one)) => vec![one.clone()],
         _ => return Err(bad(cmd, "missing \"input\" (files or folders)")),
     };
@@ -506,7 +509,10 @@ fn units_px(v: f64, unit: &str, res: f64) -> f64 {
 fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.contactSheetII";
     let files: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("input[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(dir)) => list_images(dir)?,
         _ => return Err(bad(cmd, "missing \"input\" (a folder or an array of files)")),
     };
