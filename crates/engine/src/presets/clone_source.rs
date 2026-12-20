@@ -608,6 +608,25 @@ mod tests {
     }
 
     #[test]
+    fn clone_source_overlay_rejects_malformed_values_atomically() {
+        let mut s = Session::new();
+        let before = s.presets.clone.overlay.clone();
+        let malformed = [
+            json!({"show": "yes"}),
+            json!({"opacity": "50"}),
+            json!({"opacity": 101}),
+            json!({"clipped": 1}),
+            json!({"autoHide": null}),
+            json!({"blend": 4}),
+            json!({"blend": "multiply"}),
+        ];
+        for params in malformed {
+            assert!(s.execute("cloneSource.overlay", params.clone()).is_err(), "{params}");
+            assert_eq!(s.presets.clone.overlay, before, "failed overlay update must be atomic: {params}");
+        }
+    }
+
+    #[test]
     fn overlay_blend_modes_mix_with_the_image_under_the_brush() {
         let (src, dst) = ([0.8, 0.2, 0.5, 1.0], [0.3, 0.6, 0.5, 1.0]);
         let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
