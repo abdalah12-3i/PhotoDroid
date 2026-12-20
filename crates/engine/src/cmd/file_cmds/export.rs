@@ -255,9 +255,18 @@ pub(super) fn color_lookup_tables(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let layers = lut_layers(&d.doc, explicit.as_deref())?;
     let count = layers.len();
-    let title = p.get("title").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| stem(&d.doc.name));
+    let title = match p.get("title") {
+        None | Some(Value::Null) => stem(&d.doc.name),
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(EngineError::BadParams { cmd: CMD.into(), msg: "`title` must be a string".into() }),
+    };
+    let path = match p.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.as_str()),
+        Some(_) => return Err(EngineError::BadParams { cmd: CMD.into(), msg: "`path` must be a non-empty file path".into() }),
+    };
     let cube = bake_cube_layers(size as usize, &title, &layers);
-    match p.get("path").and_then(Value::as_str) {
+    match path {
         Some(path) => {
             write_file(path, cube.as_bytes())?;
             Ok(json!({"path": path, "size": size, "layerCount": count}))
