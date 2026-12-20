@@ -693,8 +693,8 @@ fn default_inks(n: usize) -> Vec<DuotoneInk> {
 
 fn parse_inks(cmd: &str, v: &Value, n: usize) -> Result<Vec<DuotoneInk>> {
     let items = v.as_array().ok_or_else(|| bad(cmd, "inks must be an array of ink objects"))?;
-    if items.len() > 4 {
-        return Err(bad(cmd, "a Duotone document supports at most four inks"));
+    if items.len() > n || items.len() > 4 {
+        return Err(bad(cmd, format!("this Duotone type supports at most {n} inks")));
     }
     let defaults = default_inks(n.max(items.len()).min(4));
     let mut out = Vec::with_capacity(items.len());
