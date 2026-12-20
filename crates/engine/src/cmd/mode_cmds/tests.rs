@@ -74,6 +74,13 @@ fn rotate_arbitrary_grows_canvas_and_keeps_background() {
         assert!(s.execute("image.rotation.arbitrary", params).is_err());
     }
     assert!(s.execute("image.rotation.arbitrary", json!({"angle": 10, "direction": "up"})).is_err());
+    // A rejected interpolation must not leave a sampler/symmetry map for the next edit.
+    s.execute("view.colorSamplers.add", json!({"x": 5.0, "y": 5.0})).unwrap();
+    let before_sampler = s.execute("view.colorSamplers.list", json!({})).unwrap()["samplers"][0]["position"].clone();
+    assert!(s.execute("image.rotation.arbitrary", json!({"angle": 45, "interpolation": "invalid"})).is_err());
+    s.execute("layer.new.layer", json!({})).unwrap();
+    let after_sampler = s.execute("view.colorSamplers.list", json!({})).unwrap()["samplers"][0]["position"].clone();
+    assert_eq!(after_sampler, before_sampler, "failed rotation must not remap samplers on the next edit");
     let n = s.active().unwrap().history.past_len();
     s.execute("image.rotation.arbitrary", json!({"angle": 360})).unwrap();
     assert_eq!(s.active().unwrap().history.past_len(), n, "a full turn changes nothing");
