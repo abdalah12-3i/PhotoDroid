@@ -297,13 +297,13 @@ fn float(s: &mut Session, p: &Value) -> Result<Value> {
     let copy = match p.get("copy") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(value)) => *value,
-        Some(_) => return Err(bad("edit.float", "`copy` must be a boolean")),
+        Some(_) => return Err(bad("select.float", "`copy` must be a boolean")),
     };
     // A name for the History step that drops the piece: short and not blank, else the default.
     let step_name = match p.get("stepName") {
         None | Some(Value::Null) => None,
         Some(Value::String(value)) if !value.trim().is_empty() && value.chars().count() <= 64 => Some(value.trim().to_string()),
-        Some(_) => return Err(bad("edit.float", "`stepName` must be a non-empty string of at most 64 characters")),
+        Some(_) => return Err(bad("select.float", "`stepName` must be a non-empty string of at most 64 characters")),
     };
     let background = s.tools.background;
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
