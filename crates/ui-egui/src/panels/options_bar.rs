@@ -403,6 +403,13 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
             opt_label(ui, tl!("Opacity"));
             widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_opacity, 0.0..=100.0, "%", 66.0);
             widgets::checkbox(ui, &mut app.ui.tool_options.adjustment_brush_erase, tl!("Erase"));
+            // The adjustment itself is edited in the selected adjustment layer's Properties
+            // editor. Keep that workflow one tap away from the brush options, especially on
+            // mobile where the floating/docked Properties panel may be hidden.
+            if widgets::secondary_button(ui, tl!("Edit Adjustment…"), 0.0).clicked() {
+                app.ui.panels.properties = true;
+                app.ui.dock_tabs.properties = 0;
+            }
         }
         Tool::PaintBucket => {
             opt_label(ui, tl!("Fill"));
