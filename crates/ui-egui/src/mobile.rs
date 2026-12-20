@@ -1707,7 +1707,7 @@ fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
         crate::state::Tool::Patch => &["patch selection", "repair selection"],
         crate::state::Tool::Remove => &["object removal", "content aware remove"],
         crate::state::Tool::MagicWand => &["wand", "color selection", "colour selection"],
-        crate::state::Tool::QuickSelection => &["quick select", "selection brush"],
+        crate::state::Tool::QuickSelection => &["quick select"],
         crate::state::Tool::ObjectSelection => &["object select", "subject select"],
         crate::state::Tool::RectMarquee | crate::state::Tool::EllipseMarquee
         | crate::state::Tool::SingleRowMarquee | crate::state::Tool::SingleColumnMarquee => {
@@ -2840,6 +2840,8 @@ mod tests {
         assert!(all_tools_search_matches(Tool::CloneStamp, "clone"));
         assert!(all_tools_search_matches(Tool::CloneStamp, "copy brush"));
         assert!(all_tools_search_matches(Tool::MagicWand, "wand"));
+        // Selection Brush is a separate Photoshop tool, not an alias for Quick Selection.
+        assert!(!all_tools_search_matches(Tool::QuickSelection, "selection brush"));
         assert!(all_tools_search_matches(Tool::RectMarquee, "selection"));
         assert!(all_tools_search_matches(Tool::Eyedropper, "color picker"));
         assert!(all_tools_search_matches(Tool::Type, "typography"));
