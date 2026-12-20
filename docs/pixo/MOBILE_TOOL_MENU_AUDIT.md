@@ -285,3 +285,10 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added a shared checked parser for explicit selection-combine modes. Magic Wand, Selection Brush, Color Range, and polygon selection commands now reject non-string or unknown `mode` values instead of silently falling back to Replace.
 - Omitted `mode` still preserves the existing Replace default.
 - This is command-parameter hardening, not a claim that every selection tool is feature-complete. Test sources have not been run; no build, CI, APK, or device verification was performed.
+
+
+## Selection Brush combine-mode application fix — 2026-12-20
+
+- Fixed the Selection Brush command to pass the already-validated `selection_mode` into `combine_band` instead of reparsing the raw parameters through the permissive legacy helper.
+- Added regression-test source for Add preserving the previous selection while adding the stroke, Replace replacing the previous selection, and malformed modes leaving both history and selection unchanged.
+- The fix addresses a gap between validation and execution; it does not establish runtime correctness until the tests are run. No tests, build, CI, APK, or device verification were performed.
