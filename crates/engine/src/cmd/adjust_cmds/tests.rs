@@ -148,6 +148,30 @@ fn adjustment_brush_layer_starts_with_hidden_mask_without_consuming_selection() 
 }
 
 #[test]
+fn adjustment_brush_first_stroke_and_layer_creation_are_one_undo_step() {
+    let mut s = session(8, "rgb");
+    let initial_layers = doc(&s).layers.len();
+    s.execute("adjustment.brush", json!({
+        "kind": "brightnessContrast",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0
+    })).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let id = s.active().unwrap().active_layer.unwrap();
+    assert!(doc(&s).layer(id).unwrap().mask.as_ref().unwrap().surface.sample_channel(12, 12, 0) > 0.9);
+
+    // One Undo removes both the newly-created adjustment layer and its first painted dab.
+    assert!(s.undo());
+    assert_eq!(doc(&s).layers.len(), initial_layers);
+    assert!(s.redo());
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let restored = s.active().unwrap().active_layer.unwrap();
+    assert!(doc(&s).layer(restored).unwrap().mask.as_ref().unwrap().surface.sample_channel(12, 12, 0) > 0.9);
+}
+
+#[test]
 fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
     let mut s = session(8, "rgb");
     let initial_layers = doc(&s).layers.len();
