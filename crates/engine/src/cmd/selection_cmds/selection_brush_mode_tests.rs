@@ -58,3 +58,26 @@ fn selection_brush_rejects_invalid_combine_modes_without_history_changes() {
         assert!(coverage(&s, 40, 20) < 0.5, "invalid mode must not apply the stroke");
     }
 }
+
+#[test]
+fn selection_brush_rejects_explicit_non_numeric_pressure_without_history_changes() {
+    let malformed = [
+        json!([[40.0, 20.0, "firm"]]),
+        json!([[40.0, 20.0, null]]),
+        json!([{"x": 40.0, "y": 20.0, "pressure": "firm"}]),
+        json!([{"x": 40.0, "y": 20.0, "pressure": null}]),
+    ];
+    for points in malformed {
+        let mut s = session_with_selection();
+        let before = s.active().unwrap().history.past_len();
+        let error = s.execute("select.brush", json!({
+            "points": points,
+            "size": 8.0,
+            "mode": "add"
+        })).unwrap_err();
+        assert!(error.to_string().contains("pressure"), "unexpected error: {error}");
+        assert_eq!(s.active().unwrap().history.past_len(), before, "malformed pressure must not create history");
+        assert!(coverage(&s, 5, 5) >= 0.5, "malformed pressure must preserve the existing selection");
+        assert!(coverage(&s, 40, 20) < 0.5, "malformed pressure must not apply a stroke");
+    }
+}
