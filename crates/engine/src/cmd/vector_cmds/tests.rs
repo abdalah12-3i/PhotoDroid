@@ -1005,6 +1005,25 @@ fn vector_mask_edit_rejects_out_of_range_feather() {
 /// #5846: a shape layer's path is its vector mask; `layer.vectorMask.edit` sets its Density and
 /// Feather in one undoable step, re-rendering the fill, which shows beyond the path at 100 −
 /// density %. Hostile values are refused before any edit.
+/// Toggle fields are strict booleans; malformed values must not be silently ignored.
+#[test]
+fn vector_mask_edit_rejects_non_boolean_toggle_values_without_history() {
+    let mut s = session(32, 32, 8);
+    s.execute("layer.new.layer", json!({})).unwrap();
+    let id = s.active().unwrap().active_layer.unwrap();
+    s.execute("layer.vectorMask.revealAll", json!({})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let steps = s.active().unwrap().history.past_len();
+    for key in ["enabled", "linked", "invert"] {
+        for value in [json!(null), json!(0), json!("true"), json!([])] {
+            let params = json!({"layer": id.0, key: value});
+            assert!(s.execute("layer.vectorMask.edit", params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().doc, before, "{params}");
+            assert_eq!(s.active().unwrap().history.past_len(), steps, "{params}");
+        }
+    }
+}
+
 #[test]
 fn shape_density_and_feather_through_vector_mask_edit() {
     for depth in [8, 16, 32] {
