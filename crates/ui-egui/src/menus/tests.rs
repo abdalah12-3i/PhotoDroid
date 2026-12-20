@@ -602,3 +602,19 @@ fn transform_warp_is_checked_for_a_warped_layer() {
     app.run("layer.smartObjects.warp", json!({"style": "cylinder", "values": [8, 32, 32, 8, 0.5, 0.5, 0.85], "rect": [8, 8, 32, 32]})).unwrap();
     assert_eq!(checked(&app, "edit.transform.warp"), Some(true), "a stored warp");
 }
+
+#[test]
+fn image_crop_menu_propagates_a_refused_pending_crop() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
+    app.ui.tool = crate::state::Tool::Crop;
+    app.ui.crop_rect = Some([0.0, 0.0, 400_001.0, 32.0]);
+    app.crop.default_frame = false;
+    let attempted = app.ui.crop_rect;
+
+    let result = invoke(&mut app, &egui::Context::default(), "image.crop", json!({}));
+
+    assert!(result.is_err(), "a rejected engine crop must not be reported as a successful menu action");
+    assert_eq!(app.ui.crop_rect, attempted, "the pending frame remains available for correction");
+    assert!(app.ui.status_error, "the refusal remains visible in the status bar");
+}
