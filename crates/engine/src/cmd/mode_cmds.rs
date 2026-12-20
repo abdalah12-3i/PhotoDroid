@@ -329,7 +329,7 @@ fn indexed_color(s: &mut Session, p: &Value) -> Result<Value> {
     let forced = parse_forced(string_param(p, CMD, "forced", "blackWhite")?).ok_or_else(|| bad(CMD, "forced: none|blackWhite|primaries|web"))?;
     let dither = parse_dither(string_param(p, CMD, "dither", "diffusion")?).ok_or_else(|| bad(CMD, "dither: none|diffusion|pattern|noise"))?;
     let colors = match p.get("colors") {
-        None | Some(Value::Null) => 256,
+        None => 256,
         Some(value) => {
             let value = value.as_f64().ok_or_else(|| bad(CMD, "colors must be an integer from 2 to 256"))?;
             if !value.is_finite() || value.fract() != 0.0 || !(2.0..=256.0).contains(&value) {
@@ -630,11 +630,7 @@ fn bitmap(s: &mut Session, p: &Value) -> Result<Value> {
         "diffusion" => BitmapMethod::Diffusion,
         "halftone" => {
             // Photoshop's Halftone Screen: frequency 1..999 lines/inch, angle -180..180 degrees.
-            let freq = finite_num(p, CMD, "frequency", 53.0)?;
-            if !(1.0..=999.0).contains(&freq) {
-                return Err(bad(CMD, "frequency must be from 1 to 999 lines per inch"));
-            }
-            let freq = freq as f32;
+            let freq = finite_num(p, CMD, "frequency", 53.0)?.clamp(1.0, 999.0) as f32;
             let angle = finite_num(p, CMD, "angle", 45.0)?;
             if !(-180.0..=180.0).contains(&angle) {
                 return Err(bad(CMD, format!("angle {angle} is outside -180..180")));
