@@ -3,23 +3,39 @@ use super::open::import_opened;
 use super::paths::{file_name, list_images, read_file, stem};
 use super::save::SaveOpts;
 use super::{
-    ColorMode, Document, EngineError, Layer, LayerContent, LayerId, Result, Session, Surface, Value, buffer_surface, flattened_checked, json, size_param,
+    ColorMode, Document, EngineError, Layer, LayerContent, LayerId, Result, Session, Surface, Value, buffer_surface, flattened_checked, json,
     str_param,
 };
 
 // ---------- Automate ----------
 
 pub(super) fn fit_image(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "file.automate.fitImage";
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let (w, h) = (d.doc.size.width as f64, d.doc.size.height as f64);
-    let bw = size_param(p, "width").unwrap_or(w);
-    let bh = size_param(p, "height").unwrap_or(h);
+    let dimension = |key: &str, current: f64| -> Result<f64> {
+        let Some(value) = p.get(key) else { return Ok(current) };
+        let n = value.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n <= 1_000_000.0)
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite positive number no greater than 1000000") })?;
+        Ok(n)
+    };
+    let bw = dimension("width", w)?;
+    let bh = dimension("height", h)?;
+    let dont_enlarge = match p.get("dontEnlarge") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`dontEnlarge` must be true or false".into() }),
+    };
     let k = (bw / w).min(bh / h);
-    if (k > 1.0 && p.get("dontEnlarge").and_then(Value::as_bool).unwrap_or(false)) || ((w * k).round() == w && (h * k).round() == h) {
+    if (k > 1.0 && dont_enlarge) || ((w * k).round() == w && (h * k).round() == h) {
         return Ok(json!({"width": w, "height": h, "changed": false}));
     }
     let (nw, nh) = ((w * k).round().max(1.0), (h * k).round().max(1.0));
-    let resample = p.get("resample").and_then(Value::as_str).unwrap_or("bicubic");
+    let resample = match p.get("resample") {
+        None => "bicubic",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`resample` must be a non-empty interpolation name".into() }),
+    };
     s.execute("image.imageSize", json!({"width": nw, "height": nh, "resample": resample}))?;
     Ok(json!({"width": nw, "height": nh, "changed": true}))
 }
@@ -53,13 +69,19 @@ pub(super) fn conditional_mode_change(s: &mut Session, p: &Value) -> Result<Valu
         let v = v.to_ascii_lowercase();
         if v == "gray" { "grayscale".to_string() } else { v }
     };
+    let allowed = ["any", "rgb", "gray", "grayscale", "cmyk", "lab", "indexed", "bitmap", "duotone", "multichannel"];
     let from: Vec<String> = match p.get("from") {
+        None => vec!["any".into()],
         Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
-            value.as_str().filter(|mode| !mode.trim().is_empty()).map(norm)
-                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] must be a non-empty color mode") })
+            let mode = value.as_str().filter(|mode| !mode.trim().is_empty())
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] must be a non-empty color mode") })?;
+            if !allowed.contains(&mode.to_ascii_lowercase().as_str()) {
+                return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] has unsupported color mode `{mode}`") });
+            }
+            Ok(norm(mode))
         }).collect::<Result<Vec<_>>>()?,
-        Some(Value::String(v)) => vec![norm(v)],
-        _ => vec!["any".into()],
+        Some(Value::String(v)) if allowed.contains(&v.to_ascii_lowercase().as_str()) => vec![norm(v)],
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`from` must be a supported color mode or an array of modes".into() }),
     };
     if cur == to || !(from.iter().any(|f| f == "any" || f == cur)) {
         return Ok(json!({"changed": false, "mode": cur}));
