@@ -90,7 +90,7 @@ fn fade_with_blend_mode_and_invalidation() {
     assert!(s.execute("edit.fade", json!({"mode": "nonsense"})).is_err());
     assert!(s.execute("edit.fade", json!({"mode": 42})).is_err());
     assert!(s.execute("edit.fade", json!({"opacity": "25"})).is_err());
-    assert!(s.execute("edit.fade", json!({"opacity": 101})).is_err());
+    s.execute("edit.fade", json!({"opacity": 101})).unwrap(); // numeric values retain the documented clamp
 }
 
 #[test]
