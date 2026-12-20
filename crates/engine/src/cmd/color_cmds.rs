@@ -927,6 +927,9 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
     if doc.mode == mode && p.get("profile").is_none() {
         return Ok(Value::Null);
     }
+    if p.get("profile").is_some_and(|v| !v.is_null() && v.as_str().is_none()) {
+        return Err(EngineError::BadParams { cmd: "image.mode".into(), msg: "`profile` must be a string".into() });
+    }
     let preserve_indexed_rgb = p.get("profile").and_then(Value::as_str).is_none()
         && doc.mode == ColorMode::Indexed
         && mode == ColorMode::Rgb
@@ -946,7 +949,7 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
         return Err(EngineError::Other(format!("profile `{}` is {:?}, not {mode:?}", dst.description, dst.color_space)));
     }
     let intent = intent_or(p, s.color.settings.intent())?;
-    let bpc = bool_param(p, "bpc", s.color.settings.bpc);
+    let bpc = checked_bool_param(p, "bpc", s.color.settings.bpc, "image.mode")?;
     if preserve_indexed_rgb {
         s.edit("Mode Change", |doc, _| {
             doc.mode = ColorMode::Rgb;
@@ -1140,7 +1143,7 @@ fn convert_to_profile(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let dst = s.color.resolve(spec, Some(doc), None)?;
     let intent = intent_or(p, s.color.settings.intent())?;
-    let bpc = bool_param(p, "bpc", s.color.settings.bpc);
+    let bpc = checked_bool_param(p, "bpc", s.color.settings.bpc, "edit.convertToProfile")?;
     let flatten = profile_option(p, "flatten")?;
     let rasterize = profile_option(p, "rasterizePlaced")?;
     let dither = profile_option(p, "dither")?;
@@ -1237,42 +1240,40 @@ fn gamut_warning(s: &mut Session, p: &Value) -> Result<Value> {
 fn color_settings(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.colorSettings";
     let mut next = s.color.settings.clone();
-    if p.get("reset").and_then(Value::as_bool) == Some(true) {
+    if checked_bool_param(p, "reset", false, cmd)? {
         next = ColorSettings::default();
     }
-    let str_of = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_string);
-    if let Some(v) = str_of("workingRgb") {
-        next.working_rgb = v;
-    }
-    if let Some(v) = str_of("workingCmyk") {
-        next.working_cmyk = v;
-    }
-    if let Some(v) = str_of("workingGray") {
-        next.working_gray = v;
-    }
-    if let Some(v) = str_of("monitorProfile") {
-        next.monitor_profile = v;
-    }
-    for (k, slot) in [("policyRgb", &mut next.policy_rgb), ("policyCmyk", &mut next.policy_cmyk), ("policyGray", &mut next.policy_gray)] {
-        if let Some(v) = p.get(k).and_then(Value::as_str) {
-            *slot = Policy::parse(v).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{k}` must be preserve|convert|off") })?;
+    let string_value = |key: &str| -> Result<Option<String>> {
+        match p.get(key).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(Value::String(value)) => Ok(Some(value.clone())),
+            Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a string") }),
+        }
+    };
+    if let Some(v) = string_value("workingRgb")? { next.working_rgb = v; }
+    if let Some(v) = string_value("workingCmyk")? { next.working_cmyk = v; }
+    if let Some(v) = string_value("workingGray")? { next.working_gray = v; }
+    if let Some(v) = string_value("monitorProfile")? { next.monitor_profile = v; }
+    for (key, slot) in [("policyRgb", &mut next.policy_rgb), ("policyCmyk", &mut next.policy_cmyk), ("policyGray", &mut next.policy_gray)] {
+        if let Some(value) = string_value(key)? {
+            *slot = Policy::parse(&value).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be preserve|convert|off") })?;
         }
     }
-    for (k, slot) in [
+    for (key, slot) in [
         ("askOnMismatch", &mut next.ask_on_mismatch),
         ("askOnPaste", &mut next.ask_on_paste),
         ("askOnMissing", &mut next.ask_on_missing),
         ("bpc", &mut next.bpc),
         ("dither", &mut next.dither),
     ] {
-        if let Some(v) = p.get(k).and_then(Value::as_bool) {
-            *slot = v;
+        if let Some(value) = checked_bool_param(p, key, *slot, cmd).map(Some)? {
+            *slot = value;
         }
     }
-    if let Some(v) = str_of("intent") {
-        next.intent = Intent::parse(&v).map(|i| i.id().to_string()).unwrap_or(v);
+    if let Some(value) = string_value("intent")? {
+        next.intent = Intent::parse(&value).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`intent` must be perceptual|relative|saturation|absolute".into() })?.id().to_string();
     }
-    match p.get("blendTextGamma") {
+    match p.get("blendTextGamma").filter(|v| !v.is_null()) {
         Some(Value::Bool(false)) => next.blend_text_gamma = 1.0,
         Some(Value::Bool(true)) => next.blend_text_gamma = photocraft_compose::psblend::TEXT_GAMMA,
         Some(v) => {
