@@ -32,7 +32,7 @@ The application declares ten top-level menus, in this order:
 9. Window
 10. Help
 
-The Photoshop-style catalogue currently contains 805 source rows (including separators and possible repeated command IDs). Do not treat 804 as the count of unique working commands.
+The Photoshop-style catalogue currently contains 805 source rows (including separators and possible repeated command IDs). The current catalogue has 666 non-separator rows and 665 unique command IDs; neither count is a measure of working commands.
 
 ## How a menu item becomes usable
 
@@ -915,7 +915,7 @@ The deferred Remove commit previously removed queued strokes and cleared their p
 
 ### Menu catalog and command dispatch
 
-- The menu catalog currently contains **804 rows / 665 unique command IDs** across File (71), Edit (94), Image (77), Layer (204), Type (84), Select (32), Filter (79), View (92), and Window (71); separators and repeated IDs account for the difference.
+- The menu catalog count was refreshed on 2026-12-20: **805 tuple rows including separators, 666 non-separator rows, and 665 unique non-separator command IDs**. The per-menu row counts recorded in this earlier pass are historical and were not recalculated in the refresh.
 - Menu rendering derives live state from the engine command registry plus explicit shell handlers (tool shortcuts, panel/workspace aliases, view/analysis/preset/type/timeline handlers). Unknown catalog entries remain visible but disabled rather than pretending they work.
 - Menu enablement additionally checks document/layer kind, locks, selections, pending crop/transform state, and tool-specific conditions. The existing tests check registry discoverability, selection-menu completeness, disabled/enabled command behavior, and that enabled commands perform a meaningful operation in tested cases.
 - Invocation has explicit routing for shell-owned file/export workflows, view/workspace/panel actions, type editing, interactive transform setup, paste, and pending Crop. Commands not intercepted by the shell fall through to the engine registry. Engine specs inspected confirm Image Size, Canvas Size, Crop, Trim, Duplicate, common color modes/bit depths, File automation/import/export operations and Edit operations have registered implementations. The catalog is broader than the engine-only specs because some entries are shell-owned or intentionally disabled pending support.
