@@ -60,11 +60,11 @@ fn anchor_hit_target_uses_touch_reach_without_relaxing_desktop_precision() {
     let mut phone = app(Tool::DirectSelection);
     phone.phone_layout = true;
     with_path(&mut phone);
-    assert!(super::hit_target(&phone, [58.0, 120.0], false).is_some(), "an anchor 18 screen points away is touch reachable");
+    assert!(super::hit_target(&phone, [40.0, 138.0], false).is_some(), "an anchor 18 screen points away is touch reachable");
 
     let mut desktop = app(Tool::DirectSelection);
     with_path(&mut desktop);
-    assert!(super::hit_target(&desktop, [58.0, 120.0], false).is_none(), "desktop keeps the 6 point hit radius");
+    assert!(super::hit_target(&desktop, [40.0, 138.0], false).is_none(), "desktop keeps the 6 point hit radius");
 }
 
 #[test]
