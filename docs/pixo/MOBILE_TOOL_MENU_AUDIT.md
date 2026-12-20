@@ -314,3 +314,12 @@ The next Smart Object implementation pass should target one of those unverified 
 - Polygon selection now rejects non-boolean `antiAlias` values and non-numeric `feather` values instead of silently substituting defaults. The Lasso command also rejects a non-boolean `polygonal` flag.
 - Added test source covering malformed option types and asserting no history/document mutation on rejection.
 - Numeric Feather values still use the existing 0–1000 range guard. This does not claim full Lasso option parity. Tests remain unrun; no build, CI, APK, or device verification was performed.
+
+
+### Selection Brush pressure parameter validation
+
+- Explicit pressure values in both supported point forms (`[x, y, pressure]` and `{x, y, pressure}`) must now be numeric. Omitted pressure retains the documented default of `1.0`.
+- Previously, malformed explicit pressure values silently fell back to full pressure, which could turn an invalid input into a stronger-than-intended selection stroke.
+- Added regression test source for string and null pressure values in both point forms, asserting rejection without history or selection mutation.
+- This is command-boundary validation only; it does not change pressure clamping or prove pointer/UI integration.
+- Tests have been authored but not run.
