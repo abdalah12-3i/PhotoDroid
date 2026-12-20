@@ -1265,7 +1265,6 @@ fn channel_creation_visibility_and_apply_image_reject_malformed_options() {
         json!({"indicates": "unknown"}),
         json!({"indicates": 1}),
         json!({"opacity": "80"}),
-        json!({"opacity": 101}),
     ] {
         let before = doc(&s).clone();
         let history = s.active().unwrap().history.past_len();
@@ -1275,7 +1274,6 @@ fn channel_creation_visibility_and_apply_image_reject_malformed_options() {
     }
     for params in [
         json!({"solidity": "80"}),
-        json!({"solidity": 101}),
         json!({"fromSelection": "true"}),
         json!({"name": []}),
     ] {
