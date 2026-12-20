@@ -362,6 +362,18 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
             }
             select_and_mask_button(app, ui);
         }
+        Tool::SelectionBrush => {
+            selection_mode_buttons(&mut app.ui.selection_mode, ui);
+            widgets::vline(ui, 22.0);
+            opt_label(ui, tl!("Size"));
+            widgets::value_field(ui, &mut app.ui.tool_options.selection_brush_size, 0.5..=10000.0, " px", 76.0);
+            opt_label(ui, tl!("Hardness"));
+            widgets::value_field(ui, &mut app.ui.tool_options.selection_brush_hardness, 0.0..=100.0, "%", 66.0);
+            opt_label(ui, tl!("Opacity"));
+            widgets::value_field(ui, &mut app.ui.tool_options.selection_brush_opacity, 0.0..=100.0, "%", 66.0);
+            widgets::vline(ui, 22.0);
+            select_and_mask_button(app, ui);
+        }
         Tool::PaintBucket => {
             opt_label(ui, tl!("Fill"));
             let mut src = u8::from(app.ui.tool_options.bucket_fill_pattern);
