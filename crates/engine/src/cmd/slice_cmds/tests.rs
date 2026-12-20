@@ -381,3 +381,27 @@ fn divide_refuses_more_parts_than_one_division_makes() {
     assert_eq!(doc(&s).slices.list.len(), 10_000);
     assert!(s.execute("slice.list", json!({})).is_ok());
 }
+
+#[test]
+fn slice_metadata_and_lock_options_reject_wrong_types_atomically() {
+    let mut s = session();
+    let layer = s.active().unwrap().active_layer.unwrap();
+    for params in [
+        json!({"name": 3}),
+        json!({"url": false}),
+        json!({"alt": []}),
+    ] {
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("layer.newLayerBasedSlice", json!({"layer": layer.0}).as_object().map(|o| {
+            let mut value = params.clone();
+            for (k, v) in o { value[k] = v.clone(); }
+            value
+        }).unwrap()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    let locked = s.file_menu.slices_locked;
+    assert!(s.execute("view.lockSlices", json!({"on": "yes"})).is_err());
+    assert_eq!(s.file_menu.slices_locked, locked);
+}
