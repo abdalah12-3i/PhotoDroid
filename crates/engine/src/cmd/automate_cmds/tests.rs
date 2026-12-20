@@ -248,6 +248,8 @@ fn standalone_browse_script_still_runs_and_journals_concrete_commands() {
 #[test]
 fn script_events_fire_on_new_and_close() {
     let mut s = Session::new();
+    let empty = s.execute("file.scripts.scriptEventsManager", json!({"event": "openDocument", "script": "", "name": ""})).unwrap();
+    assert!(empty["bindings"].as_array().unwrap().is_empty(), "an empty dialog script field must not add a binding");
     let r = s
         .execute("file.scripts.scriptEventsManager", json!({"add": {"event": "newDocument", "steps": [["image.imageRotation.90cw", {}]], "name": "Rotate"}}))
         .unwrap();
@@ -260,6 +262,10 @@ fn script_events_fire_on_new_and_close() {
         json!({"add": {"event": "print", "script": ""}}),
         json!({"add": {"event": "print", "script": "print.json", "steps": []}}),
         json!({"add": {"event": "print", "steps": [], "enable": "yes"}}),
+        json!({"event": 7, "script": "event.json"}),
+        json!({"event": "print", "script": 7}),
+        json!({"add": {"event": "print", "script": "legacy.jsx"}}),
+        json!({"add": {"event": "print", "steps": [], "name": 9}}),
     ] {
         assert!(s.execute("file.scripts.scriptEventsManager", invalid).is_err());
     }
