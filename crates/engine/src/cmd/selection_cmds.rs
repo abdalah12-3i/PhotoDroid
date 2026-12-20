@@ -253,6 +253,8 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "select.brush";
     const MAX_POINTS: usize = 10_000;
     const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
+    // A long, highly segmented path must not multiply the canvas-sized raster cost without bound.
+    const MAX_RASTER_WORK: u64 = 32_000_000;
     let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
     let input = p.get("points").and_then(Value::as_array).ok_or_else(|| bad("missing points array".into()))?;
     if input.is_empty() || input.len() > MAX_POINTS {
@@ -331,12 +333,18 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         points.windows(2).map(|pair| (pair[0], pair[1])).collect()
     };
+    let mut raster_work = 0u64;
     for (a, b) in segments {
         let segment_radius = radius * a.2.max(b.2).max(0.05);
         let x0 = (a.0.min(b.0) - segment_radius - 1.0).floor().max(bounds.x0 as f32) as i32;
         let y0 = (a.1.min(b.1) - segment_radius - 1.0).floor().max(bounds.y0 as f32) as i32;
         let x1 = (a.0.max(b.0) + segment_radius + 1.0).ceil().min(bounds.x1 as f32) as i32;
         let y1 = (a.1.max(b.1) + segment_radius + 1.0).ceil().min(bounds.y1 as f32) as i32;
+        let segment_work = (x1 - x0).max(0) as u64 * (y1 - y0).max(0) as u64;
+        raster_work = raster_work.saturating_add(segment_work);
+        if raster_work > MAX_RASTER_WORK {
+            return Err(EngineError::Other(format!("Selection Brush stroke exceeds the safe raster work budget ({MAX_RASTER_WORK} samples)")));
+        }
         let dx = b.0 - a.0;
         let dy = b.1 - a.1;
         let length_sq = dx * dx + dy * dy;
