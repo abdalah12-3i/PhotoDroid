@@ -63,11 +63,6 @@ fn validate_color(value: &Value, cmd: &str) -> Result<()> {
     if valid { Ok(()) } else { Err(EngineError::BadParams { cmd: cmd.into(), msg: "`color` must be #RRGGBB, #RRGGBBAA or 3/4 normalized components".into() }) }
 }
 
-fn point(p: &Value, k: &str) -> Option<(f32, f32)> {
-    let a = p.get(k)?.as_array()?;
-    Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))
-}
-
 /// `opacity` (1..100 %) as a coverage in 0.01..=1, clamped like the Magic Eraser's: a value
 /// above 1 would overshoot the blend (#4167).
 fn opacity(p: &Value, cmd: &str) -> Result<f32> {
