@@ -1,5 +1,5 @@
 use super::params::{
-    f64p, fill_json, layer_id, live_from_params, live_json, nums, op_from, parse_fill, parse_path, parse_stroke, path_json, radii, stroke_json,
+    f64p, fill_json, layer_id, live_from_params, live_json, op_from, parse_fill, parse_path, parse_stroke, path_json, radii, stroke_json,
 };
 use super::vector_mask::with;
 use super::{
