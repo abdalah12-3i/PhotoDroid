@@ -1156,3 +1156,20 @@ The File-menu audit found that `file.import.wiaSupport` returned `available: tru
 **Verification:** source and test definitions committed; tests not run. Runtime event timing and app-shell event hooks remain unverified.
 
 **Outstanding:** script-file decoding currently uses lossy UTF-8 conversion in the Browse and Script Events routes; review whether malformed UTF-8 should be rejected rather than silently replaced. Continue auditing Contact Sheet and Image Processor option parsing and the remaining File menu routes.
+
+
+## Automation script text decoding — 2026-12-21
+
+**Source reviewed:** engine Browse and Script Events routes in `automate_cmds.rs`, plus the File > Scripts > Browse picker in `ui-egui/src/dialogs/file_ui.rs`.
+
+**Concrete defect fixed:**
+- Script files were decoded with lossy UTF-8 conversion in both Browse and Script Events, silently replacing invalid byte sequences and potentially changing commands or JSON before execution.
+- Engine routes now reject malformed UTF-8 with an explicit error. The file picker validates bytes before submitting the script to the engine and displays a clear error instead of silently changing its contents.
+- Added source regression test `script_files_reject_invalid_utf8_in_browse_and_script_events`.
+
+**Commits:**
+- `adc5cf37010fd00256135889ff1ff61dc8a3c5e2` — engine decoding.
+- `c460419ba766ba2cb892451ef4945e5bb0b00b37` — file picker decoding.
+- `85d3c9d0a1ed9bc70fc460bf96734a8e61fe78f2` — regression test.
+
+**Verification:** source and test definitions committed; tests not run. UI error presentation and event execution are not runtime-tested.
