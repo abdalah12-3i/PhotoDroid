@@ -1532,3 +1532,36 @@ fn headless_diagonal_arrow_preserves_geometry_after_nonuniform_scale() {
 
     assert_eq!(info["path"], transformed["path"]);
 }
+
+#[test]
+fn shape_create_and_edit_reject_malformed_control_values_without_mutation() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 100, "height": 100})).unwrap();
+    let id = s.execute("shape.create", json!({"kind": "rect", "rect": [10, 10, 40, 40]})).unwrap()["layer"].as_u64().unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"kind": 7, "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "addTo": "bad", "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "op": 1, "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "name": "", "rect": [10, 10, 40, 40]}),
+    ] {
+        assert!(s.execute("shape.create", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    for params in [
+        json!({"layer": id, "transform": [1, 0, 0, 1, "bad", 0]}),
+        json!({"layer": id, "transform": [1, 0, 0, 1, 0]}),
+        json!({"layer": id, "move": [1, "bad"]}),
+        json!({"layer": id, "op": 2}),
+        json!({"layer": id, "subpath": "zero", "op": "subtract"}),
+        json!({"layer": id, "fillRule": "unknown"}),
+        json!({"layer": id, "name": false}),
+        json!({"layer": id, "kind": 3}),
+    ] {
+        assert!(s.execute("shape.edit", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}
