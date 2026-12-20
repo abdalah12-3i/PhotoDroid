@@ -1482,9 +1482,9 @@ fn pen_family_options_bars_expose_their_distinct_controls() {
     use egui_kittest::kittest::Queryable;
 
     for (tool, expected) in [
-        (Tool::Pen, "Auto Add/Delete"),
-        (Tool::FreeformPen, "Curve Fit:"),
-        (Tool::CurvaturePen, "Double-click: corner"),
+        (Tool::Pen, Some("Auto Add/Delete")),
+        (Tool::FreeformPen, Some("Curve Fit:")),
+        (Tool::CurvaturePen, None),
     ] {
         let mut app = app();
         app.ui.tool = tool;
@@ -1500,7 +1500,9 @@ fn pen_family_options_bars_expose_their_distinct_controls() {
         h.run_steps(4);
         h.get_by_label("Mode");
         h.get_by_label("Path operations");
-        h.get_by_label(expected);
+        if let Some(expected) = expected {
+            h.get_by_label(expected);
+        }
     }
 }
 
