@@ -47,7 +47,7 @@ pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
     let fill = match p.get("fill") {
         None | Some(Value::Null) => "black",
         Some(Value::String(value)) if matches!(value.as_str(), "black" | "white" | "selection" | "transparent") => value.as_str(),
-        Some(Value::String(value)) => return Err(bad(cmd, format!("unknown fill `{value}` (black|white|selection)"))),
+        Some(Value::String(value)) => return Err(bad(cmd, format!("unknown fill `{value}` (black|white|selection|transparent)"))),
         Some(_) => return Err(bad(cmd, "`fill` must be a string")),
     }.to_string();
     let name = optional_name(cmd, p)?;
@@ -60,9 +60,9 @@ pub(super) fn new_channel(s: &mut Session, p: &Value) -> Result<Value> {
     let opacity = match p.get("opacity").filter(|v| !v.is_null()) {
         None => None,
         Some(value) => {
-            let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
-                .ok_or_else(|| bad(cmd, "`opacity` must be between 0 and 100"))?;
-            Some(n as f32 / 100.0)
+            let n = value.as_f64().filter(|n| n.is_finite())
+                .ok_or_else(|| bad(cmd, "`opacity` must be finite"))?;
+            Some((n as f32 / 100.0).clamp(0.0, 1.0))
         }
     };
     let i = s.edit("New Channel", |doc, _| {
