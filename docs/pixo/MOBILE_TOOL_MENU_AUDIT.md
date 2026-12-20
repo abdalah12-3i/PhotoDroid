@@ -1225,3 +1225,5 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Lens Correction batch now rejects malformed/empty format, output folder, and quality values rather than silently selecting the default format or relying on later encoder clamping.
 - Adaptive Wide Angle now rejects unsupported interpolation values instead of silently falling back to bicubic. Its structured parameter deserialization and documented scale/crop safety clamps remain in place.
 - Added source regression coverage for Lens Correction settings. Tests remain unexecuted.
+
+- Additional Lens Correction and HDR regression cases were added for invalid interpolation, exposure data, ghost index, and dialog values. These remain source-only tests and have not been executed.
