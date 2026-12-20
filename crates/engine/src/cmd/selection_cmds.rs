@@ -23,6 +23,8 @@ mod wand_seed_outside_tests;
 mod selection_brush_mode_tests;
 #[cfg(test)]
 mod polygon_selection_mode_tests;
+#[cfg(test)]
+mod lasso_input_validation_tests;
 
 fn has_doc(s: &Session) -> std::result::Result<(), String> {
     s.active().map(|_| ()).ok_or_else(|| "no document open".into())
