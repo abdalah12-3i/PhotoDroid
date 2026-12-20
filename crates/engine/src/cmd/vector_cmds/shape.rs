@@ -429,13 +429,13 @@ pub(super) fn shape_create(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(value)) => value.as_str(),
         Some(_) => return Err(bad(CMD, "`kind` must be a shape name")),
     };
-    if p.get("addTo").is_some_and(|v| v.as_u64().is_none()) {
+    if p.get("addTo").is_some_and(|v| !v.is_null() && v.as_u64().is_none()) {
         return Err(bad(CMD, "`addTo` must be a non-negative layer ID"));
     }
-    if p.get("op").is_some_and(|v| !v.is_string()) {
+    if p.get("op").is_some_and(|v| !v.is_null() && !v.is_string()) {
         return Err(bad(CMD, "`op` must be a path operation name"));
     }
-    if p.get("name").is_some_and(|v| v.as_str().map_or(true, |n| n.trim().is_empty())) {
+    if p.get("name").is_some_and(|v| !v.is_null() && v.as_str().map_or(true, |n| n.trim().is_empty())) {
         return Err(bad(CMD, "`name` must be a non-empty string"));
     }
     let (path, live) = if kind == "path" {
@@ -551,7 +551,7 @@ pub(super) fn shape_edit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(n)) if !n.trim().is_empty() => Some(n.clone()),
         Some(_) => return Err(bad(CMD, "`name` must be a non-empty string")),
     };
-    if p.get("kind").is_some_and(|v| !v.is_string()) {
+    if p.get("kind").is_some_and(|v| !v.is_null() && !v.is_string()) {
         return Err(bad(CMD, "`kind` must be a shape name"));
     }
     if p.get("op").is_some_and(|v| !v.is_string()) {
@@ -563,11 +563,11 @@ pub(super) fn shape_edit(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad(CMD, "`fillRule` must be nonzero or evenodd"));
         }
     }
-    if p.get("subpath").is_some_and(|v| v.as_u64().is_none()) {
+    if p.get("subpath").is_some_and(|v| !v.is_null() && v.as_u64().is_none()) {
         return Err(bad(CMD, "`subpath` must be a non-negative integer"));
     }
     let parse_numbers = |key: &str, count: usize| -> Result<Option<Vec<f64>>> {
-        let Some(value) = p.get(key) else { return Ok(None) };
+        let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
         let a = value.as_array().filter(|a| a.len() == count).ok_or_else(|| bad(CMD, format!("`{key}` must contain exactly {count} numbers")))?;
         let mut out = Vec::with_capacity(count);
         for n in a {
