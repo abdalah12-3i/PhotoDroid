@@ -1013,3 +1013,20 @@ The shared Character/Paragraph Style Options parser previously used `filter_map(
 - Android Save As uses URI-keyed virtual paths to avoid same-basename collisions; provider permissions, process restart persistence and actual provider write failures still require device testing.
 - Remaining menu work: finish item-by-item File/Edit/Image and Layer/Type/Select/Filter catalogue reconciliation, including exact command ownership and disabled placeholders. This pass is a source audit of representative file workflows, not a claim that every File menu row has been fully reconciled.
 - No tests, builds, CI, APK installation, or device checks were run.
+
+
+### Additional File Export and Filter menu fixes
+
+3. **Layers to Files accepted malformed option types.** `format`, `trim`, `visibleOnly` and `prefix` previously fell back to defaults when callers supplied values of the wrong JSON type. This could silently change the requested export format, trim behavior, visibility scope or filename prefix.
+   - Source fix: validate each supplied option and return `BadParams` before opening the document or writing output.
+   - Regression test source: `layers_to_files_rejects_malformed_options_before_writing` checks all four option types and asserts the writer is never called. Not executed.
+
+4. **Relight was implemented but missing from the Filter menu.** The engine already registered `filter.render.relight`, but the Filter > Render catalogue had no menu item for it.
+   - Source fix: added **Relight…** under Filter > Render.
+   - Regression test source: `relight_filter_is_exposed_in_the_filter_render_menu` checks the menu path, label and engine command registration. Not executed.
+
+### Updated Filter catalogue comparison
+
+- A source comparison of engine filter registrations against the menu catalogue found one implemented engine filter missing from the menu: `filter.render.relight`. It is now added.
+- The remaining catalogue-only IDs include shell/dialog-owned entries (Camera Raw, Adaptive Wide Angle, Lens Correction, Liquify, Vanishing Point, Filter Gallery, Convert for Smart Filters) and legacy/render placeholders (Flame, Picture Frame, Tree). These are not counted as engine pixel-filter commands; their live/disabled state still depends on the shell handler or registered command. No unsupported item is being described as implemented.
+- Filter parameter validation is already centralized in `filters/validation.rs` and `filters_ext` validation paths. Existing source tests cover invalid numeric/choice values; no broad parser rewrite was warranted in this pass.
