@@ -503,9 +503,20 @@ fn content_aware_fill_takes_the_workspace_edits() {
     assert!((1450..1600).contains(&count(&p.source)), "a 20 px brush along 60 px: {}", count(&p.source));
     for bad in [
         json!({"samplingStrokes": [{"mode": "paint", "size": 10, "points": [[0, 0]]}]}),
+        json!({"samplingStrokes": [{"mode": 42, "size": 10, "points": [[0, 0]]}]}),
         json!({"samplingStrokes": [{"size": 0, "points": [[0, 0]]}]}),
         json!({"fillEdits": [{"op": "add", "points": [[0, "x"]]}]}),
+        json!({"fillEdits": [{"op": "add", "points": [[0, 0, 1]]}]}),
         json!({"fillEdits": [{"op": "expand", "by": -3}]}),
+        json!({"sampling": 42}),
+        json!({"colorAdaptation": "unknown"}),
+        json!({"rotationAdaptation": "unknown"}),
+        json!({"scale": "yes"}),
+        json!({"mirror": 1}),
+        json!({"seed": "1"}),
+        json!({"output": 42}),
+        json!({"area": [0, 0, 10, 10, 20]}),
+        json!({"channel": 999999}),
     ] {
         assert!(plan(bad.clone()).is_err(), "{bad}");
     }
