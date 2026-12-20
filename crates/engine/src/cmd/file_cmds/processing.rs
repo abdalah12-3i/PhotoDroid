@@ -99,6 +99,9 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
         Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`format` must be a non-empty file format".into() }),
     };
+    if !["jpg", "jpeg", "png", "psd", "tif", "tiff", "webp"].contains(&format.as_str()) {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`format` must be jpg, png, psd, tiff or webp (got {format})") });
+    }
     let dimension = |key: &str| -> Result<Option<f64>> {
         let Some(value) = p.get(key) else { return Ok(None) };
         let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
