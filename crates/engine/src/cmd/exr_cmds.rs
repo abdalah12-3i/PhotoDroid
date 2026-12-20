@@ -32,25 +32,46 @@ fn exr_parts(s: &mut Session, p: &Value) -> Result<Value> {
     entries_json(&path)
 }
 
-/// Collects `part/<name>` and `group/<name>` boolean params into the selection names.
-fn selected(p: &Value, prefix: &str) -> Vec<String> {
-    p.as_object()
-        .map(|m| m.iter().filter(|(k, v)| k.starts_with(prefix) && v.as_bool() == Some(true)).map(|(k, _)| k[prefix.len()..].to_string()).collect())
-        .unwrap_or_default()
+/// Collects part/<name> and group/<name> boolean params without dropping malformed entries.
+fn selected(p: &Value, prefix: &str, cmd: &str) -> Result<Vec<String>> {
+    let mut selected = Vec::new();
+    if let Some(object) = p.as_object() {
+        for (key, value) in object.iter().filter(|(key, _)| key.starts_with(prefix)) {
+            let name = &key[prefix.len()..];
+            if name.trim().is_empty() {
+                return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("{prefix} needs a non-empty entry name") });
+            }
+            let enabled = value.as_bool().ok_or_else(|| EngineError::BadParams {
+                cmd: cmd.into(),
+                msg: format!("{key} must be true or false"),
+            })?;
+            if enabled {
+                selected.push(name.to_string());
+            }
+        }
+    }
+    Ok(selected)
 }
 
 /// Open the selected EXR parts and view, retaining their Batch source identity.
 fn open_exr_parts(s: &mut Session, p: &Value) -> Result<Value> {
     let path = crate::file_cmds::str_param(p, "path", "file.openExrParts")?.to_string();
-    let view = p.get("view").and_then(Value::as_str).unwrap_or("both");
-    if !matches!(view, "both" | "left" | "right") {
-        return Err(EngineError::BadParams { cmd: "file.openExrParts".into(), msg: format!("view is \"{view}\"; it is \"both\", \"left\" or \"right\"") });
-    }
+    let view = match p.get("view") {
+        None | Some(Value::Null) => "both",
+        Some(Value::String(view)) if matches!(view.as_str(), "both" | "left" | "right") => view.as_str(),
+        Some(Value::String(view)) => return Err(EngineError::BadParams { cmd: "file.openExrParts".into(), msg: format!("view is {view}; expected both, left or right") }),
+        Some(_) => return Err(EngineError::BadParams { cmd: "file.openExrParts".into(), msg: "view must be both, left or right".into() }),
+    };
+    let precomp = match p.get("precomp") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams { cmd: "file.openExrParts".into(), msg: "precomp must be true or false".into() }),
+    };
     let sel = photocraft_io::exr_parts::Selection {
-        parts: selected(p, "part/"),
-        groups: selected(p, "group/"),
+        parts: selected(p, "part/", "file.openExrParts")?,
+        groups: selected(p, "group/", "file.openExrParts")?,
         view: view.to_string(),
-        precomp: p.get("precomp").and_then(Value::as_bool).unwrap_or(false),
+        precomp,
     };
     let bytes = read_file(&path)?;
     let mut r = photocraft_io::exr_parts::import(&stem(&path), &bytes, &sel).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
