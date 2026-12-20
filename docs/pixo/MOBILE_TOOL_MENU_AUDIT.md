@@ -1073,3 +1073,19 @@ A real cross-launch defect was found in the Android Storage Access Framework flo
 - Commit: `f5c4f2b644dbb6e4f09c5b2a329315ee5178143d`.
 - This is a source-level correction only. No Android compile, instrumentation test, APK build, or device/provider test has been run.
 - Provider compatibility remains a runtime verification item: test at least the Android system DocumentsUI provider and a third-party cloud/document provider, including relaunch followed by ordinary Save.
+
+
+## PSD / PSB round-trip and fidelity boundaries — 2026-12-20
+
+The PSD/PSB path has substantial source and integration coverage, but it is **best-effort compatibility**, not a guarantee that every Photoshop-specific feature round-trips with identical rendering.
+
+**Confirmed from source:**
+- Import dispatch maps Bitmap, Grayscale, Indexed, RGB, CMYK, Multichannel, Duotone and Lab modes; unknown modes fall back to RGB with a warning. Layered depth is preserved for supported layered modes; Bitmap/other flattened modes follow the importer’s documented fallback behavior.
+- PSD/PSB import is guarded by memory preflight and a process-wide decode gate. Layer/channel decoding is banded, interruptible, and reports recoverable damaged channels instead of silently pretending those layers decoded correctly.
+- Import keeps unknown adjustment blocks where possible, but an adjustment the app cannot interpret is retained as an unsupported adjustment with a warning and has **no rendered effect**. Photoshop Light adjustments are explicitly unsupported. Unreadable text/path data may be retained as pixels or with reduced editability and a warning.
+- An unreadable layer-info block opens the merged composite only and warns that saving replaces the unreadable layer data. This is a data-fidelity boundary and must be treated as a potentially destructive recovery, not a normal editable-layer open.
+- Export promotes documents over 30,000 px or encoded files exceeding the PSD 2 GB limit to PSB when applicable. It warns when the exported pixel mode differs from the document mode.
+- PSD's channel ceiling is 56 channels: excess alpha channels are dropped with a warning; Quick Mask is dropped if no channel slot remains.
+- PSD/PSB tests in source cover byte-level planes, PSD/PSB import/export, large PSB, malformed/damaged channels, banded 8/16/32-bit round trips, scratch-staged export, compatibility merged images, and linked/smart object handling. These tests remain unexecuted in this audit phase.
+
+**Important verification distinction:** source tests and warning paths demonstrate intended handling, not that every external Photoshop file is faithfully preserved. A future runtime corpus pass should open/save/reopen representative Photoshop-authored PSD and PSB files (including unsupported adjustments, text-on-path, smart filters, channels, masks, and >2 GB PSB) and compare warnings, layer structure, and rendered pixels. No such external-corpus or Photoshop interoperability test was performed here.
