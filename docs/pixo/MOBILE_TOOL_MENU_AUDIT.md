@@ -575,3 +575,12 @@ Regression-test source was added or updated for Artboard atomicity, Slice metada
 - Pattern fills require a non-empty name and a valid finite scale. Invalid gradient stops are rejected atomically instead of silently disappearing and changing the gradient.
 
 Regression-test source covers malformed live shape geometry and parameters, malformed gradient stops and options, and document/history invariance on rejection. No tests or compilation have been run.
+
+### Pattern tools and texture placement
+
+- Pattern lookup now rejects non-string pattern IDs/names instead of silently choosing the default library entry.
+- Define Pattern validates an explicit rectangle instead of converting malformed coordinates to zero and falling back to the selection.
+- Pattern export validates every selected ID/name rather than silently dropping non-string entries.
+- Pattern placement validates finite scale, exact two-coordinate phase and the link boolean. Brush Texture validates enabled/scale before touching the active brush, preventing a failed request from changing the texture first.
+
+Regression-test source covers invalid lookup, placement, brush texture atomicity, Define Pattern geometry and Pattern export lists. Tests remain unrun.
