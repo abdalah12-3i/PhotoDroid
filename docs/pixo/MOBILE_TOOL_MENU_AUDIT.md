@@ -203,9 +203,10 @@ No claim of end-to-end functionality should be made until this path is tested.
 ## Adjustment Brush implementation progress — 2026-12-20
 
 **Source implemented (not yet test-run or device-verified):**
-- Added the distinct `Tool::AdjustmentBrush` entry, toolbar slot, persisted adjustment kind/size/hardness/opacity/erase options, and dedicated pointer gesture/command path.
+- Added the distinct `Tool::AdjustmentBrush` entry, toolbar slot, persisted adjustment kind/size/hardness/opacity/flow/erase options, and dedicated pointer gesture/command path.
 - Added `adjustment.brush`: it creates an adjustment layer with a hidden mask when needed, paints into that mask, reuses a matching active adjustment layer, and preserves Properties-panel edits between strokes.
 - Added an **Edit Adjustment…** action to the options bar to open the Properties panel for the active adjustment layer.
+- Added a separately persisted Flow control; the gesture command and preview both consume it, independently of the pixel Brush.
 - Changed the violet drag preview to use the pressure-aware dab renderer with the same size, hardness and opacity values used by the committed mask stroke; authored a regression test for soft-edge and opacity coverage.
 
 **Still incomplete:** first-layer creation and its first stroke are grouped into one undo step in source; an Undo/Redo regression test is authored but not run; richer mask operations/refinement, complete UI/engine integration coverage, narrow-screen review, test execution and device verification remain. No tests, builds, APKs or device checks have been run.
