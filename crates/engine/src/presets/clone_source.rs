@@ -591,6 +591,7 @@ mod tests {
             json!({"source": [10]}),
             json!({"source": ["x", 10]}),
             json!({"offset": [1, 2]}),
+            json!({"source": [1000000, 1000000], "offset": [1, 1]}),
             json!({"scale": [100]}),
             json!({"scale": [100, "200"]}),
             json!({"width": "200"}),
