@@ -32,7 +32,7 @@ The application declares ten top-level menus, in this order:
 9. Window
 10. Help
 
-The Photoshop-style catalogue currently contains 804 source rows (including separators and possible repeated command IDs). Do not treat 804 as the count of unique working commands.
+The Photoshop-style catalogue currently contains 805 source rows (including separators and possible repeated command IDs). Do not treat 804 as the count of unique working commands.
 
 ## How a menu item becomes usable
 
@@ -1035,3 +1035,26 @@ The shared Character/Paragraph Style Options parser previously used `filter_map(
 5. **Save quality silently ignored malformed values.** `SaveOpts::from_params` used the optional numeric helper directly, so a supplied string/boolean/array for `quality` became `None` and the encoder silently used its default.
    - Source fix: absent/null remains unset; a supplied value must now be a finite number, with the command's actual ID included in the parameter error.
    - Regression test source: `save_options_reject_malformed_quality_values` covers wrong JSON types and confirms absent/numeric values retain their intended behavior. Not executed.
+
+
+## File export / slice export / platform dialog follow-up — 2026-12-20
+
+**Save for Web (Legacy) is the slice-image export route.** The earlier note that `slice_cmds::specs()` has no standalone slice-image export command is true, but it must not be read as meaning slice export is absent. The export workflow is implemented separately:
+
+- `crates/engine/src/cmd/web_cmds.rs` registers `file.export.saveForWebLegacy` and documents whole-image export, per-slice output, optional HTML table, image formats, resizing, metadata and colour conversion.
+- `crates/engine/src/cmd/web_cmds/save_web.rs` resolves all/user/selected slices, writes one image per selected visible slice, creates spacer/HTML outputs when requested, validates selected slice numbers, sanitizes generated filenames and remembers settings only after a complete export.
+- `crates/ui-egui/src/dialogs/file_ui/web.rs` provides Original / Optimized / 2-Up / 4-Up previews, optimized format controls, image-size settings and slice selection/preview UI.
+- Existing source tests in `crates/engine/src/cmd/web_cmds/tests.rs` cover slice image output, spacer and HTML sibling references, resized slice exports, overlapping slices, duplicate/sanitized names, selected-slice numbering and rejection of invalid/missing slice selections. `platform_writer_receives_slices_spacer_and_html_with_sibling_references` specifically verifies every generated file reaches the injected writer.
+- This closes the earlier audit uncertainty about whether there is any slice export route. It does **not** establish that the Save for Web UI or platform file writing has been runtime-tested in this pass.
+
+**File dialog and Android capability boundary:**
+
+- `crates/ui-egui/src/file_dialog.rs` uses an asynchronous request/reply interface; it deliberately avoids blocking the UI event loop and refuses overlapping dialogs.
+- Desktop file dialogs are supplied by platform services. Android implements Save As with the system create-document picker and maps the chosen content URI to a unique virtual document path, preserving the original extension and avoiding collisions between same-basename files in different provider folders.
+- Android File › Open uses the system multi-file picker and delivers selected files through the inbox. Single-file Open requests and Folder requests are explicitly cancelled with a user-facing notice: placing files, scripts, presets and notes are not available on Android yet. Therefore Place Embedded/Linked, file-based scripts, preset import, notes import and folder-based export destinations are platform-limited, not verified as working Android flows.
+- Android services leave desktop-only printer, spooler and native file-dialog facilities unset. The shared Print dialog/engine code exists, but Android printer enumeration/spooling is not established by this source review.
+- Windows-specific print-driver behavior exists in `crates/engine/src/cmd/print_cmds.rs` and `crates/ui-egui/src/dialogs/file_ui/print.rs`; this pass did not exercise a real Windows printer or native dialog.
+
+**Catalogue count refresh:** the current `menu_catalog.rs` has 805 tuple rows including separators, 666 non-separator rows, and 665 unique non-separator command IDs. These are catalogue counts only; they are not counts of working commands or a fresh parity result. `menus/parity.rs::FLOOR = 663` remains a non-regression threshold, not a measured current live count.
+
+**Verification labels:** all findings in this section are source-reviewed. The listed engine/UI tests exist in source but were not run. No Android/Windows picker, export destination, printer, APK, or device interaction was performed.
