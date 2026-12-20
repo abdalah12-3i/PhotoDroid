@@ -122,7 +122,8 @@ fn hex(c: &Color) -> String {
 /// The gradient a `gradient.fill.create` uses: a preset (`"gradient"`), explicit `"stops"`,
 /// else the current gradient (Gradients panel); explicit `"transparency"` stops replace its own.
 fn preset_param(s: &Session, p: &Value, cmd: &str) -> Result<GradientPreset> {
-    if let Some(name) = p.get("gradient").and_then(Value::as_str) {
+    if let Some(value) = p.get("gradient") {
+        let name = value.as_str().ok_or_else(|| bad(cmd, "`gradient` must be a preset name"))?;
         let groups = &s.presets.gradients;
         return groups
             .iter()
@@ -295,12 +296,27 @@ pub fn new_layer(s: &Session, doc: &Document, p: &Value) -> Result<Layer> {
     let style = style_param(CMD, p)?.unwrap_or_default();
     let g = preset_param(s, p, CMD)?;
     let (stops, opacity_stops) = g.fill_stops(s.tools.foreground, s.tools.background);
-    let reverse = p.get("reverse").and_then(Value::as_bool).unwrap_or(false);
-    let dither = p.get("dither").and_then(Value::as_bool).unwrap_or(true);
-    let opacity = num(p, "opacity").unwrap_or(100.0).clamp(0.0, 100.0) / 100.0;
-    let blend = match p.get("mode").and_then(Value::as_str) {
-        None | Some("") => photocraft_color::BlendMode::Normal,
-        Some(m) => blend_from_str(m).ok_or_else(|| bad(CMD, format!("unknown blend mode `{m}`")))?,
+    let bool_param = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad(CMD, format!("`{key}` must be a boolean"))),
+        }
+    };
+    let reverse = bool_param("reverse", false)?;
+    let dither = bool_param("dither", true)?;
+    let opacity = match p.get("opacity") {
+        None | Some(Value::Null) => 1.0,
+        Some(value) => {
+            let n = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(CMD, "`opacity` must be finite"))?;
+            if !(0.0..=100.0).contains(&n) { return Err(bad(CMD, "`opacity` must be between 0 and 100")); }
+            (n / 100.0) as f32
+        }
+    };
+    let blend = match p.get("mode") {
+        None | Some(Value::Null) | Some(Value::String(s)) if s.is_empty() => photocraft_color::BlendMode::Normal,
+        Some(Value::String(m)) => blend_from_str(m).filter(|m| *m != photocraft_color::BlendMode::PassThrough).ok_or_else(|| bad(CMD, format!("unknown blend mode `{m}`")))?,
+        Some(_) => return Err(bad(CMD, "`mode` must be a blend-mode name")),
     };
     let canvas = doc.bounds();
     if canvas.is_empty() {
