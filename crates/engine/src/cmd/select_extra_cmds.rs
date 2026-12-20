@@ -35,6 +35,30 @@ fn f(p: &Value, k: &str, d: f64) -> f64 {
 fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
+fn checked_number(p: &Value, key: &str, default: f64, min: f64, max: f64, cmd: &str) -> Result<f64> {
+    let value = match p.get(key) {
+        None => default,
+        Some(value) => value.as_f64().ok_or_else(|| bad(cmd, format!("{key} must be numeric")))?,
+    };
+    if !value.is_finite() || !(min..=max).contains(&value) {
+        return Err(bad(cmd, format!("{key} must be finite and between {min} and {max}")));
+    }
+    Ok(value)
+}
+fn checked_bool(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None => Ok(default),
+        Some(value) => value.as_bool().ok_or_else(|| bad(cmd, format!("{key} must be a boolean"))),
+    }
+}
+fn checked_mode(p: &Value, cmd: &str) -> Result<SelectionMode> {
+    let value = match p.get("mode") {
+        None => "replace",
+        Some(Value::String(value)) if matches!(value.as_str(), "new" | "replace" | "add" | "subtract" | "intersect") => value,
+        Some(_) => return Err(bad(cmd, "mode must be replace|add|subtract|intersect")),
+    };
+    Ok(SelectionMode::parse(if value == "new" { "replace" } else { value }))
+}
 
 struct CompositeSampler<'a>(&'a Document);
 
@@ -50,15 +74,19 @@ fn select_sky(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let doc = d.doc.clone();
     let canvas = doc.bounds();
-    let params = SkyParams { threshold: f(p, "threshold", 50.0) as f32, softness: f(p, "softness", 50.0) as f32 };
-    let all = p.get("sampleAllLayers").and_then(Value::as_bool).unwrap_or(true);
+    const CMD: &str = "select.sky";
+    let params = SkyParams {
+        threshold: checked_number(p, "threshold", 50.0, 0.0, 100.0, CMD)? as f32,
+        softness: checked_number(p, "softness", 50.0, 0.0, 100.0, CMD)? as f32,
+    };
+    let all = checked_bool(p, "sampleAllLayers", true, CMD)?;
+    let mode = checked_mode(p, CMD)?;
     let layer = d.active_layer.and_then(|id| doc.layer(id)).and_then(|l| l.surface());
     let region = match (all, layer) {
         (false, Some(surf)) => sky::select_sky(&SurfaceSampler(surf), canvas, params),
         _ => sky::select_sky(&CompositeSampler(&doc), canvas, params),
     };
-    let m = p.get("mode").and_then(Value::as_str).unwrap_or("replace");
-    let m = SelectionMode::parse(if m == "new" { "replace" } else { m });
+    let m = mode;
     let Some(region) = region else {
         // Photoshop reports "No sky was detected" and leaves the selection alone.
         return Ok(json!({ "selected": doc.selection.is_some(), "changed": false, "coverage": 0.0, "message": "No sky was detected" }));
@@ -77,7 +105,7 @@ fn select_sky(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn isolate_layers(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
-    let on = p.get("on").and_then(Value::as_bool).unwrap_or(st.isolated_layers.is_empty());
+    let on = checked_bool(p, "on", st.isolated_layers.is_empty(), "select.isolateLayers")?;
     st.isolated_layers = if on { st.selected_layers() } else { Vec::new() };
     st.revision += 1;
     Ok(json!({ "isolated": !st.isolated_layers.is_empty(), "layers": st.isolated_layers.iter().map(|l| l.0).collect::<Vec<_>>() }))
@@ -131,17 +159,20 @@ pub(crate) fn reference_point(cmd: &str, p: &Value, r: [f64; 4]) -> Result<[f64;
     })
 }
 
-fn quad(p: &Value) -> Option<[[f64; 2]; 4]> {
-    let a = p.get("quad").or_else(|| p.get("corners"))?.as_array()?;
-    if a.len() != 4 {
-        return None;
-    }
+fn quad(p: &Value, cmd: &str) -> Result<Option<[[f64; 2]; 4]>> {
+    let Some(value) = p.get("quad").or_else(|| p.get("corners")) else { return Ok(None) };
+    let invalid = || bad(cmd, "quad/corners must contain exactly four finite [x, y] points");
+    let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(invalid)?;
     let mut q = [[0.0; 2]; 4];
     for (i, v) in a.iter().enumerate() {
-        let c = v.as_array()?;
-        q[i] = [c.first()?.as_f64()?, c.get(1)?.as_f64()?];
+        let c = v.as_array().filter(|c| c.len() == 2).ok_or_else(invalid)?;
+        let (x, y) = (c[0].as_f64().ok_or_else(invalid)?, c[1].as_f64().ok_or_else(invalid)?);
+        if !x.is_finite() || !y.is_finite() || x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0 {
+            return Err(invalid());
+        }
+        q[i] = [x, y];
     }
-    Some(q)
+    Ok(Some(q))
 }
 
 /// The homography of the scale / rotate / skew / move params about the reference point.
@@ -171,14 +202,26 @@ fn transform_selection(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let sel = d.doc.selection.as_ref().ok_or_else(|| EngineError::Other("no selection".into()))?;
     let b = sel.content_bounds();
-    let rect = match p.get("rect").and_then(Value::as_array) {
-        Some(a) if a.len() == 4 => {
-            let v: Vec<f64> = a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect();
-            [v[0], v[1], v[2], v[3]]
+    let rect = match p.get("rect") {
+        None => [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64],
+        Some(value) => {
+            let a = value.as_array().filter(|a| a.len() == 4)
+                .ok_or_else(|| bad(CMD, "rect must be [x0, y0, x1, y1]"))?;
+            let values = a.iter().map(|v| v.as_f64().filter(|v| v.is_finite() && v.abs() <= 1_000_000.0)
+                .ok_or_else(|| bad(CMD, "rect coordinates must be finite and within ±1000000")))
+                .collect::<Result<Vec<_>>>()?;
+            if values[0] >= values[2] || values[1] >= values[3] {
+                return Err(bad(CMD, "rect must have positive width and height"));
+            }
+            [values[0], values[1], values[2], values[3]]
         }
-        _ => [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64],
     };
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bilinear"));
+    let interpolation = match p.get("interpolation") {
+        None => "bilinear",
+        Some(Value::String(name)) if matches!(name.as_str(), "bilinear" | "bicubic" | "nearest" | "bicubicSharper" | "bicubicSmoother" | "bicubicAutomatic") => name,
+        Some(_) => return Err(bad(CMD, "interpolation must be a supported interpolation name")),
+    };
+    let interp = Interp::parse(interpolation);
     let is_warp = ["warp", "style", "mesh", "grid"].iter().any(|k| p.get(*k).is_some());
     if is_warp {
         let r = Rect::new(rect[0].floor() as i32, rect[1].floor() as i32, rect[2].ceil() as i32, rect[3].ceil() as i32);
@@ -194,15 +237,27 @@ fn transform_selection(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         return Ok(json!({"changed": true, "selected": selected, "bounds": bounds_json(s)}));
     }
-    let h = if let Some(q) = quad(p) {
+    let h = if let Some(q) = quad(p, CMD)? {
         Homography::rect_to_quad(rect, q).ok_or_else(|| bad(CMD, "degenerate quad"))?
-    } else if let Some(m) = p.get("matrix").and_then(Value::as_array) {
-        let v: Vec<f64> = m.iter().filter_map(Value::as_f64).collect();
-        if v.len() != 6 {
-            return Err(bad(CMD, "matrix must be [a, b, c, d, e, f]"));
-        }
+    } else if let Some(value) = p.get("matrix") {
+        let m = value.as_array().filter(|m| m.len() == 6)
+            .ok_or_else(|| bad(CMD, "matrix must be [a, b, c, d, e, f]"))?;
+        let v = m.iter().map(|x| x.as_f64().filter(|x| x.is_finite() && x.abs() <= 1_000_000.0)
+            .ok_or_else(|| bad(CMD, "matrix values must be finite and within ±1000000")))
+            .collect::<Result<Vec<_>>>()?;
         Homography([v[0], v[2], v[4], v[1], v[3], v[5], 0.0, 0.0, 1.0])
     } else {
+        for (key, default, min, max) in [
+            ("scaleX", 100.0, -100_000.0, 100_000.0),
+            ("scaleY", 100.0, -100_000.0, 100_000.0),
+            ("rotate", 0.0, -360_000.0, 360_000.0),
+            ("skewX", 0.0, -89.0, 89.0),
+            ("skewY", 0.0, -89.0, 89.0),
+            ("dx", 0.0, -1_000_000.0, 1_000_000.0),
+            ("dy", 0.0, -1_000_000.0, 1_000_000.0),
+        ] {
+            checked_number(p, key, default, min, max, CMD)?;
+        }
         affine_params(CMD, p, rect)?
     };
     if h.inverse().is_none() {
