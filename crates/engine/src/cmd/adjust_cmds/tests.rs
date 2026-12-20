@@ -148,6 +148,49 @@ fn adjustment_brush_layer_starts_with_hidden_mask_without_consuming_selection() 
 }
 
 #[test]
+fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
+    let mut s = session(8, "rgb");
+    let initial_layers = doc(&s).layers.len();
+    let stroke = json!({
+        "kind": "invert",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0
+    });
+    s.execute("adjustment.brush", stroke.clone()).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let first_id = s.active().unwrap().active_layer.unwrap();
+    let first_mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(first_mask.surface.sample_channel(12, 12, 0) > 0.9);
+
+    // A second stroke on the same adjustment kind paints the same mask, not a new layer.
+    s.execute("adjustment.brush", json!({
+        "kind": "invert",
+        "points": [[28.0, 12.0, 0.65]],
+        "size": 12.0,
+        "hardness": 0.8,
+        "opacity": 1.0
+    })).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    assert_eq!(s.active().unwrap().active_layer, Some(first_id));
+    let mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(mask.surface.sample_channel(28, 12, 0) > 0.0);
+
+    // Erase paints black into the mask, hiding the adjustment again.
+    s.execute("adjustment.brush", json!({
+        "kind": "invert",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0,
+        "erase": true
+    })).unwrap();
+    let mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(mask.surface.sample_channel(12, 12, 0) < 0.1);
+}
+
+#[test]
 fn selective_color_layer_and_destructive() {
     for depth in DEPTHS {
         for mode in ["rgb", "cmyk", "lab"] {
