@@ -3,10 +3,8 @@ use super::{DialogKind, Map, PhotocraftApp, Value, json};
 
 // ---------- dialogs and pickers in front of engine commands ----------
 
-/// A generic form dialog that runs `command` with its fields on OK (rendered by [`form_body`]).
-/// File › Open EXR Parts…: pick an EXR, then choose the parts and channel groups that become
-/// the layers of one document (a Maya/Arnold render writes one part per AOV). The dialog is
-/// a plain command form, so the control channel can drive the same selection headlessly.
+/// File › Open As: ask for one file, then invoke the format-aware Open As command (or its
+/// byte-level core on platforms where the picker supplies contents rather than a path).
 fn open_as_picker(app: &mut PhotocraftApp) -> Result<Value, String> {
     let initial_dir = crate::file_dialog::last_used_dir(&app.ui.recent_files);
     app.ask_file(crate::file_dialog::FileDialogRequest::Open { multiple: false, initial_dir, extensions: None }, |app, answer| match answer {
@@ -24,6 +22,9 @@ fn open_as_picker(app: &mut PhotocraftApp) -> Result<Value, String> {
     })
 }
 
+/// File › Open EXR Parts…: pick an EXR, then choose the parts and channel groups that become
+/// the layers of one document (a Maya/Arnold render writes one part per AOV). The dialog is
+/// a plain command form, so the control channel can drive the same selection headlessly.
 fn open_exr_parts_dialog(app: &mut PhotocraftApp) -> Option<Result<Value, String>> {
     Some(app.pick_file_bytes_filtered(&["exr"], |app, name, _bytes| {
         let info = app.run("file.exrParts", json!({"path": name})).map_err(|e| e.to_string())?;
