@@ -234,6 +234,7 @@ pub fn draw_overlay(app: &PhotocraftApp, painter: &egui::Painter, xf: &ViewXform
             && !pen.dragging
             && pen.moving.is_none()
             && !auto
+            && (tool != Tool::Pen || app.ui.tool_options.pen_rubber_band)
         {
             if pen.curvature && pen.knots.len() >= 2 {
                 // The Curvature Pen previews the curve the next click makes through the pointer.
