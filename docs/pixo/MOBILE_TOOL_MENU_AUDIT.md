@@ -730,3 +730,35 @@ A closer search of the UI test modules found existing canvas-level integration c
 - `canvas/paint_mouse/tests.rs::behind_and_clear_are_greyed_on_the_background_layer` checks Clear is unavailable on the Background layer and that a disabled row does not mutate tool options or history.
 
 The earlier statement that no focused Paint Bucket UI regression test existed was too broad. The more precise remaining gap is narrower: no test was located that sets distinct values for **all** Paint Bucket controls (pattern source, blend/Clear, opacity, tolerance, anti-alias, contiguous, Sample All Layers) and asserts the exact `paint.bucket` command payload produced by a canvas press. The engine separately has coverage for many fill semantics. This parameter-by-parameter dispatch assertion remains open; the existing canvas-to-engine path is source-confirmed, not runtime-verified.
+
+
+## Tool options and gesture-dispatch delegation — 2026-12-20
+
+A further source pass compared the shared options strip with the canvas pointer dispatcher and its delegated tool modules.
+
+### Options-bar ownership found
+
+The shared options strip delegates tool-specific controls to dedicated modules rather than keeping every control in `options_bar.rs`:
+
+- Retouch and smart-selection options: `retouch_ui::options_bar` (Spot Healing, Remove, Patch, Clone/Healing, tone tools, Quick Selection, Object Selection, Red Eye, and related tools).
+- Eraser variants: `eraser_ui::options_bar`.
+- Vector/path/shape controls: `vector_ui` and the shape option helpers.
+- Ruler, Count, Note and Color Sampler: `analysis_ui::options_bar`.
+- Slice/Slice Select, Frame and Artboard: their respective option modules.
+- Type tools, Crop/Perspective Crop, Gradient, Paint Bucket and selection tools have dedicated branches in the shared options bar.
+
+The options strip also shares the same implementation between desktop and the phone's bottom options bar, uses horizontal scrolling, and raises phone interaction height to 44 logical points. This is source evidence only; it does not establish that every control remains visible or comfortable on every physical screen.
+
+### Canvas gesture routing found
+
+The canvas dispatcher has explicit early routes for Pen/Curvature Pen, Path Selection, Magic Wand, Selection Brush, Adjustment Brush, Magic Eraser, Paint Bucket, Red Eye, Polygon Lasso and Type tools. Other painting/retouching tools enter the shared drag/live-stroke lifecycle and are finalized through the retouch command dispatcher. Ruler/Count/Note/Color Sampler, Slice, Frame, Artboard, Crop, Gradient, lasso and transform overlays get earlier dedicated pointer handlers.
+
+This reduces the risk of a toolbar-only tool with no event path, but it does not prove all 71 toolbar entries are complete. Each delegated module still needs its own option-to-command and undo/save trace, including the mobile touch path.
+
+### Current findings and open checks
+
+- No new UI-only placeholder was confirmed in this pass.
+- `retouch_ui::finish_stroke` maps the reviewed retouch family to distinct engine commands or explicit pending workflows; Quick Selection uses `select.quick`, while brush-based retouch commands receive the current paint target.
+- The Paint Bucket test coverage correction above stands: canvas-to-engine behavior is covered for a mask-target scenario, but exact forwarding of every independent option remains untested.
+- The phone options strip's 44-point interaction height and horizontal scroll are source-confirmed; actual reachability, focus scrolling, popup placement and accidental canvas interception remain device checks.
+- This pass did not run tests or build the application.
