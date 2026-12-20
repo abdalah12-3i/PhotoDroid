@@ -99,3 +99,19 @@ fn every_theme_shows_the_crop_options() {
         assert!(h.state().ui.tool_options.crop_ratio.is_empty(), "{theme:?}: Clear empties the ratio");
     }
 }
+
+
+#[test]
+fn selection_brush_and_adjustment_brush_expose_their_dedicated_controls() {
+    for theme in ThemeKind::ALL {
+        let selection = options_bar(theme, Tool::SelectionBrush);
+        for label in ["Size", "Hardness", "Opacity", "Select and Mask…"] {
+            assert!(selection.query_by_label(label).is_some(), "{theme:?} Selection Brush is missing {label}");
+        }
+
+        let adjustment = options_bar(theme, Tool::AdjustmentBrush);
+        for label in ["Adjustment", "Size", "Hardness", "Opacity", "Flow", "Erase", "Edit Adjustment…"] {
+            assert!(adjustment.query_by_label(label).is_some(), "{theme:?} Adjustment Brush is missing {label}");
+        }
+    }
+}
