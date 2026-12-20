@@ -1161,11 +1161,12 @@ fn profile_info(s: &mut Session, p: &Value) -> Result<Value> {
     let builtins: Vec<Value> =
         Builtin::ALL.iter().map(|b| json!({ "id": b.id(), "description": b.description(), "colorSpace": format!("{:?}", b.profile().color_space) })).collect();
     let doc = s.active().map(|d| d.doc.clone());
-    let info = match p.get("profile").and_then(Value::as_str) {
-        Some(spec) => {
+    let info = match p.get("profile").filter(|v| !v.is_null()) {
+        Some(Value::String(spec)) => {
             let prof = resolve_profile(spec, doc.as_deref(), None)?;
             Some(profile_json(&prof))
         }
+        Some(_) => return Err(EngineError::BadParams { cmd: "color.profiles".into(), msg: "`profile` must be a string".into() }),
         None => doc.as_deref().map(|d| {
             let mut j = profile_json(&document_profile(d));
             j["embedded"] = json!(d.icc_profile.is_some());
