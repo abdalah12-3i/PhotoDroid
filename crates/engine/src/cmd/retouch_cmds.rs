@@ -147,23 +147,62 @@ pub fn stroke_brush(base: &BrushSettings, p: &Value) -> BrushSettings {
     }
 }
 
+/// Validate optional scalar overrides before the permissive UI/default helpers read them.
+fn validate_brush_overrides(p: &Value, cmd: &str) -> Result<()> {
+    let ranges = [
+        ("size", 1.0, f64::from(photocraft_paint::MAX_BRUSH_SIZE)),
+        ("hardness", 0.0, 100.0),
+        ("opacity", 1.0, 100.0),
+        ("flow", 1.0, 100.0),
+        ("spacing", 1.0, 1000.0),
+    ];
+    for (key, min, max) in ranges {
+        let Some(value) = p.get(key) else { continue };
+        let number = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("\`{key}\` must be a finite number")))?;
+        if !(min..=max).contains(&number) {
+            return Err(bad(cmd, format!("\`{key}\` must be between {min} and {max}")));
+        }
+    }
+    Ok(())
+}
+
 /// Parse the shared brush params into a stroke on a layer (`None` when an alpha channel or the
-/// Quick Mask is targeted).
+/// Quick Mask is targeted). Unlike a paint preview, a command must reject malformed samples rather
+/// than silently dropping them and committing a shortened stroke.
 fn parse_brush(s: &Session, p: &Value, cmd: &str) -> Result<(Stroke, Option<LayerId>)> {
-    let pts: Vec<StrokePoint> = p
+    const MAX_POINTS: usize = 1_000_000;
+    let raw = p
         .get("points")
         .and_then(Value::as_array)
-        .ok_or_else(|| bad(cmd, "missing `points`"))?
-        .iter()
-        .filter_map(|v| {
-            let a = v.as_array()?;
-            Some(StrokePoint::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2).and_then(Value::as_f64).unwrap_or(1.0) as f32))
-        })
-        .collect();
-    if pts.is_empty() {
+        .ok_or_else(|| bad(cmd, "missing `points`"))?;
+    if raw.is_empty() {
         return Err(bad(cmd, "`points` is empty"));
     }
+    if raw.len() > MAX_POINTS {
+        return Err(bad(cmd, format!("too many stroke points (at most {MAX_POINTS})")));
+    }
+    let mut pts = Vec::with_capacity(raw.len());
+    for (i, value) in raw.iter().enumerate() {
+        let a = value.as_array().ok_or_else(|| bad(cmd, format!("point {i} must be [x, y, pressure?]")))?;
+        if !(2..=3).contains(&a.len()) {
+            return Err(bad(cmd, format!("point {i} must contain exactly x, y and optional pressure")));
+        }
+        let x = a[0].as_f64().ok_or_else(|| bad(cmd, format!("point {i} x must be numeric")))?;
+        let y = a[1].as_f64().ok_or_else(|| bad(cmd, format!("point {i} y must be numeric")))?;
+        let pressure = match a.get(2) {
+            None => 1.0,
+            Some(v) => {
+                let pressure = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("point {i} pressure must be a finite number")))?;
+                if !(0.0..=1.0).contains(&pressure) {
+                    return Err(bad(cmd, format!("point {i} pressure must be between 0 and 1")));
+                }
+                pressure as f32
+            }
+        };
+        pts.push(StrokePoint::new(x, y, pressure));
+    }
     crate::brush_cmds::check_coords(&pts, cmd)?;
+    validate_brush_overrides(p, cmd)?;
     let brush = stroke_brush(&s.tools.brush, p);
     crate::brush_cmds::validate_brush(&brush, cmd)?;
     if crate::channel_cmds::is_channel_target(p) {
