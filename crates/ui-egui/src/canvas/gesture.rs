@@ -126,6 +126,25 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                 app.ui.status_error = true;
             }
         }
+        Tool::AdjustmentBrush => {
+            let o = &app.ui.tool_options;
+            let result = app.run(
+                "adjustment.brush",
+                json!({
+                    "kind": o.adjustment_brush_kind,
+                    "points": d.points,
+                    "size": o.adjustment_brush_size,
+                    "hardness": o.adjustment_brush_hardness / 100.0,
+                    "opacity": o.adjustment_brush_opacity / 100.0,
+                    "erase": o.adjustment_brush_erase,
+                    "zoom": app.point_zoom()
+                }),
+            );
+            if let Err(error) = result {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+        }
         Tool::ObjectSelection => crate::retouch_ui::finish_object_selection(app, d.start, [end[0], end[1]], d.modifiers),
         Tool::FreeformPen => {
             if let Some(owner) = d.pen_owner {
