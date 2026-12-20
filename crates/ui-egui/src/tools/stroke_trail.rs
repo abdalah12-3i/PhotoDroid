@@ -80,6 +80,75 @@ impl Trail {
         self.fed = points.len();
     }
 
+    /// Show Selection Brush coverage using the same soft-disk, pressure and opacity model as
+    /// the engine command. Work is capped so a very long phone gesture cannot stall the preview.
+    pub fn feed_selection(&mut self, points: &[[f64; 3]], diameter: f32, hardness: f32, opacity: f32) {
+        const MAX_WORK: u64 = 32_000_000;
+        if self.fed >= points.len() {
+            return;
+        }
+        let k = f64::from(self.k);
+        let radius = f64::from(diameter.max(0.5)) * 0.5 / k;
+        let hardness = f64::from(hardness.clamp(0.0, 1.0));
+        let opacity = f64::from(opacity.clamp(0.0, 1.0));
+        let mask_point = |p: &[f64; 3]| [p[0] / k, p[1] / k, p[2].clamp(0.0, 1.0)];
+        let mut work = 0u64;
+        for i in self.fed..points.len() {
+            let Some(raw_b) = points.get(i) else { break };
+            let b = mask_point(raw_b);
+            let a = i.checked_sub(1).and_then(|j| points.get(j)).map_or(b, mask_point);
+            if !a.iter().chain(&b).all(|v| v.is_finite()) {
+                continue;
+            }
+            let reach = radius * a[2].max(b[2]).max(0.05);
+            let x0 = (a[0].min(b[0]) - reach - 1.0).floor().max(0.0) as usize;
+            let y0 = (a[1].min(b[1]) - reach - 1.0).floor().max(0.0) as usize;
+            let x1 = (a[0].max(b[0]) + reach + 1.0).ceil().min(self.w as f64) as usize;
+            let y1 = (a[1].max(b[1]) + reach + 1.0).ceil().min(self.h as f64) as usize;
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            work = work.saturating_add((x1 - x0) as u64 * (y1 - y0) as u64);
+            if work > MAX_WORK {
+                break;
+            }
+            let dx = b[0] - a[0];
+            let dy = b[1] - a[1];
+            let length_sq = dx * dx + dy * dy;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let t = if length_sq > f64::EPSILON {
+                        (((x as f64 + 0.5 - a[0]) * dx + (y as f64 + 0.5 - a[1]) * dy) / length_sq).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let cx = a[0] + dx * t;
+                    let cy = a[1] + dy * t;
+                    let pressure = a[2] + (b[2] - a[2]) * t;
+                    let outer = radius * pressure.max(0.05);
+                    let distance = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+                    let softness = (outer * (1.0 - hardness)).max(0.5 / k);
+                    let inner = (outer - softness).max(0.0);
+                    let edge = ((outer - distance) / (outer - inner).max(0.001 / k)).clamp(0.0, 1.0);
+                    let coverage = if distance <= inner { 1.0 } else { edge * edge * (3.0 - 2.0 * edge) };
+                    let value = (coverage * opacity * pressure * 255.0).round().clamp(0.0, 255.0) as u8;
+                    let index = y * self.w + x;
+                    if let Some(pixel) = self.cov.get_mut(index)
+                        && value > *pixel
+                    {
+                        *pixel = value;
+                        let dirty = self.dirty.get_or_insert([x, y, x + 1, y + 1]);
+                        dirty[0] = dirty[0].min(x);
+                        dirty[1] = dirty[1].min(y);
+                        dirty[2] = dirty[2].max(x + 1);
+                        dirty[3] = dirty[3].max(y + 1);
+                    }
+                }
+            }
+        }
+        self.fed = points.len();
+    }
+
     /// Show the coverage the brush's own dabs leave along the drag, as the stroke commit renders
     /// it (`photocraft_paint::retouch::stroke_coverage`): soft edges for a soft brush, the size and
     /// shape each dab takes from pen pressure and dynamics. `brush` is asked for once, on the first
