@@ -876,6 +876,7 @@ fn duotone_rejects_malformed_ink_fields_instead_of_dropping_them() {
     for params in [
         json!({"type": 7}),
         json!({"type": "monotone", "inks": [7]}),
+        json!({"type": "monotone", "inks": [{}, {}]}),
         json!({"type": "monotone", "inks": [{"name": 7}]}),
         json!({"type": "monotone", "inks": [{"color": 7}]}),
         json!({"type": "monotone", "inks": [{"curve": "bad"}]}),
