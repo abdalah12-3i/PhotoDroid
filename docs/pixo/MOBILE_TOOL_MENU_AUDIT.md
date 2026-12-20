@@ -1173,3 +1173,27 @@ The File-menu audit found that `file.import.wiaSupport` returned `available: tru
 - `85d3c9d0a1ed9bc70fc460bf96734a8e61fe78f2` — regression test.
 
 **Verification:** source and test definitions committed; tests not run. UI error presentation and event execution are not runtime-tested.
+
+
+## File > Automate / Scripts — Contact Sheet II and Image Processor (2026-12-21)
+
+Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.rs`, `batch_run.rs`, the File menu catalogue, the menu dialog front-end, and the existing automation/file-command test modules.
+
+### Contact Sheet II
+
+- The menu catalogue exposes Contact Sheet II and the UI opens a generic command dialog with page size, resolution, units, mode/depth, grid, spacing, rotation, caption/font and flatten settings.
+- Before this pass, malformed numeric, boolean, unit, mode, and depth values were silently replaced by defaults or clamped. Invalid spacing could also produce a grid whose cells were effectively forced to one pixel.
+- The engine now validates supplied values and supported ranges before creating any output document; it rejects unsupported units/modes/depths, malformed booleans, non-finite or out-of-range dimensions/resolution/font size, invalid row/column counts, malformed spacing and grids/caption sizes that leave no usable image area.
+- Added source regression coverage for malformed settings and pre-creation rejection. Font-family existence and actual glyph coverage remain unverified; the current source pass validates that the font field is a non-empty string, not that a requested family is installed.
+
+### Image Processor
+
+- The File > Scripts menu routes Image Processor through the shared dialog front-end. The dialog's zero width/height values intentionally mean “no resize bound”; this sentinel is preserved.
+- Before this pass, malformed output format, dimensions, and `convertToSrgb` values could be silently treated as defaults or omitted. The engine now validates non-empty output folder, supported Image Processor formats (JPEG, PNG, PSD, TIFF, WebP), finite dimension bounds, the boolean conversion option, and the 0–12 quality range before processing.
+- Explicit null quality remains equivalent to an unset optional quality. A width/height value of zero remains the dialog's “unset” sentinel; negative, non-finite, non-numeric, and excessively large values are rejected.
+- Added source regression coverage for invalid settings, no-output-on-validation-failure, and the dialog's zero-size defaults.
+
+### Verification status and remaining File-menu work
+
+- The changes above are source edits plus new test cases only. **No tests have been run**, and no CI, app build, APK build, or device test has been started.
+- This pass did not complete the full File menu audit. Batch/Droplet option validation, Statistics and other Scripts dialogs, Open/Save/Save As/Place/Export routing, platform picker behavior, and Print still require item-by-item review and targeted source corrections where warranted.
