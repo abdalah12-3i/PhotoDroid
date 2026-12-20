@@ -584,3 +584,11 @@ Regression-test source covers malformed live shape geometry and parameters, malf
 - Pattern placement validates finite scale, exact two-coordinate phase and the link boolean. Brush Texture validates enabled/scale before touching the active brush, preventing a failed request from changing the texture first.
 
 Regression-test source covers invalid lookup, placement, brush texture atomicity, Define Pattern geometry and Pattern export lists. Tests remain unrun.
+
+### Color management and proofing controls
+
+- Proof Setup validates profile names, rendering intent, Black Point Compensation and Simulate Paper switches.
+- Proof Colors and Gamut Warning validate explicit toggles; Gamut Warning validates finite threshold values and profile type.
+- Profile inspection and embedded-profile mismatch resolution reject wrong-type profile/action values rather than falling back to the current document or Preserve behavior.
+
+Regression-test source covers malformed proof/profile options. No tests, compilation, or runtime verification were run.
