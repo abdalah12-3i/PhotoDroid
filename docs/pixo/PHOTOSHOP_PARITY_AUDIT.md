@@ -1015,8 +1015,8 @@ Source reviewed: `Tool::ALL`, `TOOL_SECTIONS`, `options_bar.rs`, `menus/items.rs
 
 - Removed the `selection brush` alias from Quick Selection in the phone All Tools search. Photoshop's Selection Brush is a distinct tool and must not appear to be supported merely because searching its name returns Quick Selection.
 - Added a source regression assertion that the Quick Selection tool does not match the distinct phrase `selection brush`.
-- The Selection Brush remains **Missing**; this correction improves honesty and discoverability but does not implement the tool.
-- Adjustment layers and adjustment-property editors exist in the engine/UI, but the reviewed source does not establish the Adjustment Brush workflow: brush-driven local adjustment painting, adjustment-layer creation, mask accumulation, add/subtract/refine behavior and editable brush options as one integrated tool. It remains **Missing as a dedicated tool/workflow**, not a claim that all adjustment-layer functionality is absent.
+- This earlier status is superseded by the implementation recorded in Section 8: Selection Brush is now implemented in source with a dedicated engine command, persisted options and a non-paint gesture path. It remains unverified; do not infer runtime or device completion.
+- This earlier Adjustment Brush status is superseded by the implementation recorded in Section 8: Adjustment Brush now has a dedicated source command, toolbar entry, persisted brush options, mask painting and a Properties-panel handoff. It remains incomplete in history atomicity and richer mask refinement, and is not test-run or device-verified.
 - No test was executed; the regression assertion was added to source only.
 
 
