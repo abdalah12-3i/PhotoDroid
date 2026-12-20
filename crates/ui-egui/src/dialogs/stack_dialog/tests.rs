@@ -41,6 +41,37 @@ fn listed(h: &Harness<'_, PhotocraftApp>) -> Vec<String> {
 }
 
 #[test]
+fn confirm_rejects_malformed_source_entries_instead_of_silently_dropping_them() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let fields = json!({
+        "__loadStack": true,
+        "__command": COMMAND,
+        "use": "files",
+        "files": ["first.png", 42, "third.png"],
+        "align": false,
+        "smartObject": false
+    }).as_object().unwrap().clone();
+    let error = confirm(&mut app, &fields).unwrap_err();
+    assert!(error.contains("Source file 1 must be a non-empty path"), "{error}");
+    assert!(app.session.documents().is_empty(), "invalid input must not create a document");
+}
+
+#[test]
+fn confirm_rejects_a_non_array_source_file_field() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let fields = json!({
+        "__loadStack": true,
+        "__command": COMMAND,
+        "use": "files",
+        "files": "first.png",
+        "align": false,
+        "smartObject": false
+    }).as_object().unwrap().clone();
+    let error = confirm(&mut app, &fields).unwrap_err();
+    assert!(error.contains("Source files must be a list"), "{error}");
+}
+
+#[test]
 fn statistics_menu_opens_a_source_file_list_with_stack_mode() {
     let (mut h, _) = harness(vec![]);
     let ctx = h.ctx.clone();
