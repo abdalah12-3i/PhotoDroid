@@ -594,3 +594,11 @@ Regression-test source covers invalid lookup, placement, brush texture atomicity
 Regression-test source covers malformed proof/profile options. No tests, compilation, or runtime verification were run.
 
 Color Settings now also validates reset, working/monitor profile strings, policy enums, mismatch/paste/missing toggles, rendering intent and blend-text gamma before updating preferences. Mode conversion and Convert to Profile validate explicit profile and Black Point Compensation inputs.
+
+### Channels and Apply Image controls
+
+- New Alpha/Spot Channels validate fill type and supported fill values, names, indicates mode, opacity/solidity ranges and selection-source toggles.
+- Duplicate Channel validates name, invert and destination-document options. Channel visibility rejects malformed explicit toggles.
+- Apply Image / Calculations validates inversion, blend-mode name, scale and offset instead of silently substituting Multiply/default values.
+
+Regression-test source checks channel creation/visibility and blending rejection without document/history changes. Tests remain unrun.
