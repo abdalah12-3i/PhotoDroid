@@ -192,12 +192,13 @@ No claim of end-to-end functionality should be made until this path is tested.
 - Added the distinct `Tool::SelectionBrush` enum entry and included it in `Tool::ALL` and the Selection flyout.
 - Added persisted per-tool size, hardness and opacity settings, with options-bar controls.
 - Routed pointer input through a dedicated non-paint gesture path; it bypasses paint-layer rasterization and paint-target checks.
-- Added a blue drag-footprint preview using the canvas trail renderer.
+- Added a blue drag preview using the same soft-disk coverage model as the engine command, including pressure, hardness and opacity; authored a regression test for those settings.
+- Updated the cursor outline to use the Selection Brush's independent size setting.
 - Added the engine command `select.brush`, which rasterizes pressure-aware grayscale coverage and combines it with the current selection (replace/add/subtract/intersect).
 - Added engine regression tests for selection coverage, combine modes, undo and invalid parameters.
 - Added raster area and cumulative segment-work limits to bound memory and CPU use on mobile devices.
 
-**Still incomplete:** preview fidelity does not yet mirror the final soft-edge mask exactly; cursor-size feedback, UI/engine integration tests, narrow-screen behavior, and device verification remain.
+**Still incomplete:** the preview uses the same mathematical coverage model at a downscaled display resolution, so pixel-exact edge parity is not guaranteed; UI/engine integration tests, narrow-screen behavior, and device verification remain.
 
 ## Adjustment Brush implementation progress — 2026-12-20
 
