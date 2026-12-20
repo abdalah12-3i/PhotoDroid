@@ -1,5 +1,17 @@
 use super::*;
 
+/// A malformed TIFF Layers checkbox is an error, not a silent fallback to flattened TIFF.
+#[test]
+fn save_options_reject_malformed_tiff_layers_checkbox() {
+    let s = Session::new();
+    for value in [json!("true"), json!(1), json!([])] {
+        let error = SaveOpts::from_params(&s, &json!({"tiffLayers": value}), "file.saveACopy").unwrap_err();
+        assert!(error.to_string().contains("tiffLayers"), "{error}");
+    }
+    assert!(!SaveOpts::from_params(&s, &json!({}), "file.saveACopy").unwrap().tiff_layers);
+    assert!(SaveOpts::from_params(&s, &json!({"tiffLayers": true}), "file.saveACopy").unwrap().tiff_layers);
+}
+
 // Named Batch action regression adapted from #7170 by @HirthikBalaji.
 /// Named action lookup retains the original #7170 behavior while rejecting recursive Batch calls.
 #[test]
