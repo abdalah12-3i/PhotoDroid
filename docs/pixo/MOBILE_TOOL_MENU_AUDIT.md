@@ -497,3 +497,18 @@ The Freeform Pen options branch currently exposes Curve Fit and the Alt-click st
 - Existing `psd_raw` preservation remains in place for unchanged imported saved paths; changed paths are regenerated from the document model. The Work Path is regenerated from the current model.
 
 **Evidence status:** source reviewed and changes/tests authored. No tests executed, no build or CI run, no APK generated, and no real Android/desktop device verification. Magnetic live-preview parity and real Photoshop interoperability still require runtime checks with representative PSD/PSB files.
+
+## Retouch and Clone Source parameter-integrity pass — 2026-12-20
+
+A source trace across Clone Stamp, Healing Brush, Spot Healing, Patch, Content-Aware Move, Remove, Pattern Stamp and the shared retouch brush parser found permissive parsing at the engine boundary: malformed stroke samples could be silently dropped, a malformed pressure could fall back to 1.0, and several malformed option types could silently select defaults.
+
+**Source corrections committed:**
+- Shared retouch stroke parsing now requires every sample to be an array of exactly `[x, y]` or `[x, y, pressure]`; malformed points are rejected rather than filtered out. Pressure must be finite and within 0..1. The input is capped at 1,000,000 samples before allocation.
+- Explicit size, hardness, opacity, flow and spacing overrides are checked for numeric type, finiteness and their documented ranges before the UI/default clamping helper runs.
+- Clone/Healing sampling modes and blend modes now reject wrong JSON types. Aligned/wrap, Spot Healing type/Sample All Layers, Patch mode/content-aware/Sample All Layers, Content-Aware Move mode/Sample All Layers, Remove closeLoops/Sample All Layers/newLayer and Pattern Stamp aligned/impressionist options are type-checked before use.
+- Clone Source mapping now validates explicit source/offset/anchor coordinates, mutually exclusive source vs offset, scale pairs, rotation and flip/aligned flags. Malformed explicit values no longer disappear into the active slot's defaults.
+- Clone Source slot edits now stage on a copy and commit atomically; offset overflow cannot leave a partially changed source. Linked W/H dimensions are kept in the supported range. Clone Source overlay values are validated before any setting changes.
+
+**Regression-test source added:** malformed stroke samples across five retouch commands, malformed brush scalar overrides, wrong-type tool switches/enums, malformed Clone Source mapping, atomic slot updates including offset overflow, and atomic overlay updates.
+
+**Evidence status:** source reviewed after edits; test source added but not executed. No engine/UI tests, build, CI, APK, or device verification was run. This pass hardens command contracts; it does not establish visual equivalence of the retouch algorithms to Photoshop.
