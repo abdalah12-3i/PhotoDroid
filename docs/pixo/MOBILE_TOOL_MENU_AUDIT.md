@@ -541,3 +541,12 @@ This pass moved beyond retouching into the shared drawing and core editing comma
 **Regression-test source added:** brush sample parsing and stylus channels, invalid brush overrides, transform malformed geometry/matrices/interpolation with document/history atomicity, Paint Bucket/Gradient invalid inputs, eraser boolean options, vector path malformed structures, and Shape create/edit invalid values.
 
 **Evidence status:** source changes and test cases were authored and reviewed from repository files. No tests, compilation, CI, APK build or device verification were run. These changes harden input contracts; they do not prove every tool's visual parity with Photoshop.
+
+### Image geometry, Warp and adjustment command pass
+
+- Image Size now rejects malformed resampling names, dimensions and boolean switches; Canvas Size validates relative mode, dimensions and extension colors; Crop validates Delete Cropped Pixels; Trim validates its reference source and each side toggle.
+- Warp preset parsing now validates numeric ranges, orientation type, cylinder value count/number types, custom grid dimensions, and interpolation names. Explicit warp objects have their bounds and values checked for finite, bounded, non-degenerate geometry.
+- Destructive Shadows/Highlights, Replace Color, Match Color and HDR Toning now reject malformed numeric/boolean inputs. Replace Color sample points are bounded and strictly parsed; HDR curves reject malformed points rather than silently dropping them.
+- Adjustment Brush rejects malformed kind, erase and adjustment payload types before it can create a new adjustment layer.
+
+Regression-test source was added for Image Size/Canvas Size/Crop/Trim, Warp parameter parsing, destructive adjustments and Adjustment Brush pre-creation validation. As elsewhere in this pass, tests and compilation have not been run; no APK or device verification was performed.
