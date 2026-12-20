@@ -165,7 +165,7 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
     let mut defs = Vec::with_capacity(defs_in.len());
     for d in defs_in {
-        let name = d.get("name").and_then(Value::as_str).ok_or_else(|| bad("image.variables.define", "a def needs `name`"))?;
+        let name = d.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty()).ok_or_else(|| bad("image.variables.define", "a def needs a non-empty name"))?;
         let layer = LayerId(d.get("layer").and_then(Value::as_u64).ok_or_else(|| bad("image.variables.define", "a def needs `layer`"))?);
         if doc.layer(layer).is_none() {
             return Err(EngineError::NoLayer(layer));
@@ -227,7 +227,7 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
     let defs_in = p.get("defs").and_then(Value::as_array).ok_or_else(|| bad(cmd, "need `defs`"))?;
     let mut defs = Vec::with_capacity(defs_in.len());
     for d in defs_in {
-        let name = d.get("name").and_then(Value::as_str).ok_or_else(|| bad(cmd, "a def needs `name`"))?;
+        let name = d.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty()).ok_or_else(|| bad(cmd, "a def needs a non-empty name"))?;
         let layer = LayerId(d.get("layer").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "a def needs `layer`"))?);
         if doc.layer(layer).is_none() {
             return Err(EngineError::NoLayer(layer));
