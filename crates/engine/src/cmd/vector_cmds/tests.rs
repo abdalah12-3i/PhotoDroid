@@ -1576,3 +1576,28 @@ fn shape_create_and_edit_reject_malformed_control_values_without_mutation() {
         assert_eq!(s.active().unwrap().history.past_len(), history);
     }
 }
+
+#[test]
+fn live_shape_geometry_and_parameters_reject_malformed_values_atomically() {
+    for params in [
+        json!({"kind": "rect", "rect": [0, 0, "bad", 20]}),
+        json!({"kind": "rect", "rect": [0, 0, 20]}),
+        json!({"kind": "rect", "rect": [0, 0, 20, 20, 1]}),
+        json!({"kind": "roundedRect", "rect": [0, 0, 20, 20], "radii": [1, 2, "bad", 4]}),
+        json!({"kind": "roundedRect", "rect": [0, 0, 20, 20], "radius": "4"}),
+        json!({"kind": "polygon", "rect": [0, 0, 20, 20], "sides": "5"}),
+        json!({"kind": "polygon", "rect": [0, 0, 20, 20], "starRatio": 0}),
+        json!({"kind": "star", "rect": [0, 0, 20, 20], "cornerRadius": "3"}),
+        json!({"kind": "line", "from": [0, "bad"], "to": [20, 20]}),
+        json!({"kind": "line", "from": [0, 0, 1], "to": [20, 20]}),
+        json!({"kind": "line", "from": [0, 0], "to": [20, 20], "weight": "2"}),
+        json!({"kind": "line", "from": [0, 0], "to": [20, 20], "arrowStart": "yes"}),
+    ] {
+        let mut s = session(100, 80, 8);
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("shape.create", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before, "{params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{params}");
+    }
+}
