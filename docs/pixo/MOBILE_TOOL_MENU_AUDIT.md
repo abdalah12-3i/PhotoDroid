@@ -1115,3 +1115,24 @@ The File-menu audit found that `file.import.wiaSupport` returned `available: tru
 **Verification:** source change and test definition committed; test not run. No build, CI, APK or device check performed.
 
 **Remaining File-menu audit:** this pass does not establish complete coverage of Batch UI field validation, script execution, droplet generation/run, platform pickers, export dialogs, or printing. Those remain separate source and runtime checks.
+
+
+## Automation input-array validation — 2026-12-21
+
+**Files reviewed:** `crates/engine/src/cmd/automate_cmds.rs`, `crates/engine/src/cmd/file_cmds/processing.rs`, and `crates/engine/src/cmd/automate_cmds/tests.rs`.
+
+**Concrete defects fixed:**
+- `file.automate.runDroplet` and `file.automate.contactSheetII` silently discarded non-string entries from input arrays.
+- `file.automate.conditionalModeChange` silently discarded malformed entries in its `from` mode list.
+- `file.scripts.loadFilesIntoStack` silently discarded malformed paths, potentially producing an incomplete stack without reporting the omitted input.
+- All four now reject non-string or blank entries with the offending array index and preserve valid input order.
+- Added source regression test `automation_file_lists_reject_invalid_entries_instead_of_silently_dropping_them` covering all four command routes.
+
+**Commits:**
+- `990a607356c0a19aac6b0b1a5fa98a55358746d2` — droplet and contact sheet validation.
+- `dc9720825456563ced8325ef67eabf54de098dbb` — conditional mode and stack path validation.
+- `0336e0111e84947eb4578550b268293cdf1bdee0` — regression test.
+
+**Verification:** source changes and test definition committed. Tests have not been run. No CI, build, APK or device checks performed.
+
+**Remaining audit:** review Script Events Manager validation and event execution, script file decoding/error handling, Contact Sheet option parsing, Image Processor input/output validation, and remaining File menu handlers. This pass does not claim the File menu is fully audited.
