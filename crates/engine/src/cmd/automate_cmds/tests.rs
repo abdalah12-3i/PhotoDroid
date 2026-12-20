@@ -65,6 +65,8 @@ fn contact_sheet_rejects_malformed_settings_instead_of_substituting_defaults() {
         json!({"rows": 0}),
         json!({"autoSpacing": "yes"}),
         json!({"horizontal": "large", "autoSpacing": false}),
+        json!({"horizontal": 2.0, "autoSpacing": false}),
+        json!({"fontSize": 512.0}),
         json!({"vertical": -2, "autoSpacing": false}),
         json!({"placeAcrossFirst": 1}),
         json!({"rotateForBestFit": "false"}),
