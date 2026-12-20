@@ -387,6 +387,12 @@ fn adaptive_wide_angle(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = st.doc.bounds();
     let info = camera_info(&st.doc);
     let wa = wide_params(WIDE, p, info.as_ref())?;
+    let interpolation = match p.get("interpolation") {
+        None | Some(Value::Null) => "bicubic",
+        Some(Value::String(value)) if ["nearest", "nearestNeighbor", "bilinear", "bicubic"].contains(&value.as_str()) => value.as_str(),
+        Some(_) => return Err(bad(WIDE, "`interpolation` must be nearest, bilinear or bicubic")),
+    };
+    let interp = Interp::parse(interpolation);
     let t0 = Stopwatch::start();
     let mesh = wideangle::solve(&wa, frame);
     let cam = wideangle::Camera::new(&wa, frame);
@@ -394,12 +400,6 @@ fn adaptive_wide_angle(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(l) = p.get("layer") {
         stored["layer"] = l.clone();
     }
-    let interpolation = match p.get("interpolation") {
-        None | Some(Value::Null) => "bicubic",
-        Some(Value::String(value)) if ["nearest", "nearestNeighbor", "bilinear", "bicubic"].contains(&value.as_str()) => value.as_str(),
-        Some(_) => return Err(bad(WIDE, "`interpolation` must be nearest, bilinear or bicubic")),
-    };
-    let interp = Interp::parse(interpolation);
     let id = run_filter(s, WIDE, "Adaptive Wide Angle", p, stored.clone(), true, &|surf, canvas| {
         let tris = mesh.triangles();
         if canvas == frame {
