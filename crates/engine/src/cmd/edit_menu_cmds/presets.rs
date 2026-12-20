@@ -1,15 +1,17 @@
-use super::{CustomShape, Deserialize, Document, EngineError, LayerContent, LayerId, Path, Result, Serialize, Session, Value, bad, json, str_or};
+use super::{CustomShape, Deserialize, Document, EngineError, LayerContent, LayerId, Path, Result, Serialize, Session, Value, bad, json};
 
 // ------------------------------------------------------------------ Define Brush / Custom Shape
 
 pub(super) fn define_brush_preset(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = match p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) => n.to_string(),
-        None => {
-            let n = s.tools.presets.iter().filter(|b| b.name.starts_with("Sampled Brush")).count() + 1;
-            format!("Sampled Brush {n}")
-        }
+    let name = match p.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.trim()).filter(|name| !name.is_empty()),
+        Some(_) => return Err(bad("edit.defineBrushPreset", "name must be a string")),
     };
+    let name = name.map(str::to_string).unwrap_or_else(|| {
+        let n = s.tools.presets.iter().filter(|b| b.name.starts_with("Sampled Brush")).count() + 1;
+        format!("Sampled Brush {n}")
+    });
     s.execute("brush.defineFromSelection", json!({"name": name}))
 }
 
@@ -45,14 +47,17 @@ pub(super) fn can_define_shape(s: &Session) -> std::result::Result<(), String> {
 
 pub(super) fn define_custom_shape(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
-    let path = current_path(&st.doc, st.active_layer, p.get("path").and_then(Value::as_str)).ok_or_else(|| bad("edit.defineCustomShape", "no such path"))?;
-    let name = p
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("Shape {}", s.edit_state.custom_shapes.len() + 1));
+    let path_spec = match p.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) => Some(path.as_str()),
+        Some(_) => return Err(bad("edit.defineCustomShape", "path must be a string")),
+    };
+    let path = current_path(&st.doc, st.active_layer, path_spec).ok_or_else(|| bad("edit.defineCustomShape", "no such path"))?;
+    let name = match p.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => Some(name.trim()).filter(|name| !name.is_empty()),
+        Some(_) => return Err(bad("edit.defineCustomShape", "name must be a string")),
+    }.map(str::to_string).unwrap_or_else(|| format!("Shape {}", s.edit_state.custom_shapes.len() + 1));
     let shapes = &mut s.edit_state.custom_shapes;
     match shapes.iter_mut().find(|c| c.name == name) {
         Some(c) => c.path = path,
@@ -77,20 +82,30 @@ fn preset_names(s: &Session, kind: &str) -> Option<Vec<String>> {
 
 fn preset_index(s: &Session, kind: &str, p: &Value) -> Result<usize> {
     let names = preset_names(s, kind).ok_or_else(|| bad("edit.presets.presetManager", format!("unknown preset kind `{kind}` ({})", PRESET_KINDS.join("|"))))?;
-    if let Some(i) = p.get("index").and_then(Value::as_u64) {
-        return if (i as usize) < names.len() { Ok(i as usize) } else { Err(bad("edit.presets.presetManager", format!("no preset {i}"))) };
+    if let Some(index) = p.get("index") {
+        let i = index.as_u64().and_then(|i| usize::try_from(i).ok())
+            .ok_or_else(|| bad("edit.presets.presetManager", "index must be a valid non-negative integer"))?;
+        return if i < names.len() { Ok(i) } else { Err(bad("edit.presets.presetManager", format!("no preset {i}"))) };
     }
-    let name = p.get("name").and_then(Value::as_str).ok_or_else(|| bad("edit.presets.presetManager", "give `index` or `name`"))?;
+    let name = p.get("name").and_then(Value::as_str).ok_or_else(|| bad("edit.presets.presetManager", "give index or name"))?;
     names.iter().position(|n| n == name).ok_or_else(|| bad("edit.presets.presetManager", format!("no preset named `{name}`")))
 }
 
 pub(super) fn preset_manager(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.presets.presetManager";
-    let action = str_or(p, "action", "list");
+    let action = match p.get("action") {
+        None | Some(Value::Null) => "list",
+        Some(Value::String(action)) => action.as_str(),
+        Some(_) => return Err(bad(cmd, "action must be list, rename, delete or move")),
+    };
+    if !matches!(action, "list" | "rename" | "delete" | "move") {
+        return Err(bad(cmd, format!("unknown action {action} (list|rename|delete|move)")));
+    }
     if action == "list" {
-        let kinds: Vec<&str> = match p.get("kind").and_then(Value::as_str) {
-            Some(k) => vec![k],
-            None => PRESET_KINDS.to_vec(),
+        let kinds: Vec<&str> = match p.get("kind") {
+            None | Some(Value::Null) => PRESET_KINDS.to_vec(),
+            Some(Value::String(kind)) => vec![kind.as_str()],
+            Some(_) => return Err(bad(cmd, "kind must be a preset kind string")),
         };
         let mut out = serde_json::Map::new();
         for k in kinds {
@@ -98,7 +113,7 @@ pub(super) fn preset_manager(s: &mut Session, p: &Value) -> Result<Value> {
         }
         return Ok(Value::Object(out));
     }
-    let kind = p.get("kind").and_then(Value::as_str).ok_or_else(|| bad(cmd, "missing `kind`"))?.to_string();
+    let kind = p.get("kind").and_then(Value::as_str).filter(|kind| !kind.trim().is_empty()).ok_or_else(|| bad(cmd, "missing kind"))?.to_string();
     let i = preset_index(s, &kind, p)?;
     match action {
         "rename" => {
@@ -121,7 +136,7 @@ pub(super) fn preset_manager(s: &mut Session, p: &Value) -> Result<Value> {
             _ => drop(s.edit_state.custom_shapes.remove(i)),
         },
         "move" => {
-            let to = p.get("to").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "missing `to`"))? as usize;
+            let to = p.get("to").and_then(Value::as_u64).and_then(|to| usize::try_from(to).ok()).ok_or_else(|| bad(cmd, "to must be a valid non-negative integer"))?;
             match kind.as_str() {
                 "brushes" => crate::move_item(&mut s.tools.presets, i, to),
                 "patterns" => crate::move_item(&mut s.patterns.items, i, to),
