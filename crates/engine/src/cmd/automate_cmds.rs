@@ -259,11 +259,22 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
         ev.bindings.remove(i as usize);
     }
     // The dialog's flat form: "event" + "script" at the top level means add.
-    let flat = p
-        .get("event")
-        .and_then(Value::as_str)
-        .filter(|_| p.get("script").and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
-        .map(|e| json!({"event": e, "script": p["script"], "name": p.get("name").cloned().unwrap_or(Value::Null)}));
+    let flat = if p.contains_key("event") || p.contains_key("script") {
+        if p.get("add").is_some() {
+            return Err(bad(cmd, "use either `add` or the flat `event`/`script` fields, not both"));
+        }
+        let event = p.get("event").and_then(Value::as_str).ok_or_else(|| bad(cmd, "flat form needs a string `event`"))?;
+        let script = p.get("script").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| bad(cmd, "flat form needs a non-empty `script` path"))?;
+        let name = match p.get("name") {
+            None | Some(Value::Null) => Value::Null,
+            Some(Value::String(value)) => json!(value),
+            Some(_) => return Err(bad(cmd, "`name` must be a string")),
+        };
+        Some(json!({"event": event, "script": script, "name": name}))
+    } else {
+        None
+    };
     if let Some(a) = p.get("add").cloned().or(flat).as_ref() {
         let event = a.get("event").and_then(Value::as_str).ok_or_else(|| bad(cmd, "add needs \"event\""))?;
         if !EVENTS.iter().any(|(id, _)| *id == event) {
@@ -273,6 +284,7 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
             Some(value) => {
                 let path = value.as_str().filter(|path| !path.trim().is_empty())
                     .ok_or_else(|| bad(cmd, "\"script\" must be a non-empty file path"))?;
+                reject_extendscript(cmd, path)?;
                 Some(path.to_string())
             }
             None => None,
@@ -284,12 +296,12 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(st) = &steps {
             check_known(&parse_steps(st, cmd)?, cmd)?;
         }
-        let name = a
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|n| !n.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| script.as_deref().map(file_name).unwrap_or_else(|| "Action".into()));
+        let name = match a.get("name") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
+            Some(Value::String(_)) => None,
+            Some(_) => return Err(bad(cmd, "`name` must be a string")),
+        }.unwrap_or_else(|| script.as_deref().map(file_name).unwrap_or_else(|| "Action".into()));
         ev.bindings.push(ScriptBinding { event: event.into(), script, steps, name });
         let enable = a.get("enable").map(|value| value.as_bool().ok_or_else(|| bad(cmd, "\"enable\" must be a boolean"))).transpose()?.unwrap_or(true);
         if enable {
