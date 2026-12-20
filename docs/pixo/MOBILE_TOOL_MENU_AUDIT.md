@@ -453,3 +453,15 @@ The Pen-family source review confirmed the shared options-bar branch exposes Mod
 A missing regression area was the options-bar dispatch itself: unlike Shape and Path Selection, there was no focused test asserting that the three Pen-family tools each received their own controls. Added `pen_family_options_bars_expose_their_distinct_controls` to assert Mode and Path Operations plus Auto Add/Delete, Curve Fit, or the Curvature Pen hint as appropriate.
 
 This is test-source coverage only. The test has not been executed, and narrow-phone layout, touch-target behavior, and real-device curve editing remain unverified.
+
+## Pen Rubber Band option parity — 2026-12-20
+
+The Pen options-bar audit found a Photoshop parity gap: PIXO always drew the live dashed segment from the last anchor to the pointer, but exposed no Rubber Band toggle. The Pen options bar already had Auto Add/Delete; Rubber Band is a separate Pen-only preference in Photoshop.
+
+**Source correction committed:**
+- Added persisted `pen_rubber_band` state, defaulting to enabled for existing projects and new sessions.
+- Added the Rubber Band checkbox beside Auto Add/Delete in the Pen options bar.
+- The Pen overlay now suppresses only the live dashed rubber-band preview when the option is off; the committed draft path, anchors, handles, close cue, Freeform Pen behavior and Curvature Pen preview are unchanged.
+- Added regression-test source asserting the Pen-family options are routed and the Rubber Band checkbox toggles the state.
+
+The test is authored but unrun. The preview toggle has not been exercised on a device, and no build or CI was performed.
