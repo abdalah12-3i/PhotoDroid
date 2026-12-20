@@ -424,3 +424,24 @@ A follow-up trace found that the Select Subject buttons in Magic Wand, Quick Sel
 - Verifies all three selection tools pass the selected Subtract mode and `sampleAllLayers: true` to `select.subject`.
 
 This corrects option propagation only; segmentation quality and real-image selection accuracy still require runtime and device verification.
+
+## Selection tools batch review — 2026-12-20
+
+The selection-tool pass traced the toolbar/options path, canvas pointer path, command dispatch, engine command, and the source tests for the following families:
+
+| Tool family | UI / gesture path reviewed | Engine path reviewed |
+|---|---|---|
+| Rectangular / Elliptical Marquee | Options, fixed-size/style controls, drag preview, click-to-deselect and selection movement | `select.rect` |
+| Single Row / Single Column Marquee | One-pixel line geometry, preview and release | `select.rect` line modes |
+| Lasso / Polygonal Lasso | Freehand, straight-segment, close/cancel, phone open-outline behavior, selection mode | `select.lasso` |
+| Magnetic Lasso | Edge tracing, anchors, close/cancel, mode latched at first press | `select.magneticLasso` |
+| Magic Wand | Tolerance, contiguous, anti-alias, Sample All Layers, click and Select Subject | `select.magicWand`, `select.subject` |
+| Quick Selection | Brush size, Sample All Layers, Enhance Edge, stroke preview/commit, combine modes | `select.quick`, `select.subject` |
+| Object Selection | Object Finder hover/click, rectangle drag, click fallback, four combine modes, Sample All Layers | `select.object`, `select.quick`, `select.subject` |
+| Selection Brush | Dedicated non-paint gesture, pressure-aware preview, size/hardness/opacity, combine modes | `select.brush` |
+
+The shared mode path was also reviewed for New / Add / Subtract / Intersect, modifier overrides, cursor badges, and the options-bar controls. Select and Mask, Color Range, selection transforms, Select Sky, Focus Area, selection modification, and the relevant command-boundary validation paths were included in the source review.
+
+**Source fixes in this batch:** Object Selection now exposes and obeys all four combine modes for Finder clicks, rectangle drags, and the Quick Selection fallback; Select Subject now receives each tool's current combine mode and per-tool Sample All Layers option.
+
+**Evidence status:** source reviewed; regression-test source exists or was extended for the changed paths. No tests were executed, no build or CI was run, and no Android/desktop device interaction was performed. This is not a claim of full Photoshop parity or verified segmentation quality. Select and Mask capabilities that depend on unavailable refinement algorithms remain explicitly incomplete.
