@@ -567,3 +567,11 @@ Regression-test source covers malformed type creation/editing, Warp Text and Ope
 - Layer-based Slice metadata and the Lock Slices toggle now reject wrong types. Float Selection validates copy and history step-name values. Smart Object Reveal validates dry-run, Layer Style effect transfer validates copy, and Blend If channel parsing no longer treats an unknown value as Gray.
 
 Regression-test source was added or updated for Artboard atomicity, Slice metadata/lock, Float Selection, Smart Object Reveal, Layer Style transfer, and Remove Background. None of these tests has been run.
+
+### Vector shape, stroke and fill parsing
+
+- Live rectangle/ellipse/polygon/line geometry now requires exact-size finite coordinate arrays. Corner radii, polygon sides/star ratio/corner radius, line weight and arrowhead dimensions/flags are validated instead of falling back to previous/default values.
+- Solid color arrays require three or four normalized finite components. Gradient parsing now rejects malformed or missing stop pairs, invalid positions/colors, unsupported styles, bad angle/scale, malformed opacity stops/midpoints/offsets, and wrong-type reverse/dither/align controls.
+- Pattern fills require a non-empty name and a valid finite scale. Invalid gradient stops are rejected atomically instead of silently disappearing and changing the gradient.
+
+Regression-test source covers malformed live shape geometry and parameters, malformed gradient stops and options, and document/history invariance on rejection. No tests or compilation have been run.
