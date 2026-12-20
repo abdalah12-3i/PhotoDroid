@@ -1030,3 +1030,8 @@ The shared Character/Paragraph Style Options parser previously used `filter_map(
 - A source comparison of engine filter registrations against the menu catalogue found one implemented engine filter missing from the menu: `filter.render.relight`. It is now added.
 - The remaining catalogue-only IDs include shell/dialog-owned entries (Camera Raw, Adaptive Wide Angle, Lens Correction, Liquify, Vanishing Point, Filter Gallery, Convert for Smart Filters) and legacy/render placeholders (Flame, Picture Frame, Tree). These are not counted as engine pixel-filter commands; their live/disabled state still depends on the shell handler or registered command. No unsupported item is being described as implemented.
 - Filter parameter validation is already centralized in `filters/validation.rs` and `filters_ext` validation paths. Existing source tests cover invalid numeric/choice values; no broad parser rewrite was warranted in this pass.
+
+
+5. **Save quality silently ignored malformed values.** `SaveOpts::from_params` used the optional numeric helper directly, so a supplied string/boolean/array for `quality` became `None` and the encoder silently used its default.
+   - Source fix: absent/null remains unset; a supplied value must now be a finite number, with the command's actual ID included in the parameter error.
+   - Regression test source: `save_options_reject_malformed_quality_values` covers wrong JSON types and confirms absent/numeric values retain their intended behavior. Not executed.
