@@ -142,6 +142,16 @@ fn script_events_fire_on_new_and_close() {
         .unwrap();
     assert_eq!(r["enabled"], true);
     assert_eq!(r["bindings"].as_array().unwrap().len(), 1);
+    for invalid in [
+        json!({"enabled": "yes"}),
+        json!({"removeAll": 1}),
+        json!({"remove": -1}),
+        json!({"add": {"event": "print", "script": ""}}),
+        json!({"add": {"event": "print", "script": "print.json", "steps": []}}),
+        json!({"add": {"event": "print", "steps": [], "enable": "yes"}}),
+    ] {
+        assert!(s.execute("file.scripts.scriptEventsManager", invalid).is_err());
+    }
     assert!(s.execute("file.scripts.scriptEventsManager", json!({"add": {"event": "nope", "steps": []}})).is_err());
     assert!(s.execute("file.scripts.scriptEventsManager", json!({"add": {"event": "print", "steps": [["no.such", {}]]}})).is_err());
     s.execute("file.new", json!({"width": 40, "height": 10})).unwrap();
