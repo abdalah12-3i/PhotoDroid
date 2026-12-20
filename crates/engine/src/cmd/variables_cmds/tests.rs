@@ -768,6 +768,7 @@ fn variables_reject_malformed_pixel_definition_options_and_data_values() {
         json!({"dataSets": [{"name": "Bad", "values": "not-an-array"}]}),
         json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "visibility", "value": true}]}]}),
         json!({"dataSets": [{"name": "Bad", "values": [{"variable": "missing", "kind": "text", "value": "x"}]}]}),
+        json!({"dataSets": [{"name": "Dup", "values": []}, {"name": "Dup", "values": []}]}),
         json!({"dataSets": [{"name": "Bad", "values": []}], "append": "yes"}),
     ] {
         assert!(s.execute("image.variables.dataSets", params).is_err());
@@ -785,6 +786,23 @@ fn variables_dialog_commit_rejects_malformed_values_arrays() {
     assert!(error.contains("values must be an array"), "{error}");
     assert!(doc(&s).variables.defs.is_empty());
     assert!(doc(&s).variables.data_sets.is_empty());
+}
+
+#[test]
+fn appending_duplicate_data_set_names_is_rejected() {
+    let (mut s, _, _, title) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    s.execute("image.variables.dataSets", json!({"dataSets": [
+        {"name": "Existing", "values": []}
+    ]})).unwrap();
+    let error = s.execute("image.variables.dataSets", json!({
+        "append": true,
+        "dataSets": [{"name": "Existing", "values": []}]
+    })).unwrap_err().to_string();
+    assert!(error.contains("duplicate data-set name"), "{error}");
+    assert_eq!(doc(&s).variables.data_sets.len(), 1);
 }
 
 #[test]
