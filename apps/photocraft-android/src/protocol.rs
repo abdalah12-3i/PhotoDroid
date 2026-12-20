@@ -13,6 +13,24 @@ pub const SEP: char = '\u{1f}';
 
 /// The longest file name kept, in characters.
 const MAX_NAME_CHARS: usize = 200;
+ 
+/// Prefix for a virtual Save As path. The URI itself stays in the platform adapter's index;
+/// its hex token makes the path unique while retaining the user's real filename as its basename.
+const SAVE_TARGET_PREFIX: &str = ".photodroid-saveas";
+
+/// A document-scoped virtual path for a system-picker destination. Its basename retains the
+/// selected extension so the shared exporter still chooses the correct file format.
+pub fn save_target_path(name: &str, uri: &str) -> String {
+    let token: String = uri.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{SAVE_TARGET_PREFIX}/{token}/{}", file_name(name))
+}
+
+/// Whether `path` belongs to the virtual Save As namespace and must never fall back to MediaStore's
+/// default Projects/Output destination if its URI mapping is missing.
+pub fn is_save_target_path(path: &str) -> bool {
+    path.starts_with(&format!("{SAVE_TARGET_PREFIX}/"))
+}
+
 
 /// Something the activity reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,6 +242,18 @@ mod tests {
         assert_eq!(file_name("..."), "PhotoCraft");
         assert_eq!(file_name("dir/"), "PhotoCraft");
         assert_eq!(file_name(&"x".repeat(500)).chars().count(), MAX_NAME_CHARS);
+    }
+
+    #[test]
+    fn save_as_virtual_paths_keep_extensions_and_distinguish_duplicate_basenames() {
+        let first = save_target_path("cat.psd", "content://provider/tree/one/document/7");
+        let second = save_target_path("cat.psd", "content://provider/tree/two/document/9");
+        assert_ne!(first, second, "different picked destinations need different document paths");
+        assert!(is_save_target_path(&first));
+        assert!(is_save_target_path(&second));
+        assert_eq!(file_name(&first), "cat.psd");
+        assert!(is_project_file(&file_name(&first)), "the exporter must still see the PSD extension");
+        assert!(!is_save_target_path("cat.psd"));
     }
 
     #[test]
