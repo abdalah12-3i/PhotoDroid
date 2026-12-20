@@ -665,6 +665,38 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
     const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
     let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
     let preset = p.get("select").map_or(Some("sampledColors"), Value::as_str).ok_or_else(|| bad("`select` must be a string".into()))?.to_owned();
+    for key in ["invert", "detectFaces", "sampleAllLayers", "localized"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_boolean() {
+                return Err(bad(format!("`{key}` must be a boolean")));
+            }
+        }
+    }
+    if let Some(value) = p.get("mode") {
+        let mode = value.as_str().ok_or_else(|| bad("`mode` must be a string".into()))?;
+        if !matches!(mode, "replace" | "add" | "subtract" | "intersect") {
+            return Err(bad(format!("unknown selection mode `{mode}` (replace|add|subtract|intersect)")));
+        }
+    }
+    if let Some(value) = p.get("fuzziness") {
+        let max = if preset == "highlights" || preset == "midtones" || preset == "shadows" { 100.0 } else { 200.0 };
+        if !value.as_f64().is_some_and(|n| n.is_finite() && (0.0..=max).contains(&n)) {
+            return Err(bad(format!("`fuzziness` must be a finite number in 0..{max}")));
+        }
+    }
+    if let Some(value) = p.get("range") {
+        if !value.as_f64().is_some_and(|n| n.is_finite() && (0.0..=100.0).contains(&n)) {
+            return Err(bad("`range` must be a finite number in 0..100".into()));
+        }
+    }
+    for key in ["points", "subtractPoints"] {
+        if let Some(value) = p.get(key) {
+            let points = value.as_array().ok_or_else(|| bad(format!("`{key}` must be an array")))?;
+            if points.len() > 10_000 {
+                return Err(bad(format!("`{key}` cannot contain more than 10000 points")));
+            }
+        }
+    }
     let invert = b(p, "invert", false);
     let selection_mode = mode(p);
     let fuzziness = f(p, "fuzziness", 40.0).max(0.0);
