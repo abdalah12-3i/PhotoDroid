@@ -1967,6 +1967,13 @@ mod settings_tests {
             ("color.gamutWarning", json!({"profile": false})),
             ("color.profiles", json!({"profile": 8})),
             ("color.profileMismatch", json!({"action": 3})),
+            ("edit.colorSettings", json!({"reset": "true"})),
+            ("edit.colorSettings", json!({"workingRgb": 8})),
+            ("edit.colorSettings", json!({"policyRgb": 2})),
+            ("edit.colorSettings", json!({"askOnMismatch": "yes"})),
+            ("edit.colorSettings", json!({"intent": 4})),
+            ("edit.colorSettings", json!({"intent": "unknown"})),
+            ("edit.colorSettings", json!({"blendTextGamma": 3})),
         ] {
             assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
         }
