@@ -971,3 +971,12 @@ The Type Character/Paragraph style `current` helper previously converted `target
 - Select still needs a complete row-by-row enablement/dispatch matrix. Color Range face detection remains unsupported.
 - Runtime checks for Type shaping/RTL/font fallback, filter preview-vs-commit pixel parity, layer multi-selection behavior, and touch operation remain pending.
 - No tests, builds, CI, APK installation, or device checks were run.
+
+
+### Additional Type parameter-validation defect fixed
+
+The shared Character/Paragraph Style Options parser previously used `filter_map(Value::as_str)` for the `clear` parameter. A non-array value or a non-string array member was silently discarded, allowing a malformed command to succeed while ignoring the requested clear operation.
+
+**Source fix committed:** `clear` must now be an array of strings. A malformed container or member returns a command parameter error before the style document is committed.
+
+**Regression test source added:** `style_options_reject_malformed_clear_lists_without_mutating_styles` checks both a non-array value and a non-string member, and asserts that neither document styles nor revision changes. Not executed.
