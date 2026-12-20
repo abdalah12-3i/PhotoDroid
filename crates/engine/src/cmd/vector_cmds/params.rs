@@ -213,10 +213,10 @@ pub(super) fn parse_fill(v: &Value) -> std::result::Result<Option<Fill>, String>
         if !g.is_object() {
             return Err("gradient must be an object".into());
         }
-        let list = |key: &str, what: &str| -> std::result::Result<Option<&Vec<Value>>, String> {
+        let list = |key: &str, what: &str| -> std::result::Result<Option<Vec<Value>>, String> {
             match g.get(key) {
                 None | Some(Value::Null) => Ok(None),
-                Some(Value::Array(a)) if a.len() <= MAX_GRADIENT_STOPS => Ok(Some(a)),
+                Some(Value::Array(a)) if a.len() <= MAX_GRADIENT_STOPS => Ok(Some(a.clone())),
                 Some(Value::Array(_)) => Err(format!("too many {what} (max {MAX_GRADIENT_STOPS})")),
                 Some(_) => Err(format!("gradient `{key}` must be an array")),
             }
