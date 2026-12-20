@@ -54,12 +54,23 @@ fn files(f: &Map<String, Value>) -> Vec<String> {
     f.get("files").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 
+fn validated_files(f: &Map<String, Value>) -> Result<Vec<String>, String> {
+    match f.get("files") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items.iter().enumerate().map(|(index, item)| {
+            item.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| format!("Source file {index} must be a non-empty path"))
+        }).collect(),
+        Some(_) => Err("Source files must be a list of file paths".into()),
+    }
+}
+
 fn folder(f: &Map<String, Value>) -> &str {
     f.get("folder").and_then(Value::as_str).unwrap_or("")
 }
 
 fn selected(f: &Map<String, Value>) -> Option<usize> {
-    f.get("selected").and_then(Value::as_u64).map(|i| i as usize)
+    f.get("selected").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())
 }
 
 /// Add `paths` to the Files list, skipping those already in it, in their order.
@@ -141,7 +152,18 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
     ui.horizontal_top(|ui| {
         // The list: the chosen files, or the images in the chosen folder.
         let shown: Vec<String> = if folder_mode {
-            if folder(f).is_empty() { Vec::new() } else { photocraft_engine::file_cmds::list_images(folder(f)).unwrap_or_default() }
+            if folder(f).is_empty() {
+                Vec::new()
+            } else {
+                match photocraft_engine::file_cmds::list_images(folder(f)) {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        app.ui.status = error.to_string();
+                        app.ui.status_error = true;
+                        Vec::new()
+                    }
+                }
+            }
         } else {
             files(f)
         };
@@ -218,7 +240,7 @@ pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value,
         }
         json!(dir)
     } else {
-        let list = files(f);
+        let list = validated_files(f)?;
         if list.is_empty() {
             return Err("Add the files to load".into());
         }
