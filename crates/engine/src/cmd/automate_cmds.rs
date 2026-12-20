@@ -538,25 +538,77 @@ fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     if files.is_empty() {
         return Err(bad(cmd, "no images to place"));
     }
-    let f = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(d);
-    let unit = p.get("units").and_then(Value::as_str).unwrap_or("inches");
-    let res = f("resolution", 300.0).clamp(1.0, 10_000.0);
-    let pw = units_px(f("width", 8.0), unit, res).round().clamp(16.0, 30_000.0) as u32;
-    let ph = units_px(f("height", 10.0), unit, res).round().clamp(16.0, 30_000.0) as u32;
-    let cols = f("columns", 5.0).round().clamp(1.0, 100.0) as u32;
-    let rows = f("rows", 6.0).round().clamp(1.0, 100.0) as u32;
-    let auto = p.get("autoSpacing").and_then(Value::as_bool).unwrap_or(true);
+    // Reject malformed dialog values instead of silently replacing them with defaults or
+    // clamping them into a different layout than the user requested.
+    let number = |key: &str, default: f64, min: f64, max: f64, allow_zero: bool| -> Result<f64> {
+        let Some(value) = p.get(key) else { return Ok(default) };
+        let value = value.as_f64().filter(|v| v.is_finite())
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
+        if value < min || value > max || (!allow_zero && value == 0.0) {
+            return Err(bad(cmd, format!("`{key}` must be in {}..={max}", if allow_zero { min.to_string() } else { min.to_string() })));
+        }
+        Ok(value)
+    };
+    let boolean = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None => Ok(default),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
+        }
+    };
+    let unit = match p.get("units") {
+        None => "inches",
+        Some(Value::String(v)) if ["inches", "inch", "cm", "mm", "px", "pixels"].contains(&v.as_str()) => v.as_str(),
+        Some(_) => return Err(bad(cmd, "`units` must be inches, cm, mm or pixels")),
+    };
+    let res = number("resolution", 300.0, 1.0, 10_000.0, false)?;
+    let width = number("width", 8.0, 0.001, 100_000.0, false)?;
+    let height = number("height", 10.0, 0.001, 100_000.0, false)?;
+    let pixel_width = units_px(width, unit, res).round();
+    let pixel_height = units_px(height, unit, res).round();
+    if !pixel_width.is_finite() || !pixel_height.is_finite() || !(16.0..=30_000.0).contains(&pixel_width) || !(16.0..=30_000.0).contains(&pixel_height) {
+        return Err(bad(cmd, "converted page width and height must each be between 16 and 30000 pixels"));
+    }
+    let pw = pixel_width as u32;
+    let ph = pixel_height as u32;
+    let integer = |key: &str, default: u32| -> Result<u32> {
+        let Some(value) = p.get(key) else { return Ok(default) };
+        let n = value.as_u64().filter(|n| (1..=100).contains(n))
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be an integer from 1 to 100")))?;
+        Ok(n as u32)
+    };
+    let cols = integer("columns", 5)?;
+    let rows = integer("rows", 6)?;
+    let auto = boolean("autoSpacing", true)?;
     let gap = (f64::from(pw.min(ph)) * 0.014).max(2.0);
-    let hs = if auto { gap } else { p.get("horizontal").and_then(Value::as_f64).map_or(gap, |v| units_px(v, unit, res)) };
-    let vs = if auto { gap } else { p.get("vertical").and_then(Value::as_f64).map_or(gap, |v| units_px(v, unit, res)) };
-    let across = p.get("placeAcrossFirst").and_then(Value::as_bool).unwrap_or(true);
-    let rotate = p.get("rotateForBestFit").and_then(Value::as_bool).unwrap_or(false);
-    let caption = p.get("caption").and_then(Value::as_bool).unwrap_or(true);
-    let font = p.get("font").and_then(Value::as_str).unwrap_or(photocraft_text::fonts::DEFAULT_FAMILY).to_string();
-    let font_pt = f("fontSize", 12.0);
-    let flatten = p.get("flatten").and_then(Value::as_bool).unwrap_or(false);
-    let mode = p.get("mode").and_then(Value::as_str).unwrap_or("rgb").to_string();
-    let depth = crate::commands::int(p, "depth").unwrap_or(8);
+    let spacing = |key: &str| -> Result<f64> {
+        let value = number(key, 0.0, 0.0, 100_000.0, true)?;
+        let px = units_px(value, unit, res);
+        if !px.is_finite() || px > 30_000.0 { return Err(bad(cmd, format!("`{key}` is outside the supported spacing range"))); }
+        Ok(px)
+    };
+    let hs = if auto { gap } else { spacing("horizontal")? };
+    let vs = if auto { gap } else { spacing("vertical")? };
+    let across = boolean("placeAcrossFirst", true)?;
+    let rotate = boolean("rotateForBestFit", false)?;
+    let caption = boolean("caption", true)?;
+    let font = match p.get("font") {
+        None => photocraft_text::fonts::DEFAULT_FAMILY.to_string(),
+        Some(Value::String(v)) if !v.trim().is_empty() => v.clone(),
+        Some(_) => return Err(bad(cmd, "`font` must be a non-empty font family")),
+    };
+    let font_pt = number("fontSize", 12.0, 0.1, 512.0, false)?;
+    let flatten = boolean("flatten", false)?;
+    let mode = match p.get("mode") {
+        None => "rgb".to_string(),
+        Some(Value::String(v)) if ["rgb", "gray", "grayscale", "cmyk", "lab"].contains(&v.as_str()) => v.clone(),
+        Some(_) => return Err(bad(cmd, "`mode` must be rgb, gray, cmyk or lab")),
+    };
+    let depth = match p.get("depth") {
+        None => 8,
+        Some(Value::Number(v)) if v.as_u64().is_some_and(|n| n == 8 || n == 16) => v.as_u64().unwrap() as u8,
+        Some(_) => return Err(bad(cmd, "`depth` must be 8 or 16")),
+    };
     let caption_px = if caption { font_pt * res / 72.0 * 1.5 } else { 0.0 };
     let cell_w = ((f64::from(pw) - f64::from(cols + 1) * hs) / f64::from(cols)).max(1.0);
     let cell_h = ((f64::from(ph) - f64::from(rows + 1) * vs) / f64::from(rows)).max(1.0);
