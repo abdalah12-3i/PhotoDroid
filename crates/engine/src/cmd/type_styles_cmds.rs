@@ -686,7 +686,7 @@ fn redefine(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> {
     let target = [(layer, Some(span))];
     let op = if paragraph { Op { set_para: Some(Some(id).filter(|i| *i != 0)), ..Op::default() } } else { Op { set_char: Some(Some(id)), ..Op::default() } };
     let n = commit(s, if paragraph { "Redefine Paragraph Style" } else { "Redefine Character Style" }, st, &target, op)?;
-    Ok(json!({ "id": id, "layers": n, "current": current(s, p) }))
+    Ok(json!({ "id": id, "layers": n, "current": current(s, p)? }))
 }
 
 macro_rules! target_doc {
