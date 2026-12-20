@@ -1017,3 +1017,27 @@ Source reviewed: `Tool::ALL`, `TOOL_SECTIONS`, `options_bar.rs`, `menus/items.rs
 - The Selection Brush remains **Missing**; this correction improves honesty and discoverability but does not implement the tool.
 - Adjustment layers and adjustment-property editors exist in the engine/UI, but the reviewed source does not establish the Adjustment Brush workflow: brush-driven local adjustment painting, adjustment-layer creation, mask accumulation, add/subtract/refine behavior and editable brush options as one integrated tool. It remains **Missing as a dedicated tool/workflow**, not a claim that all adjustment-layer functionality is absent.
 - No test was executed; the regression assertion was added to source only.
+
+
+### Dedicated-tool integration trace — Selection Brush and Adjustment Brush — 2026-12-20
+
+This pass traced the actual UI input path rather than only the toolbar inventory. It establishes the integration points that must be changed before either missing tool can be considered implemented.
+
+#### Selection Brush integration points
+
+- The authoritative tool identity is `state/tool.rs::Tool`; `Tool::ALL`, `label`, `key`, `glyph`, type/brush-family predicates and `from_name` all participate in discovery, persistence and shortcuts. A new enum variant alone is insufficient.
+- The visible toolbar is separately enumerated in `panels/toolbar.rs::TOOL_SECTIONS`. The existing selection slot currently contains Object Selection, Quick Selection and Magic Wand; Selection Brush needs its own explicit flyout placement and distinct identity.
+- Pointer input enters through `canvas/tool_input.rs::tool_event`, after preflight filters, snapping and modifier handling. The existing Magic Wand is click-driven and calls `select.magicWand`; Quick Selection/Object Selection do not have an equivalent dedicated brush handler in the inspected portion of this dispatch. A Selection Brush cannot be implemented by routing to Magic Wand or by reusing the Quick Selection label.
+- Existing selection combine state is shared through `gesture::selection_mode`; selection rendering and completion are handled in the canvas selection pipeline. A new brush workflow must accumulate a mask over a drag, respect new/add/subtract/intersect modes, and render its own overlay without accidentally starting a normal paint stroke.
+- The options bar currently dispatches selection-family controls, but no Selection Brush-specific brush opacity/hardness controls are present. These need to be added as actual persisted tool options and connected to the brush-to-mask operation.
+
+#### Adjustment Brush integration points
+
+- Adjustment layers and adjustment commands already exist in the engine, but a dedicated brush-to-adjustment workflow is not present in the reviewed `Tool` enum, toolbar sections or canvas pointer dispatch.
+- The Adjustment Brush must not be added to `is_brushlike` until its stroke target semantics are explicit: ordinary brush strokes mutate pixels/masks/channels, whereas this tool must accumulate a local mask and create or update a non-destructive adjustment layer.
+- The end-to-end path needs a defined adjustment-layer creation/update command, a mask stroke accumulator, brush settings and add/subtract behavior, then a Properties editor that can reopen and modify the chosen adjustment. The operation must be one coherent undo step (or a clearly specified stroke/layer history model), and save/reopen must preserve the mask and adjustment parameters.
+- The existing options bar's generic adjustment controls are not evidence of a dedicated Adjustment Brush. The brush needs a type picker and brush-specific controls; the Properties panel must edit the resulting adjustment rather than flattening it into pixels.
+
+#### Implementation gate and decision
+
+The safest next code change is not to insert two enum variants and leave the input path incomplete. The current event state machine, persisted tool options, selection overlay, adjustment-layer command API and history boundaries must be implemented together. Until those interfaces are traced and wired, both tools remain **Missing**. This pass is source analysis only; it does not claim implementation, test execution or device verification.
