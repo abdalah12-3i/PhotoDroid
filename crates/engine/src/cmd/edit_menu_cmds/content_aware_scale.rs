@@ -65,9 +65,9 @@ fn cas_plan(s: &Session, p: &Value) -> Result<CasPlan> {
     let dst = Rect::from_xywh(at("x", region.x0)?, at("y", region.y0)?, nw, nh);
     let amount = match p.get("amount") {
         None | Some(Value::Null) => 100.0,
-        Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
-            .ok_or_else(|| bad(cmd, "amount must be a finite number from 0 to 100"))? as f32,
-    } / 100.0;
+        Some(value) => value.as_f64().filter(|n| n.is_finite())
+            .ok_or_else(|| bad(cmd, "amount must be a finite number"))? as f32,
+    }.clamp(0.0, 100.0) / 100.0;
     // Protection: an alpha channel and/or skin tones.
     let protect = match p.get("protect").filter(|v| !v.is_null() && v.as_str() != Some("none")) {
         Some(v) => Some(channel_mask(&doc, v).cloned().ok_or_else(|| bad(cmd, "`protect` must name an alpha channel (index or name) or \"none\""))?),
