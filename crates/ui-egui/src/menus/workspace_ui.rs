@@ -120,6 +120,18 @@ fn no_params(p: &Value) -> bool {
     p.as_object().is_none_or(|o| o.is_empty())
 }
 
+fn optional_bool(p: &Value, key: &str) -> Result<Option<bool>, String> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("{key} must be a boolean")),
+    }
+}
+
+fn toggle_bool(p: &Value, key: &str, current: bool) -> Result<bool, String> {
+    Ok(optional_bool(p, key)?.unwrap_or(!current))
+}
+
 fn fields(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
@@ -149,16 +161,18 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     let s = &mut app.ui.shell;
     Some(match id {
         "window.panel.modifierKeys" => {
-            s.modifier_keys = params.get("show").and_then(Value::as_bool).unwrap_or(!s.modifier_keys);
-            for (k, slot) in [("shift", &mut s.sticky_shift), ("command", &mut s.sticky_command), ("alt", &mut s.sticky_alt)] {
-                if let Some(v) = params.get(k).and_then(Value::as_bool) {
-                    *slot = v;
-                }
-            }
+            let visible = toggle_bool(params, "show", s.modifier_keys)?;
+            let shift = optional_bool(params, "shift")?;
+            let command = optional_bool(params, "command")?;
+            let alt = optional_bool(params, "alt")?;
+            s.modifier_keys = visible;
+            if let Some(value) = shift { s.sticky_shift = value; }
+            if let Some(value) = command { s.sticky_command = value; }
+            if let Some(value) = alt { s.sticky_alt = value; }
             Ok(json!({"visible": s.modifier_keys, "shift": s.sticky_shift, "command": s.sticky_command, "alt": s.sticky_alt}))
         }
         "window.workspace.lockWorkspace" => {
-            let on = params.get("on").and_then(Value::as_bool).unwrap_or(!app.session.prefs().workspace_locked);
+            let on = toggle_bool(params, "on", app.session.prefs().workspace_locked)?;
             app.session.prefs.edit(|p| p.workspace_locked = on);
             if let Some(workspace) = app.ui.docking.as_mut() {
                 workspace.locked = on;
@@ -186,16 +200,24 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
             open(app, "extrasOptions", show)
         }
         "view.show.showExtrasOptions" => {
+            let Some(params) = params.as_object() else {
+                return Some(Err("Show Extras Options expects an object of boolean flags".into()));
+            };
             let mut show = serde_json::to_value(app.ui.view.show).unwrap_or_default();
-            if let (Some(o), Some(p)) = (show.as_object_mut(), params.as_object()) {
-                for (k, v) in p {
-                    if !o.contains_key(k) || !v.is_boolean() {
-                        return Some(Err(format!("unknown Show item `{k}` ({})", o.keys().cloned().collect::<Vec<_>>().join("|"))));
-                    }
-                    o.insert(k.clone(), v.clone());
+            let Some(fields) = show.as_object_mut() else {
+                return Some(Err("Show Extras Options state is unavailable".into()));
+            };
+            for (k, v) in params {
+                if !fields.contains_key(k) || !v.is_boolean() {
+                    return Some(Err(format!("unknown or non-boolean Show item {k} ({})", fields.keys().cloned().collect::<Vec<_>>().join("|"))));
                 }
+                fields.insert(k.clone(), v.clone());
             }
-            app.ui.view.show = serde_json::from_value(show.clone()).map_err(|e| e.to_string()).ok()?;
+            let next = match serde_json::from_value(show.clone()) {
+                Ok(next) => next,
+                Err(error) => return Some(Err(error.to_string())),
+            };
+            app.ui.view.show = next;
             Ok(show)
         }
         _ => return None,
@@ -205,6 +227,9 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
 /// Window › Workspace › New Workspace…: save the panel layout (and optionally keyboard
 /// shortcuts, menus and toolbar) under a name, and make it current.
 fn new_workspace(app: &mut PhotocraftApp, p: &Value) -> Result<Value, String> {
+    let include_shortcuts = optional_bool(p, "keyboardShortcuts")?.unwrap_or(false);
+    let include_menus = optional_bool(p, "menus")?.unwrap_or(false);
+    let include_toolbar = optional_bool(p, "toolbar")?.unwrap_or(false);
     let name = p.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("").to_string();
     if name.is_empty() {
         return Err("a workspace needs a name".into());
@@ -221,13 +246,13 @@ fn new_workspace(app: &mut PhotocraftApp, p: &Value) -> Result<Value, String> {
         panels.remove("rail");
         panels.remove("menu_bar");
     }
-    if p.get("keyboardShortcuts").and_then(Value::as_bool) == Some(true) {
+    if include_shortcuts {
         ws["shortcuts"] = json!(prefs.shortcuts);
     }
-    if p.get("menus").and_then(Value::as_bool) == Some(true) {
+    if include_menus {
         ws["menus"] = serde_json::to_value(&prefs.menus).unwrap_or_default();
     }
-    if p.get("toolbar").and_then(Value::as_bool) == Some(true) {
+    if include_toolbar {
         ws["toolbar"] = serde_json::to_value(&prefs.toolbar).unwrap_or_default();
     }
     let replaced = prefs.workspaces.contains_key(&name);
