@@ -447,7 +447,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             let keys = value.as_array().filter(|a| a.len() <= 10_000).ok_or_else(|| bad(cmd, "`patterns` must be an array with at most 10000 IDs or names"))?;
             keys.iter().map(|value| {
                 let key = value.as_str().ok_or_else(|| bad(cmd, "each `patterns` entry must be a string"))?;
-                resolve(s, key).ok_or_else(|| bad(cmd, format!("no pattern \\"{key}\\"")))
+                resolve(s, key).ok_or_else(|| bad(cmd, format!("no pattern \"{key}\"")))
             }).collect::<Result<_>>()?
         }
         None => s.patterns.items.iter().map(|p| full(s, p).map_err(|e| bad(cmd, e))).collect::<Result<_>>()?,
