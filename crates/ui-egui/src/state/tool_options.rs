@@ -107,6 +107,8 @@ pub struct ToolOptions {
     pub adjustment_brush_hardness: f32,
     #[serde(default = "hundred")]
     pub adjustment_brush_opacity: f32,
+    #[serde(default = "hundred")]
+    pub adjustment_brush_flow: f32,
     #[serde(default)]
     pub adjustment_brush_erase: bool,
     /// Pen: "path" (work path) or "shape" (shape layer).
@@ -513,6 +515,7 @@ impl Default for ToolOptions {
             adjustment_brush_size: default_adjustment_brush_size(),
             adjustment_brush_hardness: 80.0,
             adjustment_brush_opacity: 100.0,
+            adjustment_brush_flow: 100.0,
             adjustment_brush_erase: false,
             vector_mode: "path".into(),
             pen_path_op: default_pen_path_op(),
