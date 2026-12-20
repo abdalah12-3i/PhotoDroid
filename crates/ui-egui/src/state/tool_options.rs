@@ -98,6 +98,17 @@ pub struct ToolOptions {
     pub selection_brush_hardness: f32,
     #[serde(default = "hundred")]
     pub selection_brush_opacity: f32,
+    /// Adjustment Brush settings are kept independently from the pixel Brush.
+    #[serde(default = "default_adjustment_brush_kind")]
+    pub adjustment_brush_kind: String,
+    #[serde(default = "default_adjustment_brush_size")]
+    pub adjustment_brush_size: f32,
+    #[serde(default = "eighty")]
+    pub adjustment_brush_hardness: f32,
+    #[serde(default = "hundred")]
+    pub adjustment_brush_opacity: f32,
+    #[serde(default)]
+    pub adjustment_brush_erase: bool,
     /// Pen: "path" (work path) or "shape" (shape layer).
     pub vector_mode: String,
     /// Pen, Freeform Pen and Curvature Pen › Path Operations (#1397): how a new path combines with
@@ -367,6 +378,8 @@ pub(super) fn layer_filter_mode_or_normal<'de, D: serde::Deserializer<'de>>(d: D
 }
 
 fn default_selection_brush_size() -> f32 { 32.0 }
+fn default_adjustment_brush_kind() -> String { "brightnessContrast".into() }
+fn default_adjustment_brush_size() -> f32 { 32.0 }
 
 fn one_u32() -> u32 {
     1
@@ -496,6 +509,11 @@ impl Default for ToolOptions {
             selection_brush_size: default_selection_brush_size(),
             selection_brush_hardness: 80.0,
             selection_brush_opacity: 100.0,
+            adjustment_brush_kind: default_adjustment_brush_kind(),
+            adjustment_brush_size: default_adjustment_brush_size(),
+            adjustment_brush_hardness: 80.0,
+            adjustment_brush_opacity: 100.0,
+            adjustment_brush_erase: false,
             vector_mode: "path".into(),
             pen_path_op: default_pen_path_op(),
             shape_mode: "shape".into(),
