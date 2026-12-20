@@ -521,7 +521,7 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
 }
 
 /// Split logical CSV records without changing line endings inside quoted fields.
-fn csv_records(text: &str, cmd: &str) -> Result<Vec<&str>> {
+fn csv_records<'a>(text: &'a str, cmd: &str) -> Result<Vec<&'a str>> {
     let mut chars = text.char_indices().peekable();
     let mut records = Vec::new();
     let mut start = 0;
