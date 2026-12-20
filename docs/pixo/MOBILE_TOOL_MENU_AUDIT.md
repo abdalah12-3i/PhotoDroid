@@ -980,3 +980,36 @@ The shared Character/Paragraph Style Options parser previously used `filter_map(
 **Source fix committed:** `clear` must now be an array of strings. A malformed container or member returns a command parameter error before the style document is committed.
 
 **Regression test source added:** `style_options_reject_malformed_clear_lists_without_mutating_styles` checks both a non-array value and a non-string member, and asserts that neither document styles nor revision changes. Not executed.
+
+
+## File Save / Place validation pass — 2026-12-20
+
+**Source inspected (no tests executed):**
+- Engine File command registry: `cmd/file_cmds.rs`.
+- Open / Place and async job preparation: `cmd/file_cmds/open.rs`, `cmd/file_cmds/place_steps.rs`, `cmd/file_cmds/place_job_tests.rs`.
+- Save encoding and format options: `cmd/file_cmds/save.rs`, `cmd/file_cmds/tests.rs`.
+- Export paths and report behavior: `cmd/file_cmds/export.rs`.
+- UI routing: `menus/invoke.rs`, including Open, Save, Save As, Open Recent and Export As.
+- Print routing and spool behavior: `cmd/print_cmds.rs`.
+- Android document-provider Save As path mapping: `apps/photocraft-android/src/protocol.rs`, `services.rs`.
+
+### Concrete defects fixed
+
+1. **Place errors could name the wrong command.** The shared Place input constructor hard-coded `file.placeEmbedded` for an invalid `approveHighMemory` value, even when the actual request was `file.placeLinked`. Invalid frame values and unavailable destination frames also returned generic errors without the actual Place command identity.
+   - Source fix: derive the command from whether the Place is linked or embedded, and return `BadParams` with that command for invalid frame IDs, unavailable destination frames and invalid memory-approval values.
+   - Regression test source: `place_parameter_errors_name_the_embedded_or_linked_command` checks both command identities, malformed frame and memory approval, and confirms no layer/history mutation. Not executed.
+
+2. **Save silently ignored malformed TIFF Layers values.** `SaveOpts::from_params` previously treated any non-boolean `tiffLayers` value as `false`, potentially writing a flattened TIFF even though the caller supplied an invalid option.
+   - Source fix: route `tiffLayers` through the shared strict TIFF boolean parser, consistent with `tiffTransparency` and `tiffPyramid`.
+   - Regression test source: `save_options_reject_malformed_tiff_layers_checkbox` checks malformed string/number/array values, the absent default, and explicit true. Not executed.
+
+### File workflow coverage and remaining gaps
+
+- UI command routing for Open, Save, Save As, Open Recent, Export As and Quick Export was traced. Save routes distinguish layered formats that can retain the current document from formats that require Save As, and preserve disk-change prompts.
+- Engine Open As validates high-memory approval and import options; Place has shared byte/path preparation, background/cooperative job paths, cancellation and one-step apply behavior covered by existing source tests.
+- Save options include JPEG/TIFF/Targa/DPX/DDS and PSD/PSB compatibility/preview settings. PSD/PSB byte-level import/export coverage exists in the IO crate, but the full application-level Save As round trip and platform picker behavior are not yet verified.
+- Layers to Files export reports hidden/adjustment layers as skips and propagates encoding/write failures. The trim path computes alpha bounds using banded composition; this source pass did not identify an actionable failure in that path.
+- Print command generation, PDF output, native Windows printing and IPP routes are implemented, but physical printer discovery/driver behavior and native dialog flows require platform testing.
+- Android Save As uses URI-keyed virtual paths to avoid same-basename collisions; provider permissions, process restart persistence and actual provider write failures still require device testing.
+- Remaining menu work: finish item-by-item File/Edit/Image and Layer/Type/Select/Filter catalogue reconciliation, including exact command ownership and disabled placeholders. This pass is a source audit of representative file workflows, not a claim that every File menu row has been fully reconciled.
+- No tests, builds, CI, APK installation, or device checks were run.
