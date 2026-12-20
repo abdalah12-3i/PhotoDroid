@@ -116,8 +116,26 @@ pub fn parse_points(p: &Value, cmd: &str) -> Result<Vec<StrokePoint>> {
 /// A stroke runs dab by dab along its length: an absurd coordinate would mean billions of dabs.
 /// Shared by the painting and the retouch tools' `points` (#976).
 pub(crate) fn check_coords(pts: &[StrokePoint], cmd: &str) -> Result<()> {
-    if pts.iter().any(|q| !(q.x.abs() <= MAX_COORD && q.y.abs() <= MAX_COORD)) {
-        return Err(bad(cmd, format!("point coordinates must be finite and within ±{MAX_COORD}")));
+    let valid = |q: &StrokePoint| {
+        q.x.is_finite()
+            && q.y.is_finite()
+            && q.x.abs() <= MAX_COORD
+            && q.y.abs() <= MAX_COORD
+            && q.pressure.is_finite()
+            && (0.0..=1.0).contains(&q.pressure)
+            && q.tilt_x.is_finite()
+            && (-90.0..=90.0).contains(&q.tilt_x)
+            && q.tilt_y.is_finite()
+            && (-90.0..=90.0).contains(&q.tilt_y)
+            && q.rotation.is_finite()
+            && (0.0..=360.0).contains(&q.rotation)
+            && q.time.is_finite()
+            && q.time >= 0.0
+            && q.wheel.is_finite()
+            && (0.0..=1.0).contains(&q.wheel)
+    };
+    if pts.iter().any(|q| !valid(q)) {
+        return Err(bad(cmd, format!("stroke coordinates or stylus values are outside their supported ranges (coordinates ±{MAX_COORD})")));
     }
     Ok(())
 }
