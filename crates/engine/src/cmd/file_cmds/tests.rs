@@ -2742,6 +2742,40 @@ fn trimming_an_empty_layer_keeps_a_valid_nonzero_canvas() {
 }
 
 #[test]
+fn image_processor_rejects_malformed_options_before_creating_output() {
+    let dir = tmp("image-processor-strict-options");
+    let input = join(&dir, "in");
+    std::fs::create_dir_all(&input).unwrap();
+    let _image = png(&input, "source.png", 12, 8, "#336699");
+    let cases = [
+        json!({"format": 7}),
+        json!({"format": ""}),
+        json!({"width": "large"}),
+        json!({"width": 0}),
+        json!({"height": -1}),
+        json!({"height": 1e100}),
+        json!({"convertToSrgb": "yes"}),
+        json!({"quality": -1}),
+        json!({"quality": 13}),
+        json!({"quality": "high"}),
+    ];
+    for (index, options) in cases.into_iter().enumerate() {
+        let output = join(&dir, &format!("must-not-exist-{index}"));
+        let mut params = json!({"input": input, "output": output, "format": "png"});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let error = Session::new().execute("file.scripts.imageProcessor", params).unwrap_err().to_string();
+        assert!(error.contains("file.scripts.imageProcessor") || error.contains("quality") || error.contains("format"), "{index}: {error}");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: invalid settings must fail before processing");
+    }
+    // Explicit null quality keeps the same optional/default behavior as SaveOpts.
+    let output = join(&dir, "null-quality");
+    let result = Session::new().execute("file.scripts.imageProcessor", json!({
+        "input": input, "output": output, "format": "png", "quality": null
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
+}
+
+#[test]
 fn load_files_into_stack_and_image_processor_and_batch() {
     let dir = tmp("batch");
     let input = join(&dir, "in");
