@@ -602,6 +602,8 @@ fn is_selection_options_tool(tool: Tool) -> bool {
             | Tool::PolygonLasso
             | Tool::MagneticLasso
             | Tool::MagicWand
+            | Tool::SelectionBrush
+            | Tool::AdjustmentBrush
             | Tool::PaintBucket
             | Tool::Gradient
             | Tool::PerspectiveCrop
