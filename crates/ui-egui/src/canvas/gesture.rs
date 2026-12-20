@@ -136,6 +136,7 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                     "size": o.adjustment_brush_size,
                     "hardness": o.adjustment_brush_hardness / 100.0,
                     "opacity": o.adjustment_brush_opacity / 100.0,
+                    "flow": o.adjustment_brush_flow / 100.0,
                     "erase": o.adjustment_brush_erase,
                     "zoom": app.point_zoom()
                 }),
