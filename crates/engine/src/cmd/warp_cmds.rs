@@ -107,7 +107,7 @@ pub fn warp_from_params(cmd: &str, p: &Value, rect: [f64; 4]) -> Result<Warp> {
         }
     };
     let style = match p.get("style") {
-        Some(Value::String(st)) => WarpStyle::parse(st).ok_or_else(|| bad(cmd, format!("unknown warp style \\"{st}\\"")))?,
+        Some(Value::String(st)) => WarpStyle::parse(st).ok_or_else(|| bad(cmd, format!("unknown warp style \"{st}\"")))?,
         Some(_) => return Err(bad(cmd, "`style` must be a string")),
         None if p.get("mesh").is_some() || p.get("grid").is_some() => WarpStyle::Custom,
         None => return Err(bad(cmd, "pass `style` (arc, flag, …, custom), `mesh` or `warp`")),
