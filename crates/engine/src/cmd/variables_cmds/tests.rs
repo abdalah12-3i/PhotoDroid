@@ -818,13 +818,13 @@ fn data_set_apply_and_export_reject_malformed_selectors_and_options() {
 
     let dir = tmp("bad-export-options");
     for params in [
-        json!({"dir": dir, "format": 7}),
-        json!({"dir": dir, "dataSets": ["First", 7]}),
-        json!({"dir": dir, "dataSets": "First"}),
-        json!({"dir": dir, "naming": 7}),
+        json!({"dir": format!("{dir}/out"), "format": 7}),
+        json!({"dir": format!("{dir}/out"), "dataSets": ["First", 7]}),
+        json!({"dir": format!("{dir}/out"), "dataSets": "First"}),
+        json!({"dir": format!("{dir}/out"), "naming": 7}),
         json!({"dir": "   "}),
     ] {
         assert!(s.execute("file.export.dataSetsAsFiles", params).is_err());
     }
-    assert!(!std::path::Path::new(&dir).exists(), "invalid options must fail before output creation");
+    assert!(!std::path::Path::new(&format!("{dir}/out")).exists(), "invalid options must fail before output creation");
 }
