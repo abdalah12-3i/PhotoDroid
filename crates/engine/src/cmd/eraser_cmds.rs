@@ -24,8 +24,12 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
-fn flag(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
+fn flag(p: &Value, cmd: &str, k: &str, d: bool) -> Result<bool> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(d),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("`{k}` must be a boolean"))),
+    }
 }
 
 /// A finite number param clamped to `range`, `default` when absent; non-numbers are an error.
@@ -89,8 +93,9 @@ fn magic_eraser(s: &mut Session, p: &Value) -> Result<Value> {
     let (x, y) = (coord("x")?.floor() as i32, coord("y")?.floor() as i32);
     let tolerance = number(p, CMD, "tolerance", 32.0, 0.0..=255.0)? as f32;
     let opacity = number(p, CMD, "opacity", 100.0, 1.0..=100.0)? as f32 / 100.0;
-    let (anti_alias, contiguous) = (flag(p, "antiAlias", true), flag(p, "contiguous", true));
-    let all_layers = flag(p, "sampleAllLayers", false);
+    let anti_alias = flag(p, CMD, "antiAlias", true)?;
+    let contiguous = flag(p, CMD, "contiguous", true)?;
+    let all_layers = flag(p, CMD, "sampleAllLayers", false)?;
     let id = active_pixel_layer(s, p, CMD)?;
     let active = s.active().ok_or(EngineError::NoDocument)?;
     if let Some(error) = active.doc.layer(id).and_then(|layer| pixels_locked(&active.doc, layer)) {
@@ -172,7 +177,7 @@ fn background_eraser_setup(s: &Session, p: &Value) -> Result<(Stroke, BgEraseSet
         sampling: enum_param(p, CMD, "sampling", Sampling::Continuous, "continuous|once|backgroundSwatch")?,
         limits: enum_param(p, CMD, "limits", Limits::Contiguous, "discontiguous|contiguous|findEdges")?,
         tolerance: number(p, CMD, "tolerance", 50.0, 1.0..=100.0)? as f32 / 100.0,
-        protect_foreground: flag(p, "protectForegroundColor", false),
+        protect_foreground: flag(p, CMD, "protectForegroundColor", false)?,
         foreground: s.tools.foreground,
         background: s.tools.background,
     };
