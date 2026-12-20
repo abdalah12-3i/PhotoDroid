@@ -486,6 +486,25 @@ pub(crate) fn clear_area(doc: &mut Document, id: LayerId, area: Rect, sel: Optio
     Ok(())
 }
 
+fn paste_offset_params(p: &Value) -> Result<Option<(f64, f64)>> {
+    let center = match p.get("center") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(values)) if values.len() == 2 => {
+            let x = values[0].as_f64().filter(|value| value.is_finite() && value.abs() <= i32::MAX as f64)
+                .ok_or_else(|| EngineError::BadParams { cmd: "edit.paste".into(), msg: "center[0] must be a finite canvas coordinate".into() })?;
+            let y = values[1].as_f64().filter(|value| value.is_finite() && value.abs() <= i32::MAX as f64)
+                .ok_or_else(|| EngineError::BadParams { cmd: "edit.paste".into(), msg: "center[1] must be a finite canvas coordinate".into() })?;
+            Some((x, y))
+        }
+        Some(_) => return Err(EngineError::BadParams { cmd: "edit.paste".into(), msg: "center must contain exactly two finite coordinates".into() }),
+    };
+    match p.get("clampToCanvas") {
+        None | Some(Value::Null) | Some(Value::Bool(true | false)) => {}
+        Some(_) => return Err(EngineError::BadParams { cmd: "edit.paste".into(), msg: "clampToCanvas must be true or false".into() }),
+    }
+    Ok(center)
+}
+
 /// Paste as a new layer (or into the targeted mask or channel: [`paste_to_target`]). `in_place` keeps the original position; otherwise the pixels are centred
 /// on `center` (the view centre from the UI) or the canvas, unless they already overlap the canvas.
 fn paste(s: &mut Session, p: &Value, in_place: bool) -> Result<Value> {
@@ -499,6 +518,7 @@ fn paste(s: &mut Session, p: &Value, in_place: bool) -> Result<Value> {
     }
     crate::allocation::checkpoint("pasting pixels")?;
     let clip = s.clipboard.clone().ok_or(EngineError::Other("the clipboard is empty".into()))?;
+    paste_offset_params(p)?;
     let Some(d) = s.active() else {
         // Nothing open to paste into: the clipboard becomes a document of its own (#368).
         return new_from_clipboard(s);
@@ -521,7 +541,7 @@ fn paste(s: &mut Session, p: &Value, in_place: bool) -> Result<Value> {
     let fmt = d.doc.pixel_format();
     let shift = board_shift(&clip, &d.doc, d.active_layer, p, true);
     let board = shift.map(|(_, _, b)| b);
-    let (dx, dy) = shift.map(|(dx, dy, _)| (dx, dy)).unwrap_or_else(|| paste_offset(&clip, d.doc.id, canvas, p, in_place));
+    let (dx, dy) = shift.map(|(dx, dy, _)| (dx, dy)).unwrap_or(paste_offset(&clip, d.doc.id, canvas, p, in_place)?);
     if mode.is_none()
         && let Some(layers) = clip.layers.as_deref().filter(|_| crate::layer_copy_cmds::layered(d.doc.mode))
     {
@@ -610,19 +630,22 @@ fn paste_layers(s: &mut Session, layers: &Document, dx: i32, dy: i32, board: Opt
 /// canvas centre, then kept on the canvas as Photoshop keeps it: pixels that fit stay wholly
 /// inside, larger ones start at the canvas's top-left corner (#6759). `"clampToCanvas": false`
 /// skips that, for Paste Into / Outside, which centre on the selection.
-pub(crate) fn paste_offset(clip: &Clip, doc: DocId, canvas: Rect, p: &Value, in_place: bool) -> (i32, i32) {
+pub(crate) fn paste_offset(clip: &Clip, doc: DocId, canvas: Rect, p: &Value, in_place: bool) -> Result<(i32, i32)> {
+    let center = paste_offset_params(p)?;
     let home = clip.source == Some(doc);
-    if in_place || (home && clip.bounds.intersect(&canvas) == clip.bounds && p.get("center").is_none()) {
-        return (0, 0);
+    if in_place || (home && clip.bounds.intersect(&canvas) == clip.bounds && center.is_none()) {
+        return Ok((0, 0));
     }
-    let c = p.get("center").and_then(Value::as_array).filter(|a| a.len() >= 2).map(|a| (a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0)));
-    let (cx, cy) = c.unwrap_or((mid(canvas.x0, canvas.x1), mid(canvas.y0, canvas.y1)));
+    let (cx, cy) = center.unwrap_or((mid(canvas.x0, canvas.x1), mid(canvas.y0, canvas.y1)));
     let b = clip.bounds;
     let (dx, dy) = ((cx - mid(b.x0, b.x1)).round(), (cy - mid(b.y0, b.y1)).round());
-    if p.get("clampToCanvas").and_then(Value::as_bool) == Some(false) || b.is_empty() {
-        return (dx as i32, dy as i32);
+    if dx.abs() > i32::MAX as f64 || dy.abs() > i32::MAX as f64 {
+        return Err(EngineError::BadParams { cmd: "edit.paste".into(), msg: "center is too far from the pasted pixels".into() });
     }
-    (clamp_shift(dx, b.x0, b.x1, canvas.x0, canvas.x1), clamp_shift(dy, b.y0, b.y1, canvas.y0, canvas.y1))
+    if p.get("clampToCanvas").and_then(Value::as_bool) == Some(false) || b.is_empty() {
+        return Ok((dx as i32, dy as i32));
+    }
+    Ok((clamp_shift(dx, b.x0, b.x1, canvas.x0, canvas.x1), clamp_shift(dy, b.y0, b.y1, canvas.y0, canvas.y1)))
 }
 
 /// The midpoint of `a..b`, each edge converted before adding so extreme coordinates can't overflow.
@@ -648,6 +671,7 @@ pub(crate) fn shifted(surface: &Surface, dx: i32, dy: i32) -> Surface {
 /// (into a mask on another artboard too), over what was there. Their transparency, and `limit` (Paste Into / Outside), let it show
 /// through. One history step.
 pub(crate) fn paste_to_target(s: &mut Session, p: &Value, in_place: bool, limit: Option<&Surface>, label: &str) -> Result<Value> {
+    paste_offset_params(p)?;
     crate::allocation::checkpoint("pasting pixels")?;
     let clip = s.clipboard.clone().ok_or(EngineError::Other("the clipboard is empty".into()))?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
