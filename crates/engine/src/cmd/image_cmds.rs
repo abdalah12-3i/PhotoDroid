@@ -682,19 +682,24 @@ fn anchor_factors(cmd: &str, a: &str) -> Result<(f64, f64)> {
     })
 }
 
-fn extension_color(s: &Session, p: &Value) -> [f32; 4] {
-    match p.get("extensionColor").and_then(Value::as_str).unwrap_or("background") {
+fn extension_color(s: &Session, p: &Value) -> Result<[f32; 4]> {
+    let Some(value) = p.get("extensionColor") else { return Ok(s.tools.background) };
+    let name = value.as_str().ok_or_else(|| bad("image.canvasSize", "`extensionColor` must be a color name or hex value"))?;
+    Ok(match name {
+        "background" => s.tools.background,
         "foreground" => s.tools.foreground,
         "white" => [1.0; 4],
         "black" => [0.0, 0.0, 0.0, 1.0],
         "transparent" => [0.0; 4],
-        hex if hex.starts_with('#') => {
-            let h = hex.trim_start_matches('#');
+        hex => {
+            let h = hex.strip_prefix('#').ok_or_else(|| bad("image.canvasSize", "unknown `extensionColor`"))?;
+            if !matches!(h.len(), 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(bad("image.canvasSize", "`extensionColor` hex must be #RRGGBB or #RRGGBBAA"));
+            }
             let c = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map_or(0.0, |v| f32::from(v) / 255.0);
-            [c(0), c(2), c(4), 1.0]
+            [c(0), c(2), c(4), if h.len() == 8 { c(6) } else { 1.0 }]
         }
-        _ => s.tools.background,
-    }
+    })
 }
 
 /// Image → Canvas Size.
@@ -731,7 +736,7 @@ fn canvas_size(s: &mut Session, p: &Value) -> Result<Value> {
     let (ax, ay) = anchor_factors("image.canvasSize", p.get("anchor").and_then(Value::as_str).unwrap_or("center"))?;
     let dx = ((nw as f64 - ow) * ax).round() as i32;
     let dy = ((nh as f64 - oh) * ay).round() as i32;
-    let ext = extension_color(s, p);
+    let ext = extension_color(s, p)?;
     s.set_sampler_map(photocraft_geom::Affine::translate(f64::from(dx), f64::from(dy)));
     s.edit("Canvas Size", |doc, _| {
         translate_doc(doc, "image.canvasSize", dx, dy)?;
@@ -1118,7 +1123,12 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let canvas = d.doc.bounds();
     let buf = flatten_whole(&d.doc, "image.trim")?;
-    let based = p.get("basedOn").and_then(Value::as_str).unwrap_or("transparent");
+    let based = match p.get("basedOn") {
+        None | Some(Value::Null) => "transparent",
+        Some(Value::String(value)) if matches!(value.as_str(), "transparent" | "topLeft" | "bottomRight") => value.as_str(),
+        Some(Value::String(value)) => return Err(bad("image.trim", format!("unknown `basedOn` value `{value}`"))),
+        Some(_) => return Err(bad("image.trim", "`basedOn` must be transparent, topLeft or bottomRight")),
+    };
     let w = canvas.width() as usize;
     let reference = match based {
         "topLeft" => buf.px.first().copied(),
@@ -1145,12 +1155,19 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     if b.is_empty() {
         return Err(EngineError::Other("nothing to trim to".into()));
     }
-    let side = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(true);
+    let side = |k: &str| -> Result<bool> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(true),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad("image.trim", format!("`{k}` must be a boolean"))),
+        }
+    };
+    let (left, top, right, bottom) = (side("left")?, side("top")?, side("right")?, side("bottom")?);
     let r = Rect::new(
-        if side("left") { b.x0 } else { canvas.x0 },
-        if side("top") { b.y0 } else { canvas.y0 },
-        if side("right") { b.x1 } else { canvas.x1 },
-        if side("bottom") { b.y1 } else { canvas.y1 },
+        if left { b.x0 } else { canvas.x0 },
+        if top { b.y0 } else { canvas.y0 },
+        if right { b.x1 } else { canvas.x1 },
+        if bottom { b.y1 } else { canvas.y1 },
     );
     s.set_sampler_map(photocraft_geom::Affine::translate(-f64::from(r.x0), -f64::from(r.y0)));
     let extension = s.tools.background;
