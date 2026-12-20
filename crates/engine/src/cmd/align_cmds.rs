@@ -117,8 +117,8 @@ fn auto_align(s: &mut Session, p: &Value) -> Result<Value> {
         ),
     };
     let interpolation = string_option(p, cmd, "interpolation", "bicubic")?;
-    if !matches!(interpolation, "bicubic" | "bilinear" | "nearest") {
-        return Err(bad(cmd, "interpolation must be bicubic, bilinear or nearest"));
+    if !matches!(interpolation, "bicubic" | "bilinear" | "nearest" | "nearestNeighbor") {
+        return Err(bad(cmd, "interpolation must be bicubic, bilinear, nearest or nearestNeighbor"));
     }
     let interp = Interp::parse(interpolation);
     let planar = matches!(al.layout, Layout::Perspective | Layout::Collage | Layout::Reposition);
