@@ -403,6 +403,16 @@ impl PlaceInput {
                 return Err(EngineError::BadParams { cmd: command.into(), msg: "expected boolean for \"approveHighMemory\"".into() });
             }
         };
+        let fit = match p.get("fit") {
+            None | Some(Value::Null) => prefs.general.resize_image_during_place,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(EngineError::BadParams { cmd: command.into(), msg: "`fit` must be a boolean".into() }),
+        };
+        let smart_object = match p.get("smartObject") {
+            None | Some(Value::Null) => prefs.general.always_create_smart_objects_when_placing,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(EngineError::BadParams { cmd: command.into(), msg: "`smartObject` must be a boolean".into() }),
+        };
         let mut opts = crate::jobs::import_options(prefs);
         opts.psd_high_memory_approved = approve;
         opts.psd_approved_estimate = None;
@@ -412,10 +422,10 @@ impl PlaceInput {
             fmt: d.doc.pixel_format(),
             opts,
             // The implicit `fit` is Preferences ▸ General ▸ Resize Image During Place (on by default).
-            fit: p.get("fit").and_then(Value::as_bool).unwrap_or(prefs.general.resize_image_during_place),
+            fit,
             // Preferences ▸ General ▸ Always Create Smart Objects When Placing (on by default): off,
             // an embedded place lands as a plain pixel layer.
-            smart: linked.is_some() || p.get("smartObject").and_then(Value::as_bool).unwrap_or(prefs.general.always_create_smart_objects_when_placing),
+            smart: linked.is_some() || smart_object,
             doc: match &file {
                 PlaceFile::Bytes(bytes) => (frame.is_some() || photocraft_io::is_svg_input(name, bytes)).then(|| Arc::clone(&d.doc)),
                 PlaceFile::Path(_) => Some(Arc::clone(&d.doc)),
