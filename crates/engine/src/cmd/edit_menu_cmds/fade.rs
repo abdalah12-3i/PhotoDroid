@@ -1,5 +1,5 @@
 use super::{
-    BlendMode, Document, EngineError, FadeTarget, Rect, Result, Session, Surface, Value, bad, blend_from_str, f32_or, from_rgba_into, json, str_or, surface_of,
+    BlendMode, Document, EngineError, FadeTarget, Rect, Result, Session, Surface, Value, bad, blend_from_str, from_rgba_into, json, surface_of,
     surface_of_mut, to_rgba,
 };
 
@@ -81,8 +81,17 @@ struct FadeJob {
 fn fade_job(s: &Session, p: &Value) -> Result<FadeJob> {
     let cmd = "edit.fade";
     let src = s.edit_state.fade.clone().ok_or_else(|| bad(cmd, "nothing to fade"))?;
-    let opacity = f32_or(p, "opacity", 100.0).clamp(0.0, 100.0) / 100.0;
-    let mode = blend_from_str(str_or(p, "mode", "normal")).ok_or_else(|| bad(cmd, "unknown blend mode"))?;
+    let opacity = match p.get("opacity") {
+        None | Some(Value::Null) => 100.0,
+        Some(value) => value.as_f64().filter(|number| number.is_finite() && (0.0..=100.0).contains(number))
+            .ok_or_else(|| bad(cmd, "opacity must be a finite number from 0 to 100"))? as f32,
+    } / 100.0;
+    let mode = match p.get("mode") {
+        None | Some(Value::Null) => "normal",
+        Some(Value::String(mode)) => mode.as_str(),
+        Some(_) => return Err(bad(cmd, "mode must be a blend mode name")),
+    };
+    let mode = blend_from_str(mode).ok_or_else(|| bad(cmd, "unknown blend mode"))?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let prev = st.history.past_len().checked_sub(1).and_then(|i| st.history.state(i)).ok_or_else(|| bad(cmd, "no previous state"))?;
     let before = surface_of(&prev, src.target).cloned().ok_or_else(|| EngineError::Other("the layer or channel did not exist before this step".into()))?;
