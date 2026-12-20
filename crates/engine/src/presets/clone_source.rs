@@ -440,28 +440,41 @@ fn reset_transform(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn overlay(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cloneSource.overlay";
+    for key in ["show", "clipped", "autoHide", "invert"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(CMD, format!("{key} must be a boolean")));
+        }
+    }
+    let opacity = checked_number(p, "opacity", CMD, 0.0, 100.0)?;
+    let blend = match p.get("blend") {
+        None => None,
+        Some(value) => {
+            let mode = value.as_str().ok_or_else(|| bad(CMD, "blend must be a string"))?;
+            if !matches!(mode, "normal" | "darken" | "lighten" | "difference") {
+                return Err(bad(CMD, format!("unknown overlay mode {mode} (normal|darken|lighten|difference)")));
+            }
+            Some(mode)
+        }
+    };
     let o = &mut s.presets.clone.overlay;
-    let flag = |k: &str| p.get(k).and_then(Value::as_bool);
-    if let Some(b) = flag("show") {
+    if let Some(b) = p.get("show").and_then(Value::as_bool) {
         o.show = b;
     }
-    if let Some(v) = p.get("opacity").and_then(Value::as_f64) {
-        o.opacity = (v as f32).clamp(0.0, 100.0);
+    if let Some(v) = opacity {
+        o.opacity = v as f32;
     }
-    if let Some(b) = flag("clipped") {
+    if let Some(b) = p.get("clipped").and_then(Value::as_bool) {
         o.clipped = b;
     }
-    if let Some(b) = flag("autoHide") {
+    if let Some(b) = p.get("autoHide").and_then(Value::as_bool) {
         o.auto_hide = b;
     }
-    if let Some(b) = flag("invert") {
+    if let Some(b) = p.get("invert").and_then(Value::as_bool) {
         o.invert = b;
     }
-    if let Some(m) = p.get("blend").and_then(Value::as_str) {
-        if !matches!(m, "normal" | "darken" | "lighten" | "difference") {
-            return Err(bad("cloneSource.overlay", format!("unknown overlay mode `{m}` (normal|darken|lighten|difference)")));
-        }
-        o.blend = m.into();
+    if let Some(mode) = blend {
+        o.blend = mode.into();
     }
     Ok(serde_json::to_value(&*o).unwrap_or(Value::Null))
 }
