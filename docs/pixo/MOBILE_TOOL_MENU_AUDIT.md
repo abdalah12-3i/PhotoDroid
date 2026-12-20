@@ -307,3 +307,10 @@ The next Smart Object implementation pass should target one of those unverified 
 - Coordinates must be finite and remain within the engine's ±1,000,000 coordinate limit before conversion to the internal float representation.
 - Added test source for malformed point shapes, missing/non-numeric coordinates, out-of-range coordinates, too few points, unchanged selection/history on rejection, and a valid polygon input.
 - This hardens the command input boundary; it does not validate every Lasso option or establish pointer/UI behavior. Tests remain unrun; no build, CI, APK, or device verification was performed.
+
+
+## Lasso option-type validation — 2026-12-20
+
+- Polygon selection now rejects non-boolean `antiAlias` values and non-numeric `feather` values instead of silently substituting defaults. The Lasso command also rejects a non-boolean `polygonal` flag.
+- Added test source covering malformed option types and asserting no history/document mutation on rejection.
+- Numeric Feather values still use the existing 0–1000 range guard. This does not claim full Lasso option parity. Tests remain unrun; no build, CI, APK, or device verification was performed.
