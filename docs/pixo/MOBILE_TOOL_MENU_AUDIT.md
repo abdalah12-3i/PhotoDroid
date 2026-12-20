@@ -602,3 +602,10 @@ Color Settings now also validates reset, working/monitor profile strings, policy
 - Apply Image / Calculations validates inversion, blend-mode name, scale and offset instead of silently substituting Multiply/default values.
 
 Regression-test source checks channel creation/visibility and blending rejection without document/history changes. Tests remain unrun.
+
+### Symmetry and Gradient Fill stop controls
+
+- Painting Symmetry now rejects non-string or empty path-source names instead of silently selecting the work path.
+- Gradient Fill stop editing validates the explicit stop kind as color or opacity; invalid kinds no longer fall through to color-stop editing.
+
+Regression-test source covers both cases and verifies no state/history change on rejection. Tests remain unrun.
