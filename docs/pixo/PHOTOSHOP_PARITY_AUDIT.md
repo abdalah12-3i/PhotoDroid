@@ -1060,7 +1060,9 @@ The toolbar inventory is now 71 tools, not the original 69. Two additions have d
 - `select.brush` produces a pressure-aware grayscale selection mask and supports replace/add/subtract/intersect combination.
 - Input is routed through a non-paint gesture path; the brush does not paint document pixels.
 - Regression tests are authored for coverage, combination modes, undo and invalid input; they have not been run.
-- Remaining: preview fidelity, cursor-size feedback, full UI/engine integration coverage, narrow-screen review and device verification.
+- The blue preview now uses the same soft-disk coverage model as the engine command, including hardness, opacity and pressure; a source regression test covers those settings.
+- The cursor outline now uses the Selection Brush's own size instead of the pixel Brush size.
+- Remaining: full UI/engine integration coverage, narrow-screen review and device verification.
 
 ### Adjustment Brush — implemented in source, not verified
 - `Tool::AdjustmentBrush` is present in `Tool::ALL` and has its own toolbar slot, persisted settings and pointer gesture path.
