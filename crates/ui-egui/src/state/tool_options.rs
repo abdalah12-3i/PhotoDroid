@@ -91,6 +91,13 @@ pub struct ToolOptions {
     pub finger_painting: bool,
     /// Quick Selection enhance edge.
     pub enhance_edge: bool,
+    /// Selection Brush size in document pixels, hardness and opacity (0–100%).
+    #[serde(default = "default_selection_brush_size")]
+    pub selection_brush_size: f32,
+    #[serde(default = "eighty")]
+    pub selection_brush_hardness: f32,
+    #[serde(default = "hundred")]
+    pub selection_brush_opacity: f32,
     /// Pen: "path" (work path) or "shape" (shape layer).
     pub vector_mode: String,
     /// Pen, Freeform Pen and Curvature Pen › Path Operations (#1397): how a new path combines with
@@ -359,6 +366,8 @@ pub(super) fn layer_filter_mode_or_normal<'de, D: serde::Deserializer<'de>>(d: D
     Ok(if mode == photocraft_color::BlendMode::PassThrough { photocraft_color::BlendMode::Normal } else { mode })
 }
 
+fn default_selection_brush_size() -> f32 { 32.0 }
+
 fn one_u32() -> u32 {
     1
 }
@@ -484,6 +493,9 @@ impl Default for ToolOptions {
             protect_detail: true,
             finger_painting: false,
             enhance_edge: false,
+            selection_brush_size: default_selection_brush_size(),
+            selection_brush_hardness: 80.0,
+            selection_brush_opacity: 100.0,
             vector_mode: "path".into(),
             pen_path_op: default_pen_path_op(),
             shape_mode: "shape".into(),
