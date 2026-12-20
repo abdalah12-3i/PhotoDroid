@@ -548,6 +548,14 @@ pub fn finish_object_selection(app: &mut PhotocraftApp, start: [f64; 2], end: [f
     report_smart_result(app, r, tl!("Object Selection found nothing there — try a tighter rectangle"));
 }
 
+/// Run Select Subject with the active selection tool's combine mode and Sample All Layers
+/// setting. The same button appears in Magic Wand, Quick Selection and Object Selection.
+pub fn select_subject(app: &mut PhotocraftApp, tool: Tool, sample_all: bool, empty_msg: &str) {
+    let mode = crate::tool_feedback::document_selection_mode(app, tool, egui::Modifiers::NONE);
+    let result = app.run("select.subject", json!({"mode": mode, "sampleAllLayers": sample_all}));
+    report_smart_result(app, result, empty_msg);
+}
+
 /// Reports a smart-selection command result in the status bar. Engine errors are already
 /// reported by [`PhotocraftApp::run`], but an empty result (`changed: false`) is a silent
 /// success that looks like a dead button (Select Subject finding nothing on a busy photo,
@@ -979,8 +987,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             opt(ui, &crate::i18n::fmt(tl!("{key} to subtract"), &[("key", &crate::shortcuts::pretty("Alt"))]));
             crate::widgets::vline(ui, 22.0);
             if crate::widgets::secondary_button(ui, tl!("Select Subject"), 0.0).clicked() {
-                let r = app.run("select.subject", json!({}));
-                report_smart_result(app, r, tl!("No subject found — try Object Selection or the Lasso"));
+                select_subject(app, Tool::QuickSelection, o.sample_all.quick_selection, tl!("No subject found — try Object Selection or the Lasso"));
             }
         }
         Tool::ObjectSelection => {
@@ -993,8 +1000,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             opt(ui, tl!("Drag a rectangle around the object"));
             crate::widgets::vline(ui, 22.0);
             if crate::widgets::secondary_button(ui, tl!("Select Subject"), 0.0).clicked() {
-                let r = app.run("select.subject", json!({}));
-                report_smart_result(app, r, tl!("No subject found — try a rectangle around the object"));
+                select_subject(app, Tool::ObjectSelection, o.sample_all.object_selection, tl!("No subject found — try a rectangle around the object"));
             }
         }
         Tool::RedEye => {
