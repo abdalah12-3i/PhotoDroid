@@ -129,17 +129,30 @@ fn board_rect(cmd: &str, [x, y, w, h]: [i64; 4]) -> Result<Rect> {
 /// `rect` as `[x, y, w, h]` or `x`/`y`/`width`/`height` keys over `base` (`[x, y, w, h]`, wide so
 /// a default position past the edge reaches [`board_rect`] instead of overflowing).
 fn rect_param(p: &Value, base: [i64; 4], cmd: &str) -> Result<Rect> {
-    if let Some(Value::Array(a)) = p.get("rect") {
-        let v: Vec<i64> = a.iter().filter_map(|x| x.as_i64().or_else(|| x.as_f64().filter(|f| f.is_finite()).map(|f| f.round() as i64))).collect();
-        let Ok(v) = <[i64; 4]>::try_from(v) else {
-            return Err(bad(cmd, "\"rect\" must be [x, y, width, height] with a positive size"));
-        };
-        return board_rect(cmd, v);
+    if let Some(value) = p.get("rect") {
+        let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(|| bad(cmd, "`rect` must be [x, y, width, height]"))?;
+        let mut values = [0_i64; 4];
+        for (i, item) in a.iter().enumerate() {
+            let n = item.as_f64().filter(|n| n.is_finite() && n.abs() <= i64::MAX as f64)
+                .ok_or_else(|| bad(cmd, format!("`rect[{i}]` must be a finite coordinate")))?;
+            values[i] = n.round() as i64;
+        }
+        return board_rect(cmd, values);
     }
-    let x = int_i32(cmd, p, "x")?.map_or(base[0], i64::from);
-    let y = int_i32(cmd, p, "y")?.map_or(base[1], i64::from);
-    let w = int(p, "width").unwrap_or(base[2]);
-    let h = int(p, "height").unwrap_or(base[3]);
+    let coordinate = |key: &str, default: i64| -> Result<i64> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(value) => {
+                let n = value.as_f64().filter(|n| n.is_finite() && n.abs() <= i64::MAX as f64)
+                    .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
+                Ok(n.round() as i64)
+            }
+        }
+    };
+    let x = coordinate("x", base[0])?;
+    let y = coordinate("y", base[1])?;
+    let w = coordinate("width", base[2])?;
+    let h = coordinate("height", base[3])?;
     board_rect(cmd, [x, y, w, h])
 }
 
@@ -281,7 +294,11 @@ fn set_artboard(l: &mut Layer, a: Artboard) {
 fn new_artboard(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "layer.new.artboard";
     let d = s.active().ok_or(EngineError::NoDocument)?;
-    let preset = p.get("preset").and_then(Value::as_str).unwrap_or("").to_string();
+    let preset = match p.get("preset") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(bad(cmd, "`preset` must be a preset name")),
+    };
     let (pw, ph) = match preset.as_str() {
         "" => (d.doc.size.width, d.doc.size.height),
         name => preset_size(name).ok_or_else(|| bad(cmd, format!("unknown preset `{name}`")))?,
@@ -307,7 +324,11 @@ fn new_artboard(s: &mut Session, p: &Value) -> Result<Value> {
         rect_param(&json!({"x": p.get("x"), "y": p.get("y")}), base, cmd)?
     };
     let background = background_param(p, cmd)?.unwrap_or_default();
-    let name = p.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string);
+    let name = match p.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
     let take_background = match p.get("takeBackground") {
         None => false,
         Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`takeBackground` must be true or false"))?,
@@ -442,7 +463,11 @@ fn set_props(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id = crate::commands::explicit_layer(s, p)?.or_else(|| active_artboard(s)).ok_or_else(|| bad(cmd, "no artboard selected"))?;
     let old = d.doc.layer(id).and_then(Layer::artboard).cloned().ok_or_else(|| bad(cmd, "the layer is not an artboard"))?;
-    let preset = p.get("preset").and_then(Value::as_str).map(str::to_string);
+    let preset = match p.get("preset") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        Some(_) => return Err(bad(cmd, "`preset` must be a string")),
+    };
     let mut base = xywh(old.rect);
     if let Some(name) = preset.as_deref().filter(|n| !n.is_empty()) {
         let (w, h) = preset_size(name).ok_or_else(|| bad(cmd, format!("unknown preset `{name}`")))?;
@@ -450,8 +475,16 @@ fn set_props(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let rect = rect_param(p, base, cmd)?;
     let background = background_param(p, cmd)?;
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string);
-    let move_contents = p.get("moveContents").and_then(Value::as_bool).unwrap_or(true);
+    let name = match p.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
+    let move_contents = match p.get("moveContents") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`moveContents` must be a boolean")),
+    };
     // The offset between two in-range edges can need 33 bits (#931); layers move by i32 only.
     let (dx, dy) = (i64::from(rect.x0) - i64::from(old.rect.x0), i64::from(rect.y0) - i64::from(old.rect.y0));
     let (dx, dy) = match (i32::try_from(dx), i32::try_from(dy)) {
@@ -531,8 +564,16 @@ fn add_beside(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id = crate::commands::explicit_layer(s, p)?.or_else(|| active_artboard(s)).ok_or_else(|| bad(cmd, "no artboard selected"))?;
     let src = d.doc.layer(id).and_then(Layer::artboard).cloned().ok_or_else(|| bad(cmd, "the layer is not an artboard"))?;
-    let side = p.get("side").and_then(Value::as_str).unwrap_or("right");
-    let duplicate = p.get("duplicate").and_then(Value::as_bool).unwrap_or(false);
+    let side = match p.get("side") {
+        None | Some(Value::Null) => "right",
+        Some(Value::String(value)) => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`side` must be left, right, top or bottom")),
+    };
+    let duplicate = match p.get("duplicate") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`duplicate` must be a boolean")),
+    };
     let [x0, y0, w, h] = xywh(src.rect);
     let gap = i64::from(GAP);
     // In i64: edges ± a board and a gap can pass the i32 range (#931); `board_rect` checks.
