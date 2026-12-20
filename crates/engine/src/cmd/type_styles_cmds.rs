@@ -577,8 +577,15 @@ fn prepare_options(mut st: TextStyles, p: &Value, paragraph: bool) -> Result<(Te
     let id = lookup_id(cmd, &st, p, paragraph, paragraph)?;
     let (ca, pa) = parse_attrs(cmd, p.get("attrs").unwrap_or(&Value::Null))?;
     let replace = p.get("replace").and_then(Value::as_bool).unwrap_or(false);
-    let clear: Vec<String> =
-        p.get("clear").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let clear: Vec<String> = match p.get("clear") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .enumerate()
+            .map(|(i, value)| value.as_str().map(str::to_owned).ok_or_else(|| bad(cmd, format!("clear[{i}] must be a string"))))
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(cmd, "`clear` must be an array of strings")),
+    };
     let name = p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     let merge = |dst: &mut StyleAttrs, src: StyleAttrs| {
         if replace {
