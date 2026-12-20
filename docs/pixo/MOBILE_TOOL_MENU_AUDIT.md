@@ -127,14 +127,14 @@ Never upgrade one status to another without evidence.
 
 ## Toolbar inventory — source review
 
-The toolbar source declares 69 tool entries across five visual sections and flyout groups. The entries below are the full current `TOOL_SECTIONS` inventory; this is a source inventory, not a claim that every gesture has been tested on a phone.
+The toolbar source initially declared 69 tool entries; Selection Brush has since been added, bringing the current Tool::ALL inventory to 70 entries across five visual sections and flyout groups. The entries below are the full current `TOOL_SECTIONS` inventory; this is a source inventory, not a claim that every gesture has been tested on a phone.
 
 | Flyout group | Tools |
 |---|---|
 | Move | Move, Artboard |
 | Marquee | Rectangular Marquee, Elliptical Marquee, Single Row Marquee, Single Column Marquee |
 | Lasso | Lasso, Polygonal Lasso, Magnetic Lasso |
-| Selection | Object Selection, Quick Selection, Magic Wand |
+| Selection | Object Selection, Quick Selection, Selection Brush, Magic Wand |
 | Crop and slices | Crop, Perspective Crop, Slice, Slice Select |
 | Frame | Frame |
 | Sampling | Eyedropper, Color Sampler, Ruler, Note, Count |
@@ -181,3 +181,17 @@ A tool may exist in `Tool::ALL`, appear in a flyout, and have persisted option s
 `toolbar selection → options UI → pointer/touch gesture → command dispatch → document mutation → preview/history → save/export`.
 
 No claim of end-to-end functionality should be made until this path is tested.
+
+
+## Selection Brush implementation progress — 2026-12-20
+
+**Source implemented (not yet test-run or device-verified):**
+- Added the distinct `Tool::SelectionBrush` enum entry and included it in `Tool::ALL` and the Selection flyout.
+- Added persisted per-tool size, hardness and opacity settings, with options-bar controls.
+- Routed pointer input through a dedicated non-paint gesture path; it bypasses paint-layer rasterization and paint-target checks.
+- Added a blue drag-footprint preview using the canvas trail renderer.
+- Added the engine command `select.brush`, which rasterizes pressure-aware grayscale coverage and combines it with the current selection (replace/add/subtract/intersect).
+- Added engine regression tests for selection coverage, combine modes, undo and invalid parameters.
+- Added raster area and cumulative segment-work limits to bound memory and CPU use on mobile devices.
+
+**Still incomplete:** preview fidelity does not yet mirror the final soft-edge mask exactly; cursor-size feedback, UI/engine integration tests, narrow-screen behavior, and device verification remain. The adjustment brush has not been implemented. No tests or builds have been run.
