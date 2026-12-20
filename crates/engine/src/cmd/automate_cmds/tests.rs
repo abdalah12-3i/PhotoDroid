@@ -26,6 +26,33 @@ fn images(dir: &str, n: usize, w: u32, h: u32) -> Vec<String> {
 }
 
 #[test]
+fn automation_file_lists_reject_invalid_entries_instead_of_silently_dropping_them() {
+    let dir = tmp("strict-inputs");
+    let files = images(&dir, 1, 12, 8);
+    let droplet = format!("{dir}/test.pcdroplet");
+    std::fs::write(&droplet, json!({
+        "photocraftDroplet": 1,
+        "action": {"steps": [["image.imageRotation.90cw", {}]]},
+        "options": {"format": "png", "output": format!("{dir}/out")}
+    }).to_string()).unwrap();
+
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 12, "height": 8})).unwrap();
+
+    let run = s.execute("file.automate.runDroplet", json!({"droplet": droplet, "input": [files[0].clone(), 7]}));
+    assert!(run.unwrap_err().to_string().contains("input[1]"));
+
+    let contact = s.execute("file.automate.contactSheetII", json!({"input": [files[0].clone(), null]}));
+    assert!(contact.unwrap_err().to_string().contains("input[1]"));
+
+    let mode = s.execute("file.automate.conditionalModeChange", json!({"to": "rgb", "from": ["rgb", 9]}));
+    assert!(mode.unwrap_err().to_string().contains("from[1]"));
+
+    let stack = s.execute("file.scripts.loadFilesIntoStack", json!({"paths": [files[0].clone(), false]}));
+    assert!(stack.unwrap_err().to_string().contains("paths[1]"));
+}
+
+#[test]
 fn scripts_parse_json_and_lines() {
     let a = parse_script(r#"[["file.new", {"width": 10}], {"command": "layer.flattenImage"}, "edit.undo"]"#).unwrap();
     assert_eq!(a.len(), 3);
