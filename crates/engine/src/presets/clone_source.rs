@@ -409,6 +409,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             _ => {}
         }
     }
+    // A linked partner is derived from the other dimension; keep it within the panel's range.
+    slot.scale = slot.scale.map(|v| v.clamp(1.0, 1000.0));
     if let Some(r) = rotation {
         slot.rotation = (r + 180.0).rem_euclid(360.0) - 180.0;
     }
