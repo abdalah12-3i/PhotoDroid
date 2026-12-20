@@ -733,7 +733,12 @@ fn canvas_size(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (nw, nh) = if relative { (ow + w, oh + h) } else { (w, h) };
     let (nw, nh) = (nw.round().clamp(1.0, 300_000.0) as u32, nh.round().clamp(1.0, 300_000.0) as u32);
-    let (ax, ay) = anchor_factors("image.canvasSize", p.get("anchor").and_then(Value::as_str).unwrap_or("center"))?;
+    let anchor = match p.get("anchor") {
+        None | Some(Value::Null) => "center",
+        Some(Value::String(anchor)) => anchor.as_str(),
+        Some(_) => return Err(bad("image.canvasSize", "anchor must be a supported anchor name")),
+    };
+    let (ax, ay) = anchor_factors("image.canvasSize", anchor)?;
     let dx = ((nw as f64 - ow) * ax).round() as i32;
     let dy = ((nh as f64 - oh) * ay).round() as i32;
     let ext = extension_color(s, p)?;
@@ -1222,8 +1227,17 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let mut doc = (*d.doc).clone();
     doc.id = photocraft_doc::DocId::fresh();
-    doc.name = p.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("{} copy", d.doc.name));
-    if p.get("mergedOnly").and_then(Value::as_bool).unwrap_or(false) {
+    doc.name = match p.get("name") {
+        None | Some(Value::Null) => format!("{} copy", d.doc.name),
+        Some(Value::String(name)) if !name.trim().is_empty() => name.clone(),
+        Some(_) => return Err(bad("image.duplicate", "name must be a non-empty string")),
+    };
+    let merged_only = match p.get("mergedOnly") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("image.duplicate", "mergedOnly must be true or false")),
+    };
+    if merged_only {
         let buf = flatten_whole(&doc, "image.duplicate")?;
         let fmt = doc.pixel_format();
         let mut surf = Surface::new(fmt);
