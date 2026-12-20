@@ -269,3 +269,12 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added test source for malformed types/ranges, unchanged state after rejection, and valid boundary values.
 - This is settings-contract hardening only. It does not implement the disabled Refine Hair / Object Aware model features noted in the workspace source.
 - Tests have not been run. No build, CI, APK, or device verification was performed.
+
+
+## Color Range command-parameter validation — 2026-12-20
+
+- The `select.colorRange` engine boundary now rejects malformed Boolean fields (`invert`, `detectFaces`, `sampleAllLayers`, `localized`) instead of silently treating them as false.
+- Explicit selection-combine modes must be one of `replace`, `add`, `subtract`, or `intersect`; unknown or non-string values are rejected rather than falling back to Replace.
+- Fuzziness and localized Range values are checked for finite values within the dialog's supported limits. Eyedropper point collections are type-checked and capped at 10,000 entries before further processing.
+- Added engine test source for malformed values, no-history/no-selection-change on rejection, and supported boundary values.
+- This does not constitute full Color Range parity or device validation. Tests have not been run; no build, CI, APK, or device verification was performed.
