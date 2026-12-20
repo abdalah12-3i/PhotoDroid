@@ -1517,7 +1517,7 @@ fn print_one_copy(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn package(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.package";
-    let dir = p.get("dir").and_then(Value::as_str).filter(|v| !v.is_empty()).ok_or_else(|| bad(cmd, "missing \"dir\" (where to create the package folder)"))?;
+    let dir = p.get("dir").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(cmd, "`dir` must be a non-empty folder path (where to create the package folder)"))?;
     // The copies are relinked by absolute path: a relative one would be resolved against the
     // package document's folder, not the working directory `dir` is relative to.
     // `folder`, `document` and `links` are built on it with `join`, so it is spelt the same way:
@@ -1530,10 +1530,11 @@ fn package(s: &mut Session, p: &Value) -> Result<Value> {
     let name = stem(&d.path.clone().unwrap_or_else(|| doc.name.clone()));
     // The native format keeps external links; our PSD writer has no `lnkE` (external linked
     // file) support yet, so a PSD package would embed or flatten them.
-    let ext = match p.get("format").and_then(Value::as_str) {
-        Some(f @ ("psd" | "psb" | "pcraft")) => f.to_string(),
-        Some(f) => return Err(bad(cmd, format!("unknown package format `{f}` (pcraft|psd|psb)"))),
-        None => "pcraft".into(),
+    let ext = match p.get("format") {
+        None | Some(Value::Null) => "pcraft".to_string(),
+        Some(Value::String(f @ ("psd" | "psb" | "pcraft"))) => f.clone(),
+        Some(Value::String(f)) => return Err(bad(cmd, format!("unknown package format `{f}` (pcraft|psd|psb)"))),
+        Some(_) => return Err(bad(cmd, "`format` must be pcraft, psd or psb")),
     };
     let folder = join(&dir, &crate::file_cmds::sanitize(&name));
     let links_dir = join(&folder, "Links");
@@ -1673,12 +1674,21 @@ pub fn paths_to_ai(doc: &Document, which: &str) -> Result<(String, usize)> {
 fn paths_to_illustrator(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export.pathsToIllustrator";
     let d = s.active().ok_or(EngineError::NoDocument)?;
-    let which = p.get("paths").and_then(Value::as_str).unwrap_or("all");
+    let which = match p.get("paths") {
+        None | Some(Value::Null) => "all",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`paths` must be all, work or a named path")),
+    };
     let (text, n) = paths_to_ai(&d.doc, which)?;
     if n == 0 {
         return Err(bad(cmd, format!("no paths match `{which}`")));
     }
-    match p.get("path").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+    let path = match p.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "`path` must be a non-empty file path")),
+    };
+    match path {
         Some(path) => {
             write_file(path, text.as_bytes())?;
             Ok(json!({"path": path, "paths": n}))
