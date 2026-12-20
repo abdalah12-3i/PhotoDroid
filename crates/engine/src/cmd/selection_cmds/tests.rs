@@ -912,3 +912,36 @@ fn small_feathered_tools_work_on_large_sparse_documents_at_every_depth() {
         assert!(coverage(&s, 3025, 2025) > 0.95);
     }
 }
+
+
+#[test]
+fn selection_brush_rasterises_soft_pressure_strokes_and_combines_modes() {
+    let mut s = session();
+    s.execute("select.brush", json!({"points": [[10, 10, 1.0]], "size": 10, "hardness": 1.0})).unwrap();
+    assert!(coverage(&s, 10, 10) > 0.95, "the brush centre is fully selected");
+    assert_eq!(coverage(&s, 2, 2), 0.0, "pixels outside the brush remain clear");
+    s.execute("select.brush", json!({"points": [[30, 10, 1.0]], "size": 10, "hardness": 1.0, "mode": "add"})).unwrap();
+    assert!(coverage(&s, 10, 10) > 0.95, "add preserves the first stroke");
+    assert!(coverage(&s, 30, 10) > 0.95, "add includes the second stroke");
+    s.execute("select.brush", json!({"points": [[10, 10, 1.0]], "size": 10, "hardness": 1.0, "mode": "subtract"})).unwrap();
+    assert!(coverage(&s, 10, 10) < 0.05, "subtract removes the first stroke");
+    assert!(coverage(&s, 30, 10) > 0.95, "subtract preserves the second stroke");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(coverage(&s, 10, 10) > 0.95, "undo restores the removed selection");
+}
+
+#[test]
+fn selection_brush_rejects_invalid_input_without_creating_history() {
+    let mut s = session();
+    let before = s.active().unwrap().history.entries();
+    for params in [
+        json!({"points": []}),
+        json!({"points": [[1, 2]], "size": 0}),
+        json!({"points": [[1, 2]], "hardness": 2}),
+        json!({"points": [[1, 2]], "opacity": -1}),
+        json!({"points": [[1, 2, "bad"]]}),
+    ] {
+        assert!(s.execute("select.brush", params).is_err());
+        assert_eq!(s.active().unwrap().history.entries(), before);
+    }
+}
