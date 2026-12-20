@@ -80,7 +80,7 @@ impl SaveOpts {
         Ok(SaveOpts {
             quality: f64_param(p, "quality"),
             jpeg_format: jpeg_format_param(p, cmd)?,
-            tiff_layers: p.get("tiffLayers").and_then(Value::as_bool).unwrap_or(false),
+            tiff_layers: tiff_bool_param(p, "tiffLayers", cmd)?.unwrap_or(false),
             tga_bits: tga_bits_param(p, cmd)?,
             dpx_bits: dpx_bits_param(p, cmd)?,
             tiff_compression: tiff_compression_param(p, cmd)?,
