@@ -97,8 +97,25 @@ pub(super) fn is_enabled_with_engine(app: &PhotocraftApp, id: &str, engine_enabl
                     || (doc && matches!(&i["window.arrange.".len()..], "floatAllInWindows" | "cascade" | "tile" | "tileAllVertically" | "tileAllHorizontally"))
             }
         },
-        // Embedded placement reads the picker's bytes on every platform. Linked placement keeps
+        // The Android adapter currently supports only multi-file Open and Save As. These
+        // commands require a single-file or folder answer, or would otherwise be redirected into
+        // the normal Open inbox instead of their own workflow. Keep them disabled until SAF replies
+        // can be delivered to the requesting command.
+        #[cfg(target_os = "android")]
+        "file.placeEmbedded"
+        | "file.placeLinked"
+        | "file.openAs"
+        | "file.openAsSmartObject"
+        | "file.openExrParts"
+        | "file.import.videoFramesToLayers"
+        | "file.import.variableDataSets"
+        | "file.import.notes"
+        | "file.scripts.browse"
+        | "file.scripts.loadFilesIntoStack"
+        | "file.scripts.statistics" => false,
+        // Embedded placement reads the picker's bytes on desktop and web. Linked placement keeps
         // the engine's native filesystem guard because its source must remain reachable.
+        #[cfg(not(target_os = "android"))]
         "file.placeEmbedded" => doc && app.services.file_dialog.is_some(),
         // Batch's dialog is built from an Actions-panel action. Keep it disabled until one
         // exists instead of opening a menu item that can only report "record an action".
