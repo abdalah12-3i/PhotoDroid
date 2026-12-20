@@ -271,6 +271,8 @@ mod tests {
         assert_eq!(badge(&app, Tool::QuickSelection, none), Some(Badge::Intersect));
         assert_eq!(badge(&app, Tool::QuickSelection, shift), Some(Badge::Add));
         assert_eq!(badge(&app, Tool::QuickSelection, alt), Some(Badge::Subtract));
+        assert_eq!(badge(&app, Tool::SelectionBrush, none), Some(Badge::Intersect));
+        assert_eq!(badge(&app, Tool::SelectionBrush, shift), Some(Badge::Add));
         assert_eq!(badge(&app, Tool::ObjectSelection, none), Some(Badge::Intersect));
         assert_eq!(badge(&app, Tool::ObjectSelection, shift), Some(Badge::Add));
         assert_eq!(badge(&app, Tool::ObjectSelection, alt), Some(Badge::Subtract));
