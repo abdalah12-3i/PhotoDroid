@@ -345,7 +345,22 @@ pub(super) fn image_assets(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id: DocId = d.doc.id;
     let was = s.file_menu.image_assets.contains(&id);
-    let on = p.get("on").and_then(Value::as_bool).unwrap_or(!was);
+    let on = match p.get("on") {
+        None | Some(Value::Null) => !was,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams {
+            cmd: "file.generate.imageAssets".into(),
+            msg: "`on` must be true or false".into(),
+        }),
+    };
+    let requested_dir = match p.get("dir") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+        Some(_) => return Err(EngineError::BadParams {
+            cmd: "file.generate.imageAssets".into(),
+            msg: "`dir` must be a non-empty folder path".into(),
+        }),
+    };
     if on {
         if !was {
             s.file_menu.image_assets.push(id);
@@ -354,7 +369,7 @@ pub(super) fn image_assets(s: &mut Session, p: &Value) -> Result<Value> {
         s.file_menu.image_assets.retain(|x| *x != id);
     }
     let d = s.active().ok_or(EngineError::NoDocument)?;
-    let dir = p.get("dir").and_then(Value::as_str).map(str::to_string).or_else(|| d.path.as_deref().map(assets_dir));
+    let dir = requested_dir.or_else(|| d.path.as_deref().map(assets_dir));
     if !on {
         return Ok(json!({"enabled": false}));
     }
