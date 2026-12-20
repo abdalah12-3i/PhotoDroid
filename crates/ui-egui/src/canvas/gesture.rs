@@ -479,6 +479,8 @@ pub fn try_commit_crop(app: &mut PhotocraftApp) -> Result<bool, String> {
     crate::crop_size::commit_params(app, &mut p);
     if let Err(error) = app.run("image.crop", p) {
         crate::crop_ui::restore(app, kept);
+        app.ui.status = error.clone();
+        app.ui.status_error = true;
         return Err(error);
     }
     if let Some(i) = app.session.active_index() {
