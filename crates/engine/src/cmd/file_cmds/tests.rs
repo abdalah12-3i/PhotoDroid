@@ -2832,6 +2832,32 @@ fn file_automation_rejects_malformed_fit_mode_statistics_and_stack_options() {
 }
 
 #[test]
+fn batch_rejects_malformed_format_and_empty_output_before_writing() {
+    let dir = tmp("batch-strict-format-output");
+    let input_dir = join(&dir, "in");
+    std::fs::create_dir_all(&input_dir).unwrap();
+    let input = png(&input_dir, "source.png", 8, 6, "#336699");
+    for (index, options) in [
+        json!({"format": 42}),
+        json!({"format": ""}),
+        json!({"format": "."}),
+        json!({"output": ""}),
+    ].into_iter().enumerate() {
+        let output = join(&dir, &format!("out-{index}"));
+        let mut params = json!({"input": [input.clone()], "output": output, "format": "png", "steps": []});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(Session::new().execute("file.automate.batch", params).is_err(), "{index}");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: no output should be created");
+    }
+    // A leading dot and uppercase extension are normalized consistently.
+    let output = join(&dir, "normalized");
+    let result = Session::new().execute("file.automate.batch", json!({
+        "input": [input], "output": output, "format": ".PNG", "steps": []
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
+}
+
+#[test]
 fn load_files_into_stack_and_image_processor_and_batch() {
     let dir = tmp("batch");
     let input = join(&dir, "in");
