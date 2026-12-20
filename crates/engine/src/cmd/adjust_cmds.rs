@@ -632,38 +632,59 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
         (None, None) => crate::adjust_params::from_params(kind, &json!({}), None, mode)?,
     };
 
-    if let Some((id, current)) = active_adjustment {
-        if current != adjustment {
-            s.edit("Modify Adjustment", |doc, _| {
-                let layer = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
-                let LayerContent::Adjustment(current) = &mut layer.content else {
-                    return Err(EngineError::Other("active layer is not an adjustment layer".into()));
-                };
-                *current = adjustment.clone();
-                Ok(())
-            })?;
-        }
-    } else {
-        let mut layer_params = adjustment_params.and_then(Value::as_object).cloned().unwrap_or_default();
-        layer_params.insert("__brushMask".into(), Value::Bool(true));
-        super::adjust_params::new_adjustment(s, adjustment.clone(), &Value::Object(layer_params), CMD)?;
+    let creates_layer = active_adjustment.is_none();
+    // The first dab must be part of the same history state as its new adjustment layer.
+    // Use the document revision as a per-operation key: it changes after every committed edit,
+    // so a later brush gesture cannot accidentally join this creation step.
+    let previous_coalesce = s.coalesce_request.clone();
+    if creates_layer {
+        let revision = s.active().map_or(0, |st| st.revision);
+        s.coalesce_request = Some(format!("adjustment.brush.first.{revision}"));
     }
+    let result = (|| {
+        if let Some((id, current)) = active_adjustment {
+            if current != adjustment {
+                s.edit("Modify Adjustment", |doc, _| {
+                    let layer = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
+                    let LayerContent::Adjustment(current) = &mut layer.content else {
+                        return Err(EngineError::Other("active layer is not an adjustment layer".into()));
+                    };
+                    *current = adjustment.clone();
+                    Ok(())
+                })?;
+            }
+        } else {
+            let mut layer_params = adjustment_params.and_then(Value::as_object).cloned().unwrap_or_default();
+            layer_params.insert("__brushMask".into(), Value::Bool(true));
+            super::adjust_params::new_adjustment(s, adjustment.clone(), &Value::Object(layer_params), CMD)?;
+        }
 
-    let erase = p.get("erase").and_then(Value::as_bool).unwrap_or(false);
-    let color = if erase { json!([0.0, 0.0, 0.0, 1.0]) } else { json!([1.0, 1.0, 1.0, 1.0]) };
-    let mut stroke = json!({
-        "points": p.get("points").cloned().unwrap_or(Value::Null),
-        "target": "mask",
-        "color": color,
-        "erase": false,
-        "historyName": "Adjustment Brush"
-    });
-    for key in ["size", "hardness", "opacity", "flow", "zoom", "seed", "brush", "preset"] {
-        if let Some(value) = p.get(key) {
-            stroke[key] = value.clone();
+        let erase = p.get("erase").and_then(Value::as_bool).unwrap_or(false);
+        let color = if erase { json!([0.0, 0.0, 0.0, 1.0]) } else { json!([1.0, 1.0, 1.0, 1.0]) };
+        let mut stroke = json!({
+            "points": p.get("points").cloned().unwrap_or(Value::Null),
+            "target": "mask",
+            "color": color,
+            "erase": false,
+            "historyName": "Adjustment Brush"
+        });
+        for key in ["size", "hardness", "opacity", "flow", "zoom", "seed", "brush", "preset"] {
+            if let Some(value) = p.get(key) {
+                stroke[key] = value.clone();
+            }
         }
-    }
-    super::brush_cmds::paint_stroke(s, &stroke)
+        match super::brush_cmds::paint_stroke(s, &stroke) {
+            Ok(value) => Ok(value),
+            Err(error) if creates_layer => {
+                // If the dab cannot be committed, do not leave an empty adjustment layer behind.
+                s.rollback();
+                Err(error)
+            }
+            Err(error) => Err(error),
+        }
+    })();
+    s.coalesce_request = previous_coalesce;
+    result
 }
 
 macro_rules! spec {
