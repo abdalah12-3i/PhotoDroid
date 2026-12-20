@@ -232,6 +232,21 @@ mod tests {
     }
 
     #[test]
+    fn open_exr_parts_rejects_malformed_view_precomp_and_selection_flags() {
+        let mut s = session();
+        for (params, expected) in [
+            (json!({"path": "missing.exr", "view": 42}), "view must be both, left or right"),
+            (json!({"path": "missing.exr", "precomp": "yes"}), "precomp must be true or false"),
+            (json!({"path": "missing.exr", "part/beauty": "yes"}), "part/beauty must be true or false"),
+            (json!({"path": "missing.exr", "group/": true}), "group/ needs a non-empty entry name"),
+        ] {
+            let error = s.execute("file.openExrParts", params).unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(s.documents().is_empty(), "malformed options must not open a document");
+        }
+    }
+
+    #[test]
     fn channel_groups_import_from_their_own_channels() {
         let dir = std::env::temp_dir().join(format!("pcraft-exr-groups-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
