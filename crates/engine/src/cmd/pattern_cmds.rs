@@ -947,4 +947,34 @@ mod tests {
         let e = s.execute("brush.texturePattern", json!({"pattern": "huge"})).unwrap_err();
         assert!(e.to_string().contains("would paint nothing") && e.to_string().contains("65536 × 65536"), "{e}");
     }
+    #[test]
+    fn pattern_commands_reject_malformed_inputs_without_partial_updates() {
+        let mut s = session(8);
+        assert!(resolve_param(&s, "paint.bucket", &json!({"pattern": 7})).is_err());
+        for params in [
+            json!({"scale": "100"}),
+            json!({"scale": 0}),
+            json!({"phase": [1, "bad"]}),
+            json!({"phase": [1, 2, 3]}),
+            json!({"link": "yes"}),
+        ] {
+            assert!(placement("test.pattern", &params).is_err(), "{params}");
+        }
+        let before_texture = s.tools.brush.texture.clone();
+        for params in [
+            json!({"pattern": "Dots", "enabled": "true"}),
+            json!({"pattern": "Dots", "scale": "50"}),
+            json!({"pattern": "Dots", "scale": 0}),
+        ] {
+            assert!(s.execute("brush.texturePattern", params.clone()).is_err(), "{params}");
+            assert_eq!(s.tools.brush.texture, before_texture, "failed texture update must be atomic: {params}");
+        }
+        let before_doc = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("edit.definePattern", json!({"rect": [0, 0, "bad", 10]})).is_err());
+        assert_eq!(s.active().unwrap().doc, before_doc);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+        assert!(s.execute("pattern.export", json!({"path": "unused.pat", "patterns": ["Dots", 7]})).is_err());
+    }
+
 }
