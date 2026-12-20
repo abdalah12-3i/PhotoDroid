@@ -151,9 +151,52 @@ pub fn transform_matrix(scale: [f64; 2], rotation_deg: f64, flip_h: bool, flip_v
     [f[3] / det, -f[1] / det, -f[2] / det, f[0] / det]
 }
 
-fn pt(p: &Value, k: &str) -> Option<(f64, f64)> {
-    let a = p.get(k)?.as_array()?;
-    Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+fn checked_pt(p: &Value, k: &str, cmd: &str) -> Result<Option<(f64, f64)>> {
+    let Some(value) = p.get(k) else { return Ok(None) };
+    let a = value.as_array().ok_or_else(|| bad(cmd, format!("{k} must be [x, y]")))?;
+    if a.len() != 2 {
+        return Err(bad(cmd, format!("{k} must contain exactly two coordinates")));
+    }
+    let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{k} x must be finite")))?;
+    let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{k} y must be finite")))?;
+    if x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0 {
+        return Err(bad(cmd, format!("{k} coordinates must be within ±1000000")));
+    }
+    Ok(Some((x, y)))
+}
+
+fn checked_transform(p: &Value, cmd: &str) -> Result<[f64; 4]> {
+    for key in ["flipH", "flipV"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(cmd, format!("{key} must be a boolean")));
+        }
+    }
+    let scale = match p.get("scale") {
+        None => [100.0, 100.0],
+        Some(value) => {
+            let a = value.as_array().ok_or_else(|| bad(cmd, "scale must be [width, height]"))?;
+            if a.len() != 2 {
+                return Err(bad(cmd, "scale must contain exactly two values"));
+            }
+            let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale width must be finite"))?;
+            let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale height must be finite"))?;
+            if !(1.0..=1000.0).contains(&x) || !(1.0..=1000.0).contains(&y) {
+                return Err(bad(cmd, "scale values must be between 1 and 1000 percent"));
+            }
+            [x, y]
+        }
+    };
+    let rotation = match p.get("rotation") {
+        None => 0.0,
+        Some(value) => {
+            let angle = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "rotation must be finite"))?;
+            if angle.abs() > 360_000.0 {
+                return Err(bad(cmd, "rotation exceeds 360000 degrees"));
+            }
+            angle
+        }
+    };
+    Ok(transform_matrix(scale, rotation, p.get("flipH").and_then(Value::as_bool).unwrap_or(false), p.get("flipV").and_then(Value::as_bool).unwrap_or(false)))
 }
 
 /// Resolve a clone stroke's mapping from its params and the active slot. `first` is the
@@ -170,26 +213,28 @@ pub fn mapping(s: &mut Session, p: &Value, first: (f64, f64), cmd: &str) -> Resu
 /// [`mapping`] without remembering anything: the mapping, and the anchor an aligned stroke from
 /// the slot stores (a live preview resolves the same mapping the commit will).
 pub fn resolve(s: &Session, p: &Value, first: (f64, f64), cmd: &str) -> Result<(Mapping, Option<[f64; 2]>)> {
+    if p.get("aligned").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "aligned must be a boolean"));
+    }
     let aligned = p.get("aligned").and_then(Value::as_bool).unwrap_or(true);
     let slot = s.presets.clone.active().clone();
     let explicit_tf = ["scale", "rotation", "flipH", "flipV"].iter().any(|k| p.get(*k).is_some());
-    let m = if explicit_tf {
-        let sc = p
-            .get("scale")
-            .and_then(Value::as_array)
-            .map_or([100.0, 100.0], |a| [a.first().and_then(Value::as_f64).unwrap_or(100.0), a.get(1).and_then(Value::as_f64).unwrap_or(100.0)]);
-        let flag = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(false);
-        transform_matrix(sc, p.get("rotation").and_then(Value::as_f64).unwrap_or(0.0), flag("flipH"), flag("flipV"))
-    } else {
-        transform_matrix(slot.scale, slot.rotation, slot.flip_h, slot.flip_v)
-    };
-    let anchor_param = pt(p, "anchor");
-    if let Some(off) = pt(p, "offset") {
+    let m = if explicit_tf { checked_transform(p, cmd)? } else { transform_matrix(slot.scale, slot.rotation, slot.flip_h, slot.flip_v) };
+    let anchor_param = checked_pt(p, "anchor", cmd)?;
+    let offset = checked_pt(p, "offset", cmd)?;
+    let source = checked_pt(p, "source", cmd)?;
+    if offset.is_some() && source.is_some() {
+        return Err(bad(cmd, "provide either source or offset, not both"));
+    }
+    if let Some(off) = offset {
         let a = anchor_param.unwrap_or(first);
         return Ok((Mapping { source: (a.0 + off.0, a.1 + off.1), anchor: a, m }, None));
     }
-    if let Some(src) = pt(p, "source") {
+    if let Some(src) = source {
         return Ok((Mapping { source: src, anchor: anchor_param.unwrap_or(first), m }, None));
+    }
+    if anchor_param.is_some() {
+        return Err(bad(cmd, "anchor requires an explicit source or offset"));
     }
     let Some(src) = slot.source else { return Err(bad(cmd, "missing `source` ([x,y]) or `offset` ([dx,dy]); or set one with cloneSource.set")) };
     let src = (src[0], src[1]);
