@@ -824,6 +824,7 @@ fn find_and_replace_across_type_layers() {
     assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "replace": 7})).is_err());
     assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "caseSensitive": "true"})).is_err());
     assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "action": 7})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "allLayers": false, "layer": "not-a-layer"})).is_err());
 }
 
 #[test]
