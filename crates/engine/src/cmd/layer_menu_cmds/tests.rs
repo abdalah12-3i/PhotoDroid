@@ -628,6 +628,7 @@ fn reveal_in_finder_dry_run_and_enabled() {
     let (prog, args) = reveal_command(&link).unwrap();
     assert_eq!(r["program"], json!(prog));
     assert_eq!(r["args"], json!(args));
+    assert!(s.execute("layer.smartObjects.revealInFinder", json!({"dryRun": "true"})).is_err());
 }
 
 #[test]
@@ -850,6 +851,7 @@ fn transfer_effects_moves_or_copies_between_layers() {
         json!({"from": a.0, "to": u64::MAX}),
         json!({"from": a.0, "to": b.0, "effect": 7}),
         json!({"from": a.0, "to": b.0, "effect": -1}),
+        json!({"from": a.0, "to": b.0, "copy": "yes"}),
         json!({"from": b.0, "to": a.0}),
     ] {
         assert!(s.execute("layer.layerStyle.transferEffects", bad.clone()).is_err(), "{bad}");
