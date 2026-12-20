@@ -277,18 +277,37 @@ fn insert_text(s: &mut Session, p: &Value) -> Result<Value> {
     let t = text(&doc, id).ok_or_else(|| bad(cmd, format!("layer {} is not a type layer", id.0)))?;
     check_text_unlocked(&doc, id)?;
     let n = t.chars().count();
-    let (a, b) = match (p.get("range").and_then(Value::as_array), p.get("at").and_then(Value::as_u64)) {
-        (Some(r), _) if r.len() == 2 => {
-            let x = r[0].as_u64().unwrap_or(0) as usize;
-            let y = r[1].as_u64().unwrap_or(x as u64) as usize;
-            (x.min(y).min(n), x.max(y).min(n))
+    let range = match p.get("range") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(range)) if range.len() == 2 => {
+            let start = range[0].as_u64().and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| bad(cmd, "range start must be a valid non-negative character index"))?;
+            let end = range[1].as_u64().and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| bad(cmd, "range end must be a valid non-negative character index"))?;
+            Some((start, end))
         }
-        (_, Some(at)) => (at as usize, at as usize),
-        _ => (n, n),
+        Some(_) => return Err(bad(cmd, "range must contain exactly two non-negative character indices")),
     };
-    let (a, b) = (a.min(n), b.min(n));
+    let at = match p.get("at") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().and_then(|value| usize::try_from(value).ok())
+            .ok_or_else(|| bad(cmd, "at must be a valid non-negative character index"))?),
+    };
+    if range.is_some() && at.is_some() {
+        return Err(bad(cmd, "give either range or at, not both"));
+    }
+    let (a, b) = match (range, at) {
+        (Some((start, end)), None) => (start.min(end).min(n), start.max(end).min(n)),
+        (None, Some(at)) => (at.min(n), at.min(n)),
+        (None, None) => (n, n),
+        _ => unreachable!(),
+    };
     let (ba, bb) = (byte_at(t, a), byte_at(t, b));
-    let label = p.get("label").and_then(Value::as_str).unwrap_or("Insert Glyph").to_string();
+    let label = match p.get("label") {
+        None | Some(Value::Null) => "Insert Glyph",
+        Some(Value::String(label)) if !label.trim().is_empty() => label.as_str(),
+        Some(_) => return Err(bad(cmd, "label must be a non-empty string")),
+    }.to_string();
     s.edit(&label, |doc, _| {
         let (dpi, format) = (doc.resolution_dpi, doc.pixel_format());
         if let Some(LayerContent::Text(t)) = doc.layer_mut(id).map(|l| &mut l.content) {
