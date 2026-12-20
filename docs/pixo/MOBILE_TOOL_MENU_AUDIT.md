@@ -386,3 +386,27 @@ A source-level UI routing review found that `selection_specific_options()` alrea
 - Expanded the cross-theme options-bar regression inventory to include Quick Selection, Object Selection, Selection Brush and Adjustment Brush, in addition to the existing marquee/lasso tools.
 - Object Selection and Quick Selection retain their existing dedicated `retouch_ui::options_bar` path; the added inventory checks that those controls remain present across themes.
 - Regression source was authored but not run. No compile, test, build, CI, APK or Android-device verification was performed.
+
+## Object Selection combine-mode correction — 2026-12-20
+
+A source pass found that Object Selection was inconsistent with the other selection tools:
+
+- Its options bar exposed Object Finder and Sample All Layers but omitted New / Add / Subtract / Intersect.
+- The shared selection-mode resolver explicitly ignored the toolbar mode for Object Selection, so an Intersect selection could not be chosen there.
+- Object Finder clicks and rectangle drags had separate hand-written modifier mappings; rectangle drags did not support Intersect.
+- When Object Finder was disabled, a click fell back to a Quick Selection dab that hard-coded Add (or Alt+Subtract), ignoring the toolbar's selected mode.
+
+**Source correction committed:**
+- Added the four shared combine-mode controls to the Object Selection options bar.
+- Unified Object Selection with the shared resolver used by Quick Selection and the other selection tools. Shift, Alt, and Shift+Alt remain modifier overrides.
+- Routed Object Finder clicks, rectangle selections, and the Quick Selection fallback dab through the same effective mode.
+- Updated the cursor badge expectations so Object Selection reflects the toolbar's chosen mode.
+
+**Regression-test source added/updated (not executed):**
+- Object Selection options-bar control visibility.
+- All four toolbar modes for the no-Finder click fallback.
+- Shift+Alt intersection override when a selection already exists.
+- Intersect mode for rectangle selection and Object Finder click.
+- Shared cursor badge coverage for New/Add/Subtract/Intersect.
+
+This is a focused parity correction, not a claim that Object Selection's segmentation quality, Object Finder hover detection, or all selection-tool gestures are fully verified. Tests remain authored but unrun; no build, CI, APK, or device verification was performed.
