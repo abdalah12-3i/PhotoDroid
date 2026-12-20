@@ -512,8 +512,11 @@ pub(crate) fn plane_matrix(pl: &Placement, origin: (f64, f64)) -> Option<Homogra
 fn photomerge_memory_budget(p: &Value, cmd: &str) -> Result<usize> {
     let requested = match p.get("memoryBudget") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(value.as_u64().filter(|bytes| *bytes > 0)
-            .ok_or_else(|| bad(cmd, "`memoryBudget` must be a positive integer number of bytes"))?),
+        Some(value) => {
+            let bytes = value.as_f64().filter(|bytes| bytes.is_finite() && bytes.fract() == 0.0 && *bytes > 0.0 && *bytes <= u64::MAX as f64)
+                .ok_or_else(|| bad(cmd, "`memoryBudget` must be a positive integer number of bytes"))?;
+            Some(bytes as u64)
+        },
     };
     let env_mb = std::env::var("PHOTOCRAFT_PHOTOMERGE_BUDGET_MB").ok();
     Ok(budget_from(requested, env_mb.as_deref(), crate::memory::physical_memory()))
@@ -1163,8 +1166,8 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
     let ghost_base = match p.get("ghostBase") {
         None | Some(Value::Null) => None,
         Some(value) => {
-            let index = value.as_u64().and_then(|n| usize::try_from(n).ok())
-                .ok_or_else(|| bad(cmd, "`ghostBase` must be a non-negative image index"))?;
+            let index = value.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= usize::MAX as f64)
+                .ok_or_else(|| bad(cmd, "`ghostBase` must be a non-negative image index"))? as usize;
             Some(index)
         }
     };
