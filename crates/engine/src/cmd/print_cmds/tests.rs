@@ -46,6 +46,7 @@ fn negative_print_positions_match_pdf_without_changing_the_document() {
 #[test]
 fn print_dialog_rejects_malformed_settings_before_spooling() {
     validate_print_params(&json!({}), "file.print").unwrap();
+    validate_print_params(&json!({"printer": "", "output": "", "copies": 1, "paper": "letter", "orientation": "portrait", "colorHandling": "printerManages", "printerProfile": "coated-cmyk", "intent": "relative", "bpc": true, "center": true, "top": 0.0, "left": 0.0, "scale": 100.0, "scaleToFit": false, "cornerCropMarks": false, "centerCropMarks": false, "registrationMarks": false, "description": false, "labels": false, "emulsionDown": false}), "file.print").unwrap();
     validate_print_params(&json!({"paper": null, "orientation": null, "scale": null, "copies": null, "center": null, "bleed": null}), "file.print").unwrap();
     for params in [
         json!({"copies": 0}),
