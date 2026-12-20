@@ -512,3 +512,7 @@ A source trace across Clone Stamp, Healing Brush, Spot Healing, Patch, Content-A
 **Regression-test source added:** malformed stroke samples across five retouch commands, malformed brush scalar overrides, wrong-type tool switches/enums, malformed Clone Source mapping, atomic slot updates including offset overflow, and atomic overlay updates.
 
 **Evidence status:** source reviewed after edits; test source added but not executed. No engine/UI tests, build, CI, APK, or device verification was run. This pass hardens command contracts; it does not establish visual equivalence of the retouch algorithms to Photoshop.
+
+### Sequential-dab retouch controls
+
+The same option-type audit was extended to Blur, Sharpen, Smudge, Dodge, Burn and Sponge. Their explicit `strength`, `exposure`, `range`, `mode`, `protectTones`, `protectDetail`, `fingerPainting`, `vibrance` and `sampleAllLayers` values are now validated for type and documented range before the effect is built. Wrong-type values no longer silently fall back to defaults. Regression-test source now includes wrong-type cases for each sequential-dab family; it has not been executed.
