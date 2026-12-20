@@ -1274,3 +1274,22 @@ fn history_brush_options_bar_shows_source_name() {
     h.run_steps(4);
     h.get_by_label("The History Brush source was deleted: set a new source in the History panel");
 }
+
+#[test]
+fn rejected_queued_remove_keeps_strokes_available_for_retry() {
+    let mut app = app();
+    app.run("layer.new.layer", json!({"name": "Target"})).unwrap();
+    app.ui.tool = Tool::Remove;
+    app.ui.tool_options.remove_after_each_stroke = false;
+    remove_pending_add(&mut app, &[[20.0, 20.0, 1.0], [40.0, 20.0, 1.0]]);
+    assert_eq!(app.remove_pending.len(), 1);
+    assert!(app.remove_trail.is_some());
+
+    // The target identity is unchanged, but the engine now refuses pixel edits.
+    app.run("layer.lockLayers", json!({"pixels": true})).unwrap();
+    assert!(remove_pending_commit(&mut app));
+    assert!(app.ui.status_error, "the refusal is visible: {}", app.ui.status);
+    assert_eq!(app.remove_pending.len(), 1, "a rejected job must not discard queued strokes");
+    assert!(app.remove_trail.is_some(), "the queued preview remains visible");
+    assert!(app.remove_pending_target.is_some(), "the queue remains attached to its original target");
+}
