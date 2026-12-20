@@ -18,7 +18,18 @@ fn enabled(s: &Session) -> std::result::Result<(), String> {
 
 fn trap(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "image.trap";
-    let width = p.get("width").and_then(Value::as_f64).unwrap_or(1.0).round().max(0.0) as usize;
+    let width = match p.get("width") {
+        None | Some(Value::Null) => 1,
+        Some(value) => {
+            let width = value.as_f64().filter(|width| width.is_finite() && *width >= 1.0)
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "width must be a finite number of at least 1 pixel".into() })?
+                .round();
+            if width >= usize::MAX as f64 {
+                return Err(EngineError::BadParams { cmd: cmd.into(), msg: "width is too large".into() });
+            }
+            width as usize
+        }
+    };
     if s.active().ok_or(EngineError::NoDocument)?.doc.mode != ColorMode::Cmyk {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "Trap needs a CMYK document".into() });
     }
@@ -140,6 +151,17 @@ mod tests {
                 assert_eq!(st.doc.layer(layer).unwrap().surface().cloned(), before, "{lock} group: {on_group}");
                 assert_eq!(st.history.past_len(), steps, "{lock} group: {on_group}: no history step");
             }
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_trap_widths_before_editing() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 8, "height": 4, "mode": "cmyk"})).unwrap();
+        for width in [json!("2"), json!(0), json!(-1)] {
+            let history = s.active().unwrap().history.past_len();
+            assert!(s.execute("image.trap", json!({"width": width})).is_err());
+            assert_eq!(s.active().unwrap().history.past_len(), history);
         }
     }
 
