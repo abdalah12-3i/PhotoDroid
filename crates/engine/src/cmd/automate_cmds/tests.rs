@@ -98,6 +98,7 @@ fn droplets_reject_malformed_creation_and_execution_options_before_writing() {
         json!({"format": 9}),
         json!({"output": ""}),
         json!({"quality": 99}),
+        json!({"suffix": "_edited"}),
     ].into_iter().enumerate() {
         let path = format!("{dir}/invalid-{index}");
         let mut params = json!({"path": path, "steps": [], "shim": false});
