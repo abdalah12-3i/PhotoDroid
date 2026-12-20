@@ -911,7 +911,7 @@ fn info(s: &Session, p: &Value) -> Result<Value> {
 /// paragraph `box`, `orientation`, character and paragraph keys, starting from the default type
 /// styles in the foreground colour. Shared with the Type Mask tools' `type.createSelection`.
 fn checked_type_array(p: &Value, key: &str, count: usize, cmd: &str) -> Result<Option<Vec<f64>>> {
-    let Some(value) = p.get(key) else { return Ok(None) };
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
     let array = value.as_array().filter(|a| a.len() == count).ok_or_else(|| bad(cmd, format!("`{key}` must contain exactly {count} numbers")))?;
     let mut out = Vec::with_capacity(count);
     for (i, item) in array.iter().enumerate() {
