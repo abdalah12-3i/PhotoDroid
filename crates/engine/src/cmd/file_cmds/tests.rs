@@ -2750,6 +2750,7 @@ fn image_processor_rejects_malformed_options_before_creating_output() {
     let cases = [
         json!({"format": 7}),
         json!({"format": ""}),
+        json!({"format": "gif"}),
         json!({"width": "large"}),
         json!({"width": -1}),
         json!({"height": -1}),
