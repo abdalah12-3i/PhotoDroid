@@ -44,6 +44,36 @@ fn negative_print_positions_match_pdf_without_changing_the_document() {
 /// Checks inclusive signed inch limits, malformed manual offsets and overflow-prone scale
 /// or paper inputs at the shared layout boundary, without invoking a printer.
 #[test]
+fn print_dialog_rejects_malformed_settings_before_spooling() {
+    validate_print_params(&json!({}), "file.print").unwrap();
+    for params in [
+        json!({"copies": 0}),
+        json!({"copies": 1000}),
+        json!({"copies": "2"}),
+        json!({"scale": "100"}),
+        json!({"scale": 0}),
+        json!({"scale": 1e99}),
+        json!({"orientation": "sideways"}),
+        json!({"colorHandling": "auto"}),
+        json!({"intent": "unknown"}),
+        json!({"send": "yes"}),
+        json!({"dryRun": 1}),
+        json!({"cornerCropMarks": "false"}),
+        json!({"paper": [612, "792"]}),
+        json!({"paper": [612, 0]}),
+        json!({"paper": [612, 792], "orientation": 7}),
+        json!({"printable": [0, 0, 20, "bad"]}),
+        json!({"top": "center"}),
+        json!({"left": 1e100}),
+        json!({"bleed": -1}),
+        json!({"output": 7}),
+        json!({"printerSettings": "not-hex"}),
+    ] {
+        assert!(validate_print_params(&params, "file.print").is_err(), "{params}");
+    }
+}
+
+#[test]
 fn print_position_and_geometry_bounds_reject_malformed_inputs() {
     let s = session("rgb", 8);
     let doc = &s.active().unwrap().doc;
