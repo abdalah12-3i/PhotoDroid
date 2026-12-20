@@ -719,3 +719,14 @@ The Paint Bucket path was traced from `panels/options_bar.rs` through `canvas/to
 - Engine test source covers blend/Clear modes at 8/16/32-bit, visible boundaries from other layers, hidden-layer exclusion, selection opacity, undo/redo, off-canvas samples, and pattern fills.
 
 **Integration gap retained:** the source tree has engine tests for Paint Bucket and the UI dispatch is present, but this pass did not find a focused UI regression test asserting that a real canvas press forwards every Paint Bucket option to the engine on desktop and phone layouts. Add that test before marking this tool's end-to-end audit complete. No tests were run.
+
+
+## Paint Bucket coverage correction — 2026-12-20
+
+A closer search of the UI test modules found existing canvas-level integration coverage that was missed in the earlier note:
+
+- `canvas/tests.rs::fills_on_an_adjustment_layer_edit_its_mask_when_the_icon_is_targeted` sends a real `ToolEvent::Down/Up` through the canvas tool dispatcher and verifies that Paint Bucket changes the targeted adjustment mask.
+- `canvas/paint_mouse/tests.rs::shift_right_menu_rows_set_what_the_options_bar_sets` verifies that the Paint Bucket's Clear and blend-mode flyout rows update the same persisted option state used by the options bar.
+- `canvas/paint_mouse/tests.rs::behind_and_clear_are_greyed_on_the_background_layer` checks Clear is unavailable on the Background layer and that a disabled row does not mutate tool options or history.
+
+The earlier statement that no focused Paint Bucket UI regression test existed was too broad. The more precise remaining gap is narrower: no test was located that sets distinct values for **all** Paint Bucket controls (pattern source, blend/Clear, opacity, tolerance, anti-alias, contiguous, Sample All Layers) and asserts the exact `paint.bucket` command payload produced by a canvas press. The engine separately has coverage for many fill semantics. This parameter-by-parameter dispatch assertion remains open; the existing canvas-to-engine path is source-confirmed, not runtime-verified.
