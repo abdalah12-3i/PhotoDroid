@@ -1352,3 +1352,22 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 
 - The earlier note claiming Image Assets had no live engine or shell handler was incorrect: \`web_cmds::specs()\` registers \`file.generate.imageAssets\`, and \`assets::image_assets\` implements it. The actual state is: implemented, menu-live, and preference-disabled by default.
 - Full PIXO audit remains incomplete. Remaining work includes the deferred background-job conversion/responsiveness review, reconciliation of the other menu/tool families, and then the separately requested test, build, APK, and device verification phases.
+
+
+## Variables and Image Rotation validation follow-up (2026-12-21)
+
+### Data Sets and variable targets
+
+- CSV import now rejects unterminated quoted fields, quotes embedded in unquoted fields, trailing non-whitespace text after a closing quote, and rows whose field count differs from the header. Quoted multiline values, escaped quotes, Unicode, BOM handling, LF/CRLF, and blank-record behavior are retained.
+- Added source coverage for malformed quoting and ragged rows; invalid imports must leave existing Data Sets unchanged.
+- Variable definitions now require Text Replacement to target a text layer and Pixel Replacement to target a raster pixel layer. Visibility variables may target any layer.
+- Data Set values now reject duplicate variable entries, unknown or mismatched variable kinds, and blank Pixel Replacement paths. Applying a Data Set preflights every referenced layer and kind before changing any layer, so deleted or converted targets cannot produce a successful partial no-op.
+- Added malformed-target, duplicate-value, and blank-pixel-path cases to the existing variable validation source tests. These tests remain unexecuted.
+
+### Image Rotation — Arbitrary
+
+- A malformed interpolation value was validated inside the document edit, after the session had queued sampler/symmetry transforms. With the default zero-degree angle, the early no-op return also bypassed interpolation validation entirely.
+- Interpolation is now validated before the no-op return and before queuing the next-edit canvas map. The source regression case also checks that a rejected rotation does not remap Color Sampler points during the next unrelated edit.
+- Source test only; not run.
+
+**Verification boundary:** these are source changes and test definitions. No tests, CI, builds, APK builds, or device checks were run.
