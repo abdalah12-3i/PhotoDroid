@@ -604,6 +604,17 @@ fn transform_warp_is_checked_for_a_warped_layer() {
 }
 
 #[test]
+fn relight_filter_is_exposed_in_the_filter_render_menu() {
+    assert!(
+        crate::menu_catalog::CATALOG.iter().any(|(path, label, _, id)| {
+            *id == "filter.render.relight" && *label == "Relight…" && *path == ["Filter", "Render"]
+        }),
+        "Relight has an engine command and must be reachable from Filter > Render"
+    );
+    assert!(photocraft_engine::commands::find("filter.render.relight").is_some());
+}
+
+#[test]
 fn image_crop_menu_propagates_a_refused_pending_crop() {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
     app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
