@@ -438,7 +438,9 @@ pub fn commit_polygon(app: &mut PhotocraftApp) {
 
 /// Apply the crop tool's rectangle. When `image.crop` refuses it (the error is in the status bar),
 /// the frame, its turn and its box Undo stay for fixing.
-pub fn commit_crop(app: &mut PhotocraftApp) {
+/// Apply a pending crop and return whether the document changed. Errors are returned so
+/// menu/automation callers can report failure instead of treating a refused crop as success.
+pub fn try_commit_crop(app: &mut PhotocraftApp) -> Result<bool, String> {
     // Never another document's frame (#1918).
     crate::crop_ui::cancel_stale(app);
     let kept = crate::crop_ui::keep(app);
@@ -446,7 +448,7 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     crate::crop_ui::clear_history(app);
     // ↵ during a drag ends it: the release must not bring back the old document's frame.
     app.crop.drag = None;
-    let Some(r) = app.ui.crop_rect.take() else { return };
+    let Some(r) = app.ui.crop_rect.take() else { return Ok(false) };
     // The crop's default mode leaves the view upright (`crop_mode`).
     crate::crop_mode::upright(app);
     // The untouched default frame around the whole canvas crops nothing (Photoshop's ↵ on it does
@@ -454,7 +456,7 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     if std::mem::take(&mut app.crop.default_frame) {
         let whole = app.session.active().map(|st| st.doc.bounds()).map(|b| [f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1)]);
         if whole.is_none_or(|b| b == r) {
-            return;
+            return Ok(false);
         }
     }
     let (x, y) = (r[0].round(), r[1].round());
@@ -477,10 +479,20 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     crate::crop_size::commit_params(app, &mut p);
     if let Err(error) = app.run("image.crop", p) {
         crate::crop_ui::restore(app, kept);
-        app.ui.status = error;
-        app.ui.status_error = true;
-    } else if let Some(i) = app.session.active_index() {
+        return Err(error);
+    }
+    if let Some(i) = app.session.active_index() {
         app.ui.views[i].fit_pending = true;
         crate::crop_ui::hide_frame(app);
+    }
+    Ok(true)
+}
+
+/// Keyboard/tool callers keep the traditional status-bar behavior; command callers can use
+/// `try_commit_crop` to propagate a refusal.
+pub fn commit_crop(app: &mut PhotocraftApp) {
+    if let Err(error) = try_commit_crop(app) {
+        app.ui.status = error;
+        app.ui.status_error = true;
     }
 }
