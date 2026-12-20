@@ -108,7 +108,10 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
         // `{"options": styleId}` opens the panel with that style's Style Options.
         let options = match params.get("options") {
             None | Some(Value::Null) => None,
-            Some(value) => Some((tab == 1, value.as_u64().and_then(|id| u32::try_from(id).ok()).ok_or("options must be a valid style id")?)),
+            Some(value) => match value.as_u64().and_then(|id| u32::try_from(id).ok()) {
+                Some(id) => Some((tab == 1, id)),
+                None => return Some(Err("options must be a valid style id".into())),
+            },
         };
         let show = if options.is_some() { true } else { want.unwrap_or(!showing) };
         if options.is_some() {
