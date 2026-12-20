@@ -197,6 +197,23 @@ fn browse_rejects_photoshop_extendscript() {
 }
 
 #[test]
+fn browse_rejects_malformed_or_conflicting_script_sources() {
+    let mut session = Session::new();
+    for params in [
+        json!({"path": 7, "script": "file.new {}"}),
+        json!({"script": 7}),
+        json!({"path": " ", "steps": []}),
+        json!({"path": "missing.json", "steps": []}),
+        json!({"script": "file.new {}", "steps": []}),
+        json!({"path": "missing.json", "script": "file.new {}"}),
+        json!({"name": 7, "script": "file.new {}"}),
+    ] {
+        assert!(session.execute("file.scripts.browse", params).is_err());
+        assert!(session.documents().is_empty(), "invalid source selection must not execute a script");
+    }
+}
+
+#[test]
 fn recording_browse_script_captures_each_effect_once() {
     let mut s = Session::new();
     s.execute("file.new", json!({"width": 12, "height": 8})).unwrap();
