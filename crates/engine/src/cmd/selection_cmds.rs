@@ -287,13 +287,19 @@ fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
             Value::Array(values) if values.len() >= 2 => {
                 let x = values[0].as_f64().ok_or_else(|| bad("point x must be numeric".into()))?;
                 let y = values[1].as_f64().ok_or_else(|| bad("point y must be numeric".into()))?;
-                let pressure = values.get(2).and_then(Value::as_f64).unwrap_or(1.0);
+                let pressure = match values.get(2) {
+                    None => 1.0,
+                    Some(value) => value.as_f64().ok_or_else(|| bad("point pressure must be numeric".into()))?,
+                };
                 (x, y, pressure)
             }
             Value::Object(object) => {
                 let x = object.get("x").and_then(Value::as_f64).ok_or_else(|| bad("point x must be numeric".into()))?;
                 let y = object.get("y").and_then(Value::as_f64).ok_or_else(|| bad("point y must be numeric".into()))?;
-                let pressure = object.get("pressure").and_then(Value::as_f64).unwrap_or(1.0);
+                let pressure = match object.get("pressure") {
+                    None => 1.0,
+                    Some(value) => value.as_f64().ok_or_else(|| bad("point pressure must be numeric".into()))?,
+                };
                 (x, y, pressure)
             }
             _ => return Err(bad("each point must be [x,y,pressure?] or an object".into())),
