@@ -376,3 +376,13 @@ This pass covers the selection families together at the command boundary. It is 
 - No build, CI, APK or device verification was performed.
 - The command-level validation pass does not complete Photoshop-only AI/object-aware/refine-hair services or prove every toolbar gesture, keyboard modifier, options-bar control and menu command works end-to-end.
 - Next selection review should inspect remaining menu commands and UI-to-engine wiring as a matrix, then defer execution/device checks until the project-wide feature audit release gate is lifted.
+
+
+### Selection options-bar dispatch correction — 2026-12-20
+
+A source-level UI routing review found that `selection_specific_options()` already contained dedicated controls for Selection Brush and Adjustment Brush, but `is_selection_options_tool()` did not include either tool. As a result, the normal options-bar dispatcher could bypass those controls and fall through to the generic branch. This was a real dispatch omission, not merely a missing label.
+
+- Added `Tool::SelectionBrush` and `Tool::AdjustmentBrush` to the options-bar dispatch predicate so their existing dedicated controls are reachable through the normal desktop/mobile options strip.
+- Expanded the cross-theme options-bar regression inventory to include Quick Selection, Object Selection, Selection Brush and Adjustment Brush, in addition to the existing marquee/lasso tools.
+- Object Selection and Quick Selection retain their existing dedicated `retouch_ui::options_bar` path; the added inventory checks that those controls remain present across themes.
+- Regression source was authored but not run. No compile, test, build, CI, APK or Android-device verification was performed.
