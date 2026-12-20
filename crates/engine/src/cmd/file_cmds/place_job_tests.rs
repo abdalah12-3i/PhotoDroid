@@ -178,7 +178,7 @@ fn an_edit_during_a_place_job_discards_the_place() {
     assert_eq!(d.history.undo_label(), Some("Poke"));
 }
 
-/// Place parameter errors identify the actual command and reject malformed frame and memory-approval values.
+/// Place parameter errors identify the actual command and reject malformed frame, memory, fit and Smart Object options.
 #[test]
 fn place_parameter_errors_name_the_embedded_or_linked_command() {
     for (linked, command) in [
@@ -189,6 +189,8 @@ fn place_parameter_errors_name_the_embedded_or_linked_command() {
         for params in [
             json!({"approveHighMemory":"yes"}),
             json!({"frame":"not-a-frame"}),
+            json!({"fit":"yes"}),
+            json!({"smartObject":3}),
         ] {
             match place_bytes(&mut s, "input.png", gradient_png(8, 8), linked.clone(), &params) {
                 Err(EngineError::BadParams { cmd, .. }) => assert_eq!(cmd, command, "{params}"),
@@ -226,8 +228,9 @@ fn bad_input_as_a_place_job_fails_without_panicking() {
     }
     assert!(Arc::ptr_eq(&doc, &s.active().unwrap().doc), "a failed place changes nothing");
     assert_eq!(steps(&s), before);
-    // Params of the wrong type fall back to the defaults or are refused, but never panic.
-    let params = json!({"scale": "big", "center": "middle", "fit": "yes", "smartObject": 3});
+    // Malformed legacy geometry values remain non-panicking; boolean options are validated
+    // separately above and must not silently fall back to preferences.
+    let params = json!({"scale": "big", "center": "middle"});
     if let Ok(Started::Job(id)) = s.start_place_bytes("ok.png", good, None, params) {
         assert!(matches!(wait_event(&mut s, id).outcome, JobOutcome::Done(_)));
         assert!(s.undo());
