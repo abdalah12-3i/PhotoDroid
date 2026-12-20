@@ -73,8 +73,8 @@ pub(super) fn find_replace(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some(Value::Null) => "changeAll",
         Some(Value::String(action)) => action.as_str(),
         Some(_) => return Err(bad(cmd, "action must be find, change, changeFind or changeAll")),
-    };
-    if !matches!(action, "find" | "change" | "changeFind" | "changeAll") {
+    }.to_string();
+    if !matches!(action.as_str(), "find" | "change" | "changeFind" | "changeAll") {
         return Err(bad(cmd, format!("unknown action {action} (find|change|changeFind|changeAll)")));
     }
     let st = s.active().ok_or(EngineError::NoDocument)?;
