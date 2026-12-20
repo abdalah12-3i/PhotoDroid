@@ -223,14 +223,18 @@ pub struct ScriptEvents {
 fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.scriptEventsManager";
     let mut ev = s.prefs().script_events.clone();
-    if let Some(b) = p.get("enabled").and_then(Value::as_bool) {
-        ev.enabled = b;
+    if let Some(value) = p.get("enabled") {
+        ev.enabled = value.as_bool().ok_or_else(|| bad(cmd, "\"enabled\" must be a boolean"))?;
     }
-    if p.get("removeAll").and_then(Value::as_bool) == Some(true) {
-        ev.bindings.clear();
+    if let Some(value) = p.get("removeAll") {
+        let remove_all = value.as_bool().ok_or_else(|| bad(cmd, "\"removeAll\" must be a boolean"))?;
+        if remove_all {
+            ev.bindings.clear();
+        }
     }
-    if let Some(i) = crate::commands::int(p, "remove").filter(|v| *v >= 0) {
-        if (i as usize) >= ev.bindings.len() {
+    if let Some(value) = p.get("remove") {
+        let i = value.as_u64().ok_or_else(|| bad(cmd, "\"remove\" must be a non-negative integer"))?;
+        if i as usize >= ev.bindings.len() {
             return Err(bad(cmd, format!("no binding {i}")));
         }
         ev.bindings.remove(i as usize);
@@ -246,10 +250,17 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
         if !EVENTS.iter().any(|(id, _)| *id == event) {
             return Err(bad(cmd, format!("unknown event `{event}` ({})", EVENTS.map(|e| e.0).join("|"))));
         }
-        let script = a.get("script").and_then(Value::as_str).map(str::to_string);
+        let script = match a.get("script") {
+            Some(value) => {
+                let path = value.as_str().filter(|path| !path.trim().is_empty())
+                    .ok_or_else(|| bad(cmd, "\"script\" must be a non-empty file path"))?;
+                Some(path.to_string())
+            }
+            None => None,
+        };
         let steps = a.get("steps").cloned();
-        if script.is_none() && steps.is_none() {
-            return Err(bad(cmd, "add needs \"script\" (a file) or \"steps\" (an action)"));
+        if script.is_some() == steps.is_some() {
+            return Err(bad(cmd, "add needs exactly one of \"script\" (a file) or \"steps\" (an action)"));
         }
         if let Some(st) = &steps {
             check_known(&parse_steps(st, cmd)?, cmd)?;
@@ -261,7 +272,8 @@ fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
             .map(str::to_string)
             .unwrap_or_else(|| script.as_deref().map(file_name).unwrap_or_else(|| "Action".into()));
         ev.bindings.push(ScriptBinding { event: event.into(), script, steps, name });
-        if a.get("enable").and_then(Value::as_bool).unwrap_or(true) {
+        let enable = a.get("enable").map(|value| value.as_bool().ok_or_else(|| bad(cmd, "\"enable\" must be a boolean"))).transpose()?.unwrap_or(true);
+        if enable {
             ev.enabled = true;
         }
     }
