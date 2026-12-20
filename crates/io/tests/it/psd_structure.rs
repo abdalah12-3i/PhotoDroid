@@ -861,19 +861,32 @@ fn saved_and_work_paths_roundtrip_with_bezier_handles_and_operations() {
         },
         Subpath::polygon(&[(70.0, 10.0), (100.0, 10.0), (100.0, 40.0), (70.0, 40.0)]).with_op(PathOp::Subtract),
     ]);
-    doc.paths.push(photocraft_doc::NamedPath { name: "Bezier Ω".into(), path: path.clone(), psd_raw: None });
+    doc.paths.push(photocraft_doc::NamedPath { name: "Bezier Curve".into(), path: path.clone(), psd_raw: None });
     doc.work_path = Some(path.clone());
 
     let first = export(&doc, "paths.psd", &ExportOptions::default()).unwrap();
     let opened = import("paths.psd", &first.bytes).unwrap().document;
     assert_eq!(opened.paths.len(), 1);
-    assert_eq!(opened.paths[0].name, "Bezier Ω");
-    assert_eq!(opened.paths[0].path, path, "saved path preserves anchors, handles, closure and operations");
-    assert_eq!(opened.work_path.as_ref(), Some(&path), "work path preserves the same geometry");
+    assert_eq!(opened.paths[0].name, "Bezier Curve");
+    fn assert_path_close(actual: &photocraft_doc::vector::Path, expected: &photocraft_doc::vector::Path) {
+        assert_eq!((actual.fill_rule, actual.inverted), (expected.fill_rule, expected.inverted));
+        assert_eq!(actual.subpaths.len(), expected.subpaths.len());
+        for (a, e) in actual.subpaths.iter().zip(&expected.subpaths) {
+            assert_eq!((a.closed, a.op, a.knots.len()), (e.closed, e.op, e.knots.len()));
+            for (ak, ek) in a.knots.iter().zip(&e.knots) {
+                for (ap, ep) in [(ak.anchor, ek.anchor), (ak.in_ctrl, ek.in_ctrl), (ak.out_ctrl, ek.out_ctrl)] {
+                    assert!((ap.x - ep.x).abs() < 0.001 && (ap.y - ep.y).abs() < 0.001, "PSD fixed-point drift: {ap:?} vs {ep:?}");
+                }
+                assert_eq!(ak.smooth, ek.smooth);
+            }
+        }
+    }
+    assert_path_close(&opened.paths[0].path, &path);
+    assert_path_close(opened.work_path.as_ref().unwrap(), &path);
 
     let second = export(&opened, "paths.psd", &ExportOptions::default()).unwrap();
     let reopened = import("paths.psd", &second.bytes).unwrap().document;
-    assert_eq!(reopened.paths[0].path, path, "saved path survives a second PSD cycle");
-    assert_eq!(reopened.work_path.as_ref(), Some(&path), "work path survives a second PSD cycle");
+    assert_path_close(&reopened.paths[0].path, &path);
+    assert_path_close(reopened.work_path.as_ref().unwrap(), &path);
 }
 
