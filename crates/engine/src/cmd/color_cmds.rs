@@ -612,10 +612,6 @@ fn intent_or(p: &Value, default: Intent) -> Result<Intent> {
     }
 }
 
-fn bool_param(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
-}
-
 fn checked_bool_param(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(default),
@@ -1266,9 +1262,7 @@ fn color_settings(s: &mut Session, p: &Value) -> Result<Value> {
         ("bpc", &mut next.bpc),
         ("dither", &mut next.dither),
     ] {
-        if let Some(value) = checked_bool_param(p, key, *slot, cmd).map(Some)? {
-            *slot = value;
-        }
+        *slot = checked_bool_param(p, key, *slot, cmd)?;
     }
     if let Some(value) = string_value("intent")? {
         next.intent = Intent::parse(&value).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`intent` must be perceptual|relative|saturation|absolute".into() })?.id().to_string();
