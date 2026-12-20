@@ -270,7 +270,12 @@ pub(super) fn source(s: &Session, p: &Value, cmd: &str, gray: bool) -> Result<Ve
     if planes.is_empty() {
         return Err(bad(cmd, "the source has no channels"));
     }
-    if p.get("invert").and_then(Value::as_bool).unwrap_or(false) {
+    let invert = match p.get("invert") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`invert` must be a boolean")),
+    };
+    if invert {
         for pl in &mut planes {
             for v in pl.iter_mut() {
                 *v = 1.0 - *v;
@@ -294,9 +299,23 @@ pub enum Blending {
 
 impl Blending {
     pub fn parse(p: &Value) -> std::result::Result<Self, String> {
-        let name = p.get("blending").and_then(Value::as_str).unwrap_or("multiply");
-        let scale = p.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 2.0) as f32;
-        let offset = p.get("offset").and_then(Value::as_f64).unwrap_or(0.0).clamp(-255.0, 255.0) as f32 / 255.0;
+        let name = match p.get("blending") {
+            None | Some(Value::Null) => "multiply",
+            Some(Value::String(value)) => value.as_str(),
+            Some(_) => return Err("`blending` must be a blend mode name".into()),
+        };
+        let number = |key: &str, default: f64, min: f64, max: f64| -> std::result::Result<f32, String> {
+            match p.get(key).filter(|v| !v.is_null()) {
+                None => Ok(default as f32),
+                Some(value) => {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                        .ok_or_else(|| format!("`{key}` must be between {min} and {max}"))?;
+                    Ok(n as f32)
+                }
+            }
+        };
+        let scale = number("scale", 1.0, 1.0, 2.0)?;
+        let offset = number("offset", 0.0, -255.0, 255.0)? / 255.0;
         match name.to_ascii_lowercase().as_str() {
             "add" => Ok(Blending::Add { scale, offset }),
             "subtract" => Ok(Blending::Subtract { scale, offset }),
