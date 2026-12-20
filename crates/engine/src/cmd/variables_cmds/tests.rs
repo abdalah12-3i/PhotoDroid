@@ -747,3 +747,84 @@ fn variables_dialog_commit_rejects_bad_pixel_replacement_without_partial_state()
     assert_eq!(s.active().unwrap().history.past_len(), before_history);
     assert_eq!(text_of(&s, title), before_text);
 }
+
+
+#[test]
+fn variables_reject_malformed_pixel_definition_options_and_data_values() {
+    let (mut s, photo, _, title) = session();
+    for def in [
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "method": 7}),
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "align": 7}),
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "clip": "yes"}),
+        json!({"name": "photo", "layer": photo.0, "type": "mystery"}),
+    ] {
+        assert!(s.execute("image.variables.define", json!({"defs": [def]})).is_err());
+        assert!(doc(&s).variables.defs.is_empty());
+    }
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    for params in [
+        json!({"dataSets": [{"name": "Bad", "values": "not-an-array"}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "visibility", "value": true}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "missing", "kind": "text", "value": "x"}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": []}], "append": "yes"}),
+    ] {
+        assert!(s.execute("image.variables.dataSets", params).is_err());
+        assert!(doc(&s).variables.data_sets.is_empty());
+    }
+}
+
+#[test]
+fn variables_dialog_commit_rejects_malformed_values_arrays() {
+    let (mut s, _, _, title) = session();
+    let error = s.execute("image.variables.commit", json!({
+        "defs": [{"name": "headline", "layer": title.0, "type": "textReplacement"}],
+        "dataSets": [{"name": "Bad", "values": "not-an-array"}]
+    })).unwrap_err().to_string();
+    assert!(error.contains("values must be an array"), "{error}");
+    assert!(doc(&s).variables.defs.is_empty());
+    assert!(doc(&s).variables.data_sets.is_empty());
+}
+
+#[test]
+fn variable_import_rejects_bad_delimiters_and_visibility_cells() {
+    let (mut s, _, badge, _) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "showBadge", "layer": badge.0, "type": "visibility"}
+    ]})).unwrap();
+    let dir = tmp("bad-csv-options");
+    let csv = format!("{dir}/input.csv");
+    std::fs::write(&csv, "DataSet,showBadge\nRow,maybe\n").unwrap();
+    for delimiter in [json!(42), json!("::")] {
+        assert!(s.execute("file.import.variableDataSets", json!({"path": csv, "delimiter": delimiter})).is_err());
+    }
+    let error = s.execute("file.import.variableDataSets", json!({"path": csv})).unwrap_err().to_string();
+    assert!(error.contains("invalid visibility value"), "{error}");
+    assert!(doc(&s).variables.data_sets.is_empty());
+}
+
+#[test]
+fn data_set_apply_and_export_reject_malformed_selectors_and_options() {
+    let (mut s, _, _, title) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    s.execute("image.variables.dataSets", json!({"dataSets": [
+        {"name": "First", "values": [{"variable": "headline", "kind": "text", "value": "Hello"}]}
+    ]})).unwrap();
+    assert!(s.execute("image.applyDataSet", json!({"name": 7, "index": 0})).is_err());
+    assert!(s.execute("image.applyDataSet", json!({"index": "0"})).is_err());
+
+    let dir = tmp("bad-export-options");
+    for params in [
+        json!({"dir": dir, "format": 7}),
+        json!({"dir": dir, "dataSets": ["First", 7]}),
+        json!({"dir": dir, "dataSets": "First"}),
+        json!({"dir": dir, "naming": 7}),
+        json!({"dir": "   "}),
+    ] {
+        assert!(s.execute("file.export.dataSetsAsFiles", params).is_err());
+    }
+    assert!(!std::path::Path::new(&dir).exists(), "invalid options must fail before output creation");
+}
