@@ -402,6 +402,8 @@ fn selection_specific_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: 
             widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_hardness, 0.0..=100.0, "%", 66.0);
             opt_label(ui, tl!("Opacity"));
             widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_opacity, 0.0..=100.0, "%", 66.0);
+            opt_label(ui, tl!("Flow"));
+            widgets::value_field(ui, &mut app.ui.tool_options.adjustment_brush_flow, 0.0..=100.0, "%", 66.0);
             widgets::checkbox(ui, &mut app.ui.tool_options.adjustment_brush_erase, tl!("Erase"));
             // The adjustment itself is edited in the selected adjustment layer's Properties
             // editor. Keep that workflow one tap away from the brush options, especially on
