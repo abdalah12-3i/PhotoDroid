@@ -27,7 +27,7 @@ pub(crate) fn channel_mask<'a>(doc: &'a Document, v: &Value) -> Option<&'a Surfa
 /// the additions saturate too — `area: [1e30, 0, 1e30, 10]` is a whole-canvas window, not an
 /// overflow (it panicked in debug builds before the `saturating_add`).
 fn rect_param(p: &Value, key: &str, cmd: &str) -> Result<Rect> {
-    let a = p.get(key).and_then(Value::as_array).ok_or_else(|| bad(cmd, format!("`{key}` must be [x, y, w, h]")))?;
+    let a = p.get(key).and_then(Value::as_array).filter(|a| a.len() == 4).ok_or_else(|| bad(cmd, format!("`{key}` must be exactly [x, y, w, h]")))?;
     let n = |i: usize| {
         a.get(i)
             .and_then(Value::as_f64)
@@ -165,7 +165,12 @@ fn sampling_strokes(p: &Value, cmd: &str, budget: &mut usize) -> Result<Vec<phot
     edits_param(p, "samplingStrokes", cmd)?
         .iter()
         .map(|e| {
-            let add = match e.get("mode").and_then(Value::as_str).unwrap_or("add") {
+            let mode = match e.get("mode") {
+                None | Some(Value::Null) => "add",
+                Some(Value::String(mode)) => mode.as_str(),
+                Some(_) => return Err(bad(cmd, "a sampling stroke mode must be add or subtract")),
+            };
+            let add = match mode {
                 "add" => true,
                 "subtract" => false,
                 o => return Err(bad(cmd, format!("unknown stroke mode `{o}` (add|subtract)"))),
