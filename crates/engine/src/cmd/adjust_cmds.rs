@@ -612,31 +612,28 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
     // Validate the stroke before creating a layer, so malformed point input cannot leave an empty
     // adjustment layer behind.
     super::brush_cmds::parse_points(p, CMD)?;
-    let adjustment_params = p.get("adjustment").cloned().unwrap_or_else(|| json!({}));
+    let adjustment_params = p.get("adjustment").filter(|v| !v.is_null());
     let mode = s.active().map_or(ColorMode::Rgb, |d| d.doc.mode);
-    let adjustment = crate::adjust_params::from_params(kind, &adjustment_params, None, mode)?;
-
-    let reusable = s.active().and_then(|st| {
+    let active_adjustment = s.active().and_then(|st| {
         let id = st.active_layer?;
         let layer = st.doc.layer(id)?;
         match &layer.content {
             LayerContent::Adjustment(current)
-                if super::adjust_params::adjustment_kind(current) == kind && layer.mask.is_some() => Some(()),
+                if super::adjust_params::adjustment_kind(current) == kind && layer.mask.is_some() => Some((id, current.clone())),
             _ => None,
         }
-    }).is_some();
+    });
+    // Do not reset Properties-panel edits on every subsequent brush stroke. Parameters are only
+    // merged when the caller explicitly supplies them; the UI normally leaves them in Properties.
+    let adjustment = match (adjustment_params, active_adjustment.as_ref()) {
+        (Some(params), Some((_, current))) => crate::adjust_params::from_params(kind, params, Some(current), mode)?,
+        (Some(params), None) => crate::adjust_params::from_params(kind, params, None, mode)?,
+        (None, Some((_, current))) => current.clone(),
+        (None, None) => crate::adjust_params::from_params(kind, &json!({}), None, mode)?,
+    };
 
-    if !reusable {
-        let mut layer_params = adjustment_params.as_object().cloned().unwrap_or_default();
-        layer_params.insert("__brushMask".into(), Value::Bool(true));
-        super::adjust_params::new_adjustment(s, adjustment.clone(), &Value::Object(layer_params), CMD)?;
-    } else if let Some(id) = s.active().and_then(|st| st.active_layer) {
-        // Keep the active adjustment editable while allowing the options bar to change its type
-        // parameters between strokes. Avoid a redundant history entry when nothing changed.
-        let changed = s.active().and_then(|st| st.doc.layer(id)).is_some_and(|layer| {
-            matches!(&layer.content, LayerContent::Adjustment(current) if current != &adjustment)
-        });
-        if changed {
+    if let Some((id, current)) = active_adjustment {
+        if current != adjustment {
             s.edit("Modify Adjustment", |doc, _| {
                 let layer = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
                 let LayerContent::Adjustment(current) = &mut layer.content else {
@@ -646,6 +643,10 @@ fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
                 Ok(())
             })?;
         }
+    } else {
+        let mut layer_params = adjustment_params.and_then(Value::as_object).cloned().unwrap_or_default();
+        layer_params.insert("__brushMask".into(), Value::Bool(true));
+        super::adjust_params::new_adjustment(s, adjustment.clone(), &Value::Object(layer_params), CMD)?;
     }
 
     let erase = p.get("erase").and_then(Value::as_bool).unwrap_or(false);
