@@ -58,7 +58,7 @@ fn validate_print_params(p: &Value, cmd: &str) -> Result<()> {
         }
     }
     for key in ["top", "left", "bleed"] {
-        if let Some(value) = p.get(key).filter(|value| !value.is_null()) {
+        if let Some(value) = p.get(key).filter(|value| key != "bleed" || !value.is_null()) {
             if !value.as_f64().is_some_and(|n| n.is_finite() && (key != "bleed" || n >= 0.0)) {
                 return Err(bad(cmd, format!("`{key}` must be a finite number{}", if key == "bleed" { " greater than or equal to zero" } else { "" })));
             }
@@ -1038,7 +1038,7 @@ pub fn layout(doc: &Document, p: &Value, cmd: &str) -> Result<PrintLayout> {
         // Top / left in inches from the paper's top-left corner (Photoshop's Position fields).
         let position = |key: &str| -> Result<f64> {
             let value = match p.get(key) {
-                None | Some(Value::Null) => 0.0,
+                None => 0.0,
                 Some(v) => v.as_f64().ok_or_else(|| bad(cmd, "print positions must be finite numbers in inches"))?,
             };
             if !value.is_finite() || value.abs() > MAX_POSITION_INCHES {
