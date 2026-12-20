@@ -861,3 +861,34 @@ The Type pointer path otherwise routes creation, area type and text-on-path thro
 | Eraser / Background Eraser / Magic Eraser | Yes | Yes, across related test files | No | No |
 
 No test, build, CI job, APK installation, or device interaction was performed as part of this source audit.
+
+## Retouch / selection deep pass — 2026-12-20
+
+**Source reviewed (not test-run):**
+- UI: `tools/retouch_ui.rs`, `tools/lasso_ui.rs`, `tools/magnetic_lasso_ui.rs`, `tools/object_finder.rs`, and `tools/retouch_ui/tests.rs`.
+- Engine: `cmd/retouch_cmds.rs` and its Clone/Healing/Patch/Content-Aware Move/Remove implementations; `cmd/selection_cmds.rs`.
+
+### Confirmed source paths
+
+- Clone Stamp and Healing Brush carry sampled source/offset, aligned behavior, sample-layer choice, blend mode, target and pattern-preview wrapping through their engine commands. UI tests cover brush hardness/opacity/flow, source refusal, sample-all forwarding, mask targets and live-vs-commit behavior.
+- Spot Healing, Remove, Patch, Content-Aware Move, Red Eye, Blur, Sharpen, Smudge, Dodge, Burn, Sponge, History Brush and Art History Brush have distinct command registrations and journaled engine routes.
+- Remove supports deferred multi-stroke collection, per-stroke brush snapshots, tint preview, Enter commit, Escape cancel and target-identity invalidation. Tests cover these behaviors, including preserving the original target when layer/channel/mask targeting changes.
+- Patch and Content-Aware Move route lasso creation vs dragging an existing selection, selection replacement/visibility, document-stale cancellation, bounded movement, content-aware settings, and optional transform-on-drop. Their engine implementations include bounded/coarse preview paths and background jobs.
+- Object Selection uses Object Finder for click selection when enabled, Quick Selection dab when disabled, and rectangle selection for larger drags. Combine modes and Sample All Layers are forwarded. Select Subject uses the active selection tool's combine mode.
+- Lasso and Magnetic Lasso have explicit vertex/point editing, undo-last-point, close/commit/cancel and stale-document handling. Magnetic Lasso includes edge tracing, live fastening, freehand segments and keyboard operations.
+- Selection engine commands include Magic Wand parameter validation and asynchronous region finding, pressure-aware Selection Brush coverage with memory/work caps, Color Range, selection modification, lasso and grow-similar paths. Engine command specs journal document selection changes.
+
+### Concrete defect fixed
+
+The deferred Remove commit previously removed queued strokes and cleared their preview **before** calling `paint.remove`. If the engine rejected the command (for example, the target layer became pixel-locked without changing target identity), the user's queued work was lost.
+
+**Source fix committed:** `remove_pending_commit` now keeps the pending strokes, tint and original target until `paint.remove` accepts the job. It clears the queue only on success; on refusal it reports the error and leaves the queue available for correction/retry.
+
+**Regression test source added:** `rejected_queued_remove_keeps_strokes_available_for_retry` locks the same target after queuing a stroke and asserts that a rejected commit preserves the stroke queue and preview. This test has **not** been executed.
+
+### Remaining limitations / deferred verification
+
+- Object Finder's asynchronous hover preview and click commit need device testing under rapid pointer movement, tool switching, and document changes.
+- Heavy selection/retouch jobs need cancellation, progress, memory and thermal/performance checks on the target Android device.
+- Preview/commit pixel parity and visual quality for content-aware operations cannot be established from source inspection alone.
+- Tests listed in the repository remain test-source evidence only. No tests, build, CI, APK installation or device checks were run.
