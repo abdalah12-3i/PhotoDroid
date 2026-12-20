@@ -178,7 +178,25 @@ fn csv_fields_preserve_unicode_and_quoting() {
         ("plain,\"with, comma\",\"a\"\"b\",,", b',', vec!["plain", "with, comma", "a\"b", "", ""]),
         ("", b',', vec![""]),
     ] {
-        assert_eq!(split_csv(line, delimiter), expected, "{line:?}");
+        assert_eq!(split_csv(line, delimiter, "test").unwrap(), expected, "{line:?}");
+    }
+}
+
+#[test]
+fn csv_import_rejects_malformed_quotes_and_ragged_rows_without_mutating_data_sets() {
+    let (mut s, _photo, _badge, _title) = session();
+    s.execute("image.variables.dataSets", json!({"dataSets": [{"name": "Existing", "values": []}]})).unwrap();
+    for text in [
+        "headline\n\"unterminated",
+        "headline\nplain\"quote",
+        "headline\n\"closed\"junk",
+        "headline,caption\nonly-one-cell",
+        "headline\n\"first\nsecond",
+    ] {
+        let before = s.active().unwrap().doc.clone();
+        assert!(import_data_sets_text(&mut s, text, &json!({})).is_err(), "{text:?}");
+        assert!(Arc::ptr_eq(&before, &s.active().unwrap().doc), "invalid CSV must not replace existing data sets");
+        assert_eq!(doc(&s).variables.data_sets[0].name, "Existing");
     }
 }
 
