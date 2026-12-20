@@ -191,6 +191,12 @@ fn place_parameter_errors_name_the_embedded_or_linked_command() {
             json!({"frame":"not-a-frame"}),
             json!({"fit":"yes"}),
             json!({"smartObject":3}),
+            json!({"scale":"large"}),
+            json!({"scale":0}),
+            json!({"scale":-25}),
+            json!({"center":"middle"}),
+            json!({"center":[12]}),
+            json!({"center":[12,"x"]}),
         ] {
             match place_bytes(&mut s, "input.png", gradient_png(8, 8), linked.clone(), &params) {
                 Err(EngineError::BadParams { cmd, .. }) => assert_eq!(cmd, command, "{params}"),
@@ -228,12 +234,16 @@ fn bad_input_as_a_place_job_fails_without_panicking() {
     }
     assert!(Arc::ptr_eq(&doc, &s.active().unwrap().doc), "a failed place changes nothing");
     assert_eq!(steps(&s), before);
-    // Malformed legacy geometry values remain non-panicking; boolean options are validated
-    // separately above and must not silently fall back to preferences.
-    let params = json!({"scale": "big", "center": "middle"});
-    if let Ok(Started::Job(id)) = s.start_place_bytes("ok.png", good, None, params) {
-        assert!(matches!(wait_event(&mut s, id).outcome, JobOutcome::Done(_)));
-        assert!(s.undo());
+    // Invalid placement geometry is rejected before a background job can silently use defaults.
+    for params in [
+        json!({"scale": "big"}),
+        json!({"center": "middle"}),
+        json!({"center": [12, "x"]}),
+    ] {
+        assert!(matches!(
+            s.start_place_bytes("ok.png", good.clone(), None, params),
+            Err(EngineError::BadParams { cmd, .. }) if cmd == "file.placeEmbedded"
+        ));
     }
     assert_eq!(steps(&s), before);
     assert_eq!(s.active().unwrap().doc.layers.len(), 1);
