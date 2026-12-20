@@ -909,3 +909,37 @@ No tests, builds, APKs or workflows were run. The source review does not establi
 
 
 - Final source re-read after the touch sweep confirms Shape Gradient now sizes both Recent and saved preset swatches, style selectors, and its selected colour field for phone use; Crop Straighten's ruler control is also finger-sized. No test or build was run.
+
+
+### Layer-mask and Channels engine source review — 2026-12-20
+
+This pass follows the phone hit-target sweep and continues the Phase 1 tool/command audit. It is source inspection only; it does not claim compilation, test execution or device verification.
+
+#### Confirmed source behavior
+
+- Channel target routing is explicit rather than inferred from a broad command prefix. The engine distinguishes layer pixels, pixel masks, smart-filter masks, Quick Mask and saved alpha/spot channels; commands that should follow the Channels panel are maintained in an allow-list.
+- Target injection covers the active alpha channel, Quick Mask, layer mask, filter mask and multi-selected native colour channels. Filter-mask routing excludes commands that operate on the smart object itself or create a new layer/filter.
+- Painting, retouching, fill, filters, adjustments, copy/cut/paste and the supported rotate/flip operations have explicit channel/mask routing entries. The engine checks that a target mask exists before commands that edit it.
+- Layer-mask view supports grayscale and red-overlay modes for both layer masks and smart-filter masks. It is view state rather than a document-history edit; it is cleared when its layer or mask is no longer active/valid. Pixel commands while the mask is shown are routed to that mask.
+- Layer-mask density and feather are non-destructive properties: the command validates ranges and stale-document identity, preserves mask pixels, and records a history edit only when the values change.
+- Save Selection creates or updates alpha channels with Replace/Add/Subtract/Intersect. Load Selection resolves named/indexed channels and supported pixel/mask sources, supports inversion and selection-combine modes, and records an undoable selection change.
+- Quick Mask has explicit enter/exit history operations and preserves the distinction between an untouched empty start and a fully selected mask.
+
+#### Existing source regression coverage
+
+- Channel tests cover save/load selection combinations, inversion, alpha and spot-channel management, channel visibility/target remapping, Quick Mask round trips, RGB/CMYK tone semantics, Apply Image/Calculations, pixel-vs-mask targeting, clear operations and undo.
+- Layer-mask view tests cover display modes, view-only history behavior, mask-pixel preservation, painting into the shown mask, invalidated views, vector-mask selection loading and overlay toggling.
+- Layer-mask property tests cover pixel preservation, rendered-edge updates, undo/redo at 8/16/32-bit sample depths, slider gesture coalescing, malformed parameters, missing masks and stale documents.
+- The Layers list query has dedicated tests for tree order/IDs/names/kinds/nesting and for being read-only; this does not validate the full set of layer mutations.
+
+#### Audit classification and remaining work
+
+| Area | Current audit state | Remaining verification |
+|---|---|---|
+| Channels target/view and saved selections | Implemented — source reviewed | Run regression tests; verify touch targeting, channel-row visibility and mask/channel painting on Android; verify large-document memory and all supported colour modes. |
+| Layer-mask view and display options | Implemented — source reviewed | Run tests; verify thumbnail gestures, overlay controls, filter-mask routing and view invalidation on device. |
+| Layer-mask density/feather | Implemented — source reviewed | Run 8/16/32-bit and undo/redo tests; compare rendered feathering with Apply Mask and export output. |
+| Layers tree query | Implemented — source reviewed | Audit layer mutation commands separately: multi-select, reorder, groups, clipping, links, locks, effects, smart objects and undo. |
+| Vector masks and smart-filter masks | Existing — source reviewed | Trace each paint/fill/filter/transform command against the intended mask target and test unsupported operations' feedback. |
+
+No builds, tests, APKs or workflows were run. This follows the release gate: verification remains deferred until the feature audit is complete. The next source-review pass is the full Layers command family, especially multi-layer targeting, group/clip semantics, reorder/duplicate/merge behavior and undo/redo.
