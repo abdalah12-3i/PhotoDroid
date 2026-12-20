@@ -340,3 +340,37 @@ The next Smart Object implementation pass should target one of those unverified 
 - Grow and Similar now validate explicit tolerance as numeric, finite, and 0..255, and `sampleAllLayers` as boolean. Omitted values keep their existing defaults.
 - Added test source for malformed inputs, no-history/no-selection-mutation behavior, and documented tolerance boundaries. Magic Wand tests are registered in a dedicated module; Grow/Similar tests are added to the existing selection command tests.
 - These changes harden command parameter handling only. They do not prove UI gesture integration, algorithmic parity with Photoshop, or device behavior. Tests have been authored but not run.
+
+
+### Selection-tool parameter integrity pass — 2026-12-20
+
+This pass covers the selection families together at the command boundary. It is source work and authored regression coverage only; no test, build, CI, APK or Android device run was performed.
+
+#### Source changes
+
+- **Quick Selection:** point samples must now be a non-empty list of finite, bounded `[x, y]` pairs (maximum 100,000); malformed samples are rejected instead of silently discarded. Size, combine mode, Enhance Edge and Sample All Layers are type/range checked before the selection job starts.
+- **Object Selection:** explicit point and rectangle payloads are validated strictly. Rectangles require exactly four finite numeric values; negative width/height remain supported and are normalized. Point coordinates are bounded. Combine mode and Sample All Layers are validated for both point and rectangle paths.
+- **Select Subject:** combine mode and Sample All Layers are checked before cache lookup or segmentation.
+- **Focus Area:** range/noise are finite and within 0..1; Sample All Layers and combine mode are strict booleans/enums rather than permissive defaults.
+- **Select Sky:** threshold/softness are finite and within 0..100; Sample All Layers and combine mode are validated.
+- **Isolate Layers:** an explicitly supplied `on` must be boolean; malformed values no longer silently toggle the filter.
+- **Transform Selection:** explicit frames, quadrilaterals, matrices, affine parameters and interpolation names are validated before mutation. Invalid numeric types, non-finite/out-of-range coordinates, malformed matrix/quad shapes, unsupported interpolation labels and invalid frame dimensions are refused. Existing documented bicubic aliases and negative scale semantics remain supported.
+
+#### Regression source added
+
+- Smart-selection tests exercise malformed Quick Selection points/options, malformed Object Selection point/rect/mode/sample flags, malformed Subject and Focus Area options, and confirm rejected requests leave document/history unchanged.
+- Boundary tests cover Quick Selection's minimum brush size, the documented `new` alias, negative Object Selection rectangles and Focus Area range/noise endpoints.
+- Select-extra tests cover invalid Sky/Isolate Layers options and malformed Transform Selection frames, matrices, quads, affine values and interpolation, checking document/history atomicity.
+
+#### Existing selection coverage reviewed
+
+- Marquee UI source already has focused regression suites for rectangular/elliptical marquee modifiers, fixed-size selection, square constraints, one-row/one-column marquee movement and touch/pointer interactions.
+- Lasso/Polygonal Lasso, Selection Brush, Magic Wand, Color Range, Grow/Similar, Select and Mask, channels/save-load selection and Transform Selection have existing source tests and prior validation work recorded above.
+- The UI suites are source evidence, not proof that every tool/option combination is correct on Android. This pass did not add new marquee gesture behavior or claim full parity.
+
+#### Remaining verification and implementation boundary
+
+- No tests were run. All new tests are authored source only; compilation is not confirmed.
+- No build, CI, APK or device verification was performed.
+- The command-level validation pass does not complete Photoshop-only AI/object-aware/refine-hair services or prove every toolbar gesture, keyboard modifier, options-bar control and menu command works end-to-end.
+- Next selection review should inspect remaining menu commands and UI-to-engine wiring as a matrix, then defer execution/device checks until the project-wide feature audit release gate is lifted.
