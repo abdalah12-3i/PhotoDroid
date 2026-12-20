@@ -85,8 +85,8 @@ pub struct Link {
     picking: Arc<AtomicBool>,
     /// A Save As dialog waiting for the system create-document picker, with the suggested name.
     pending_save: Arc<Mutex<Option<(FileDialogReply, String)>>>,
-    /// Display name -> content URI chosen in the Save As picker, so the write that follows the
-    /// dialog (and later plain Saves of that name) go to the user's chosen location.
+    /// Virtual document path -> content URI chosen in the Save As picker. The virtual path has
+    /// a unique URI token and the original basename, so duplicate filenames cannot collide.
     save_targets: Arc<Mutex<HashMap<String, String>>>,
     /// The transparent Android IME view is active, so its event queue needs regular frames.
     keyboard: Arc<AtomicBool>,
@@ -175,9 +175,12 @@ impl Link {
             reply.send(None);
             return;
         }
-        let chosen = if name.is_empty() { suggested } else { protocol::file_name(&name) };
-        locked(&self.save_targets).insert(chosen.clone(), uri);
-        reply.send(Some(FileDialogAnswer::SaveTo(chosen)));
+        let display_name = if name.is_empty() { suggested } else { protocol::file_name(&name) };
+        // Keep the selected URI distinct even when two documents have the same basename in
+        // different provider folders. The basename still carries the extension for the exporter.
+        let target_path = protocol::save_target_path(&display_name, &uri);
+        locked(&self.save_targets).insert(target_path.clone(), uri);
+        reply.send(Some(FileDialogAnswer::SaveTo(target_path)));
     }
 
     fn start_picker(&self) {
@@ -404,7 +407,7 @@ struct Saver {
     staging: PathBuf,
     index: PathBuf,
     saved: RefCell<HashMap<String, String>>,
-    /// Display name -> content URI from the Save As picker (shared with the dialog service).
+    /// Virtual document path -> content URI from the Save As picker (shared with the dialog service).
     targets: Arc<Mutex<HashMap<String, String>>>,
 }
 
@@ -416,11 +419,14 @@ impl Saver {
 
     fn save(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
         let name = protocol::file_name(path);
-        // A name the user placed with the Save As picker: write to that exact URI instead of
-        // the default Projects/Output folder, with no storage permission involved.
-        let target = locked(&self.targets).get(&name).cloned();
+        // The exact virtual path identifies the picker URI, including after a restart when the
+        // mapping has been reloaded from the export index. Never key this by basename alone.
+        let target = locked(&self.targets).get(path).cloned().or_else(|| self.saved.borrow().get(path).cloned());
         if let Some(uri) = target {
-            return self.save_to_uri(&name, &uri, bytes);
+            return self.save_to_uri(path, &name, &uri, bytes);
+        }
+        if protocol::is_save_target_path(path) {
+            return Err(format!("{name} could not be saved: its Save As destination is unavailable; use Save As again"));
         }
         let command = if protocol::is_project_file(&name) { "save_project" } else { "save_output" };
         // Reuse the bare-name key within this folder; replace its previous copy only after the
@@ -429,14 +435,21 @@ impl Saver {
     }
 
     /// Write to the exact content URI the user picked in the Save As picker.
-    fn save_to_uri(&self, name: &str, uri: &str, bytes: &[u8]) -> Result<(), String> {
+    fn save_to_uri(&self, key: &str, name: &str, uri: &str, bytes: &[u8]) -> Result<(), String> {
         let staged = self.stage(name, bytes)?;
         let staged_path = staged.to_string_lossy().into_owned();
         let argument = protocol::join_fields(&[name, protocol::mime_type(name), staged_path.as_str(), uri]);
         let reply = platform::call("save_to_uri", &argument);
         let _ = std::fs::remove_file(&staged);
         protocol::parse_reply(&reply?).map_err(|e| format!("{name} could not be saved: {e}"))?;
-        self.saved.borrow_mut().insert(name.to_string(), uri.to_string());
+        // Persist the virtual-path mapping so ordinary Save and recovered documents keep the
+        // same exact provider destination across launches.
+        let mut saved = self.saved.borrow_mut();
+        saved.insert(key.to_string(), uri.to_string());
+        let index = protocol::format_index(&saved);
+        if let Err(e) = write_atomic(&self.index, index.as_bytes()) {
+            log::warn!("could not remember where {name} was saved: {e}");
+        }
         Ok(())
     }
 
@@ -542,6 +555,27 @@ mod tests {
         let restarted = Saver::new(dirs.staging(), index, Arc::default());
         assert_eq!(restarted.saved.borrow().get("cat.psd").map(String::as_str), Some("content://media/new"));
         assert_eq!(std::fs::read_to_string(old).unwrap(), "old index remains untouched");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_save_as_basenames_keep_distinct_persisted_destinations() {
+        let dir = std::env::temp_dir().join(format!("photodroid-android-duplicate-saveas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = dir.join("exports.txt");
+        let first = protocol::save_target_path("cat.psd", "content://provider/tree/one/document/7");
+        let second = protocol::save_target_path("cat.psd", "content://provider/tree/two/document/9");
+        let saver = Saver::new(dir.join("staging"), index.clone(), Arc::default());
+        saver.saved.borrow_mut().insert(first.clone(), "content://provider/tree/one/document/7".into());
+        saver.saved.borrow_mut().insert(second.clone(), "content://provider/tree/two/document/9".into());
+        write_atomic(&index, protocol::format_index(&saver.saved.borrow()).as_bytes()).unwrap();
+
+        let restarted = Saver::new(dir.join("staging"), index, Arc::default());
+        assert_eq!(restarted.saved.borrow().get(&first).map(String::as_str), Some("content://provider/tree/one/document/7"));
+        assert_eq!(restarted.saved.borrow().get(&second).map(String::as_str), Some("content://provider/tree/two/document/9"));
+        assert_eq!(protocol::file_name(&first), "cat.psd");
+        assert_eq!(protocol::file_name(&second), "cat.psd");
         let _ = std::fs::remove_dir_all(dir);
     }
 
