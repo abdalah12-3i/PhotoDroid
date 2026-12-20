@@ -557,7 +557,7 @@ pub(super) fn shape_edit(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("op").is_some_and(|v| !v.is_string()) {
         return Err(bad(CMD, "`op` must be a path operation name"));
     }
-    if let Some(value) = p.get("fillRule") {
+    if let Some(value) = p.get("fillRule").filter(|v| !v.is_null()) {
         let rule = value.as_str().ok_or_else(|| bad(CMD, "`fillRule` must be nonzero or evenodd"))?;
         if !matches!(rule.to_ascii_lowercase().as_str(), "evenodd" | "even-odd" | "even_odd" | "nonzero" | "non-zero" | "non_zero") {
             return Err(bad(CMD, "`fillRule` must be nonzero or evenodd"));
