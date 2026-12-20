@@ -935,3 +935,39 @@ The File/Image menu shell previously called `commit_crop`, which swallowed an en
 - Open/Save/Save As/Export/Place/Print must still be exercised through actual Android pickers/providers and Windows file dialogs, including failures, overwrite/cancel, and same-name targets.
 - Transform and crop precision, stylus/touch hit regions, and preview-vs-commit visual parity remain device/runtime checks.
 - No tests, builds, CI, APK install, or device checks were run.
+
+
+## Layer / Type / Select / Filter menu deep pass — 2026-12-20
+
+**Source inspected (no tests executed):**
+- Menu catalogue and routing: `menu_catalog.rs`, `menus/enable_rules.rs`, `menus/invoke.rs`, `menus/tests.rs`, and `menus/parity.rs`.
+- Layer engine commands: `cmd/layer_menu_cmds.rs` and related layer command families in the engine registry; layer-specific multi-selection, Background, mask, rasterize, clipping and style enablement rules were traced.
+- Type engine/UI: `cmd/type_cmds.rs`, `type_area_cmds.rs`, `type_extra_cmds.rs`, `type_styles_cmds.rs`, `type_styles_cmds/tests.rs`, `menus/invoke.rs`, and the Type panel shell route.
+- Select engine/UI: `cmd/selection_cmds.rs`, `cmd/select_extra_cmds.rs`, menu shell handlers and selection-menu parity tests.
+- Filter engine/UI: `engine/src/filters.rs`, `cmd/smart_cmds/filters.rs`, menu shell routing for Camera Raw, Liquify/distortion, Wide Angle and plug-ins, plus the filter dialog and preview path.
+
+### Menu catalogue and routing findings
+
+- Current catalogue rows: Layer **204**, Type **84**, Select **32**, Filter **79**. These are catalogue rows, not counts of fully implemented features.
+- Layer commands are split between engine command specs and explicit shell/dialog handlers. The enablement layer adds Background restrictions, selected-layer-aware applicability, layer-kind checks, mask availability, rasterize eligibility, hidden-layer checks and multi-layer behavior. The menu invocation path falls through to the engine registry unless a shell handler owns the interaction.
+- Type commands are split between engine text operations and UI-owned editing/panel actions. The Type shell route applies the active text selection/range to formatting commands, while explicit layer/range parameters remain available to automation. Character/Paragraph style operations use a shared target resolver and history-backed commit path.
+- Select has separate engine paths for selection masks, modification, Grow/Similar, Color Range, Sky, Isolate Layers and Transform Selection. Find Layers and Select and Mask are shell/panel actions; Color Range opens its dialog when invoked without parameters and executes the engine command when parameters are supplied.
+- Filter's engine registry currently contains **31 parameterized filter operations plus Last Filter**. Camera Raw, Liquify, Puppet/Perspective Warp, Adaptive Wide Angle, plug-ins and related dialogs are intercepted by dedicated shell routes. The remaining catalogue entries without a live engine or shell route stay disabled; catalogue presence alone is not evidence of implementation.
+- Select Color Range's `detectFaces` parameter is explicitly documented by the engine as unavailable and refused; it must not be presented as a working feature.
+- The parity module's 663-item floor remains only a non-regression threshold. No fresh parity count was produced because tests were not run.
+
+### Concrete defect fixed: Type style queries swallowed target errors
+
+The Type Character/Paragraph style `current` helper previously converted `target_ranges` failures into `None` with `.ok()?`. As a result, a style-list request with an invalid explicit layer could return success with a null current-style value instead of reporting the invalid target.
+
+**Source fix committed:** `current` now returns `Result<Option<Value>>`; an ordinary empty type-layer selection still returns `None`, while target resolution failures propagate to the calling list/apply/clear/redefine command. All callers now propagate that result.
+
+**Regression test source added:** `style_list_propagates_invalid_explicit_layer_instead_of_returning_no_current_style` verifies that requesting the style list for a nonexistent named layer returns the original target-resolution error. The test has **not** been executed.
+
+### Remaining work from this pass
+
+- Finish per-ID reconciliation for all 204 Layer and 84 Type catalogue rows, including every UI-owned alias and every intentionally disabled placeholder; this pass traced command families and the routing architecture but is not a claim that every row has been individually runtime-verified.
+- Finish the complete 79-row Filter mapping and document each unsupported filter separately; only the 31 engine filter operations and the named shell-owned routes above were traced in detail.
+- Select still needs a complete row-by-row enablement/dispatch matrix. Color Range face detection remains unsupported.
+- Runtime checks for Type shaping/RTL/font fallback, filter preview-vs-commit pixel parity, layer multi-selection behavior, and touch operation remain pending.
+- No tests, builds, CI, APK installation, or device checks were run.
