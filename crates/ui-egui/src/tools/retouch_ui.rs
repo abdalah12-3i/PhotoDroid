@@ -250,16 +250,24 @@ pub fn remove_pending_commit(app: &mut PhotocraftApp) -> bool {
     if !remove_pending_live(app) {
         return false;
     }
-    let strokes = std::mem::take(&mut app.remove_pending);
-    app.remove_trail = None;
-    app.remove_pending_target = None;
+    // Keep the queued strokes and their tint until the engine accepts the job. A lock or
+    // validation refusal must not silently discard work the user has not applied yet.
+    let strokes = app.remove_pending.clone();
     let mut p = remove_params(&app.ui.tool_options, crate::canvas::paint_target(app).as_str() == Some("pixels"));
     p["strokes"] = json!(strokes);
     p["target"] = crate::canvas::paint_target(app);
-    app.ui.status.clear();
-    if let Err(e) = app.run("paint.remove", p) {
-        app.ui.status = e;
-        app.ui.status_error = true;
+    match app.run("paint.remove", p) {
+        Ok(_) => {
+            app.remove_pending.clear();
+            app.remove_trail = None;
+            app.remove_pending_target = None;
+            app.ui.status.clear();
+            app.ui.status_error = false;
+        }
+        Err(e) => {
+            app.ui.status = e;
+            app.ui.status_error = true;
+        }
     }
     true
 }
