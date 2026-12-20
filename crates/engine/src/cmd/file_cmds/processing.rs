@@ -101,9 +101,10 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let dimension = |key: &str| -> Result<Option<f64>> {
         let Some(value) = p.get(key) else { return Ok(None) };
-        let n = value.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n <= 1_000_000.0)
-            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite positive number no greater than 1000000") })?;
-        Ok(Some(n))
+        let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite number from 0 to 1000000") })?;
+        // The Image Processor dialog uses zero to mean that no bound was selected.
+        Ok((n > 0.0).then_some(n))
     };
     let width = dimension("width")?;
     let height = dimension("height")?;
