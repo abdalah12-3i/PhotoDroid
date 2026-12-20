@@ -110,8 +110,7 @@ fn invoke_early_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str,
     }
     // Image › Crop while the Crop tool has a pending frame commits that frame (#1918).
     if id == "image.crop" && crate::crop_ui::pending(app) {
-        crate::canvas::commit_crop(app);
-        return Some(Ok(json!({"committed": true})));
+        return Some(crate::canvas::try_commit_crop(app).map(|committed| json!({"committed": committed})));
     }
     if let Some(result) = crate::panel_docking::command(app, id, params) {
         return Some(result);
