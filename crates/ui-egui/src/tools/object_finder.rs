@@ -1,7 +1,8 @@
 //! Object Selection › Object Finder (#4087): with the Object Selection tool active, resting the
 //! pointer on the canvas highlights the object a click there would select, as Photoshop's Object
-//! Finder does. A click (without dragging) commits that object (`select.object` with `"point"`;
-//! ⇧ adds, ⌥ subtracts, ⇧⌥ intersects); dragging keeps the rectangle mode.
+//! Finder does. A click (without dragging) commits that object (`select.object` with `"point"`)
+//! using the toolbar's New / Add / Subtract / Intersect mode; Shift, Alt and Shift+Alt override it.
+//! Dragging uses the same effective mode for the rectangle.
 //!
 //! The lookup is `photocraft_engine::smartselect_cmds::find_object`, run after the pointer has
 //! been still for [`DEBOUNCE`] seconds on a worker thread (inline on the web), so the UI never
