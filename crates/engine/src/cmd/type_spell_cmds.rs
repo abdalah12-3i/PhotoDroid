@@ -240,7 +240,8 @@ pub(crate) fn records(p: &Value) -> bool {
 
 /// The step a recorded Check Spelling becomes: `{"allLayers"}`, `false` when it checked one layer.
 pub(crate) fn recorded_step(p: &Value) -> Value {
-    let one_layer = p.get("allLayers").and_then(Value::as_bool) == Some(false) || p.get("layer").is_some();
+    let one_layer = p.get("allLayers").and_then(Value::as_bool) == Some(false)
+        || p.get("layer").is_some_and(|value| !value.is_null());
     json!({ "allLayers": !one_layer })
 }
 
@@ -257,12 +258,12 @@ fn check_spelling(s: &mut Session, p: &Value) -> Result<Value> {
         "add" | "addToDictionary" => add_word(s, p),
         "removeFromDictionary" => remove_word(s, p),
         "suggest" => {
-            let w = p.get("word").and_then(Value::as_str).unwrap_or("");
-            let ok = accepted(s, p);
+            let w = p.get("word").and_then(Value::as_str).filter(|word| !word.is_empty())
+                .ok_or_else(|| bad("edit.checkSpelling", "suggest needs a non-empty word"))?;
+            let ok = accepted(s, p)?;
+            let max = suggestions_limit(p, "edit.checkSpelling")?;
             let d = Dictionary::english();
-            Ok(
-                json!({ "word": w, "correct": d.check(w, &ok), "suggestions": d.suggest(w, p.get("suggestions").and_then(Value::as_u64).unwrap_or(5) as usize) }),
-            )
+            Ok(json!({ "word": w, "correct": d.check(w, &ok), "suggestions": d.suggest(w, max) }))
         }
         other => Err(bad("edit.checkSpelling", format!("unknown action {other:?}"))),
     }
