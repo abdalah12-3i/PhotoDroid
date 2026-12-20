@@ -158,21 +158,36 @@ fn run_steps(s: &mut Session, steps: &[(String, Value)]) -> Vec<Value> {
 /// File › Scripts › Browse…: run a script file on the session.
 fn browse(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.browse";
-    if let Some(path) = p.get("path").and_then(Value::as_str) {
-        reject_extendscript(cmd, path)?;
-    }
-    if let Some(name) = p.get("name").and_then(Value::as_str) {
+    let path = match p.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.as_str()),
+        Some(_) => return Err(bad(cmd, "`path` must be a non-empty script file path")),
+    };
+    let script = match p.get("script") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_str()),
+        Some(_) => return Err(bad(cmd, "`script` must be text")),
+    };
+    if let Some(name) = p.get("name") {
+        let name = name.as_str().ok_or_else(|| bad(cmd, "`name` must be a string"))?;
         reject_extendscript(cmd, name)?;
     }
-    let steps = match (p.get("path").and_then(Value::as_str), p.get("script").and_then(Value::as_str), p.get("steps")) {
-        (Some(path), _, _) => {
+    if let Some(path) = path {
+        reject_extendscript(cmd, path)?;
+    }
+    let has_steps = p.get("steps").is_some_and(|value| !value.is_null());
+    if usize::from(path.is_some()) + usize::from(script.is_some()) + usize::from(has_steps) != 1 {
+        return Err(bad(cmd, "give exactly one of `path` (a script file), `script` (its text) or `steps`"));
+    }
+    let steps = match (path, script, p.get("steps")) {
+        (Some(path), None, _) => {
             let bytes = read_file(path)?;
             let text = std::str::from_utf8(&bytes).map_err(|e| bad(cmd, format!("script file must be UTF-8: {e}")))?;
             parse_script(text)?
         },
-        (_, Some(text), _) => parse_script(text)?,
-        (_, _, Some(v)) => parse_steps(v, cmd)?,
-        _ => return Err(bad(cmd, "give \"path\" (a script file), \"script\" (its text) or \"steps\"")),
+        (None, Some(text), _) => parse_script(text)?,
+        (None, None, Some(v)) => parse_steps(v, cmd)?,
+        _ => return Err(bad(cmd, "give exactly one script source")),
     };
     check_known(&steps, cmd)?;
     if s.actions.script_depth >= MAX_SCRIPT_DEPTH {
