@@ -401,6 +401,9 @@ fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(bad(cmd, "`shim` must be true or false")),
     };
+    if p.get("suffix").is_some() {
+        return Err(bad(cmd, "`suffix` is not supported; use Batch naming settings instead"));
+    }
     let mut options = serde_json::Map::new();
     for key in ["output", "format"] {
         if let Some(value) = p.get(key) {
