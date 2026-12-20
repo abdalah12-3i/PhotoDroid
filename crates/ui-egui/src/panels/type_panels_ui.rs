@@ -93,7 +93,11 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     if !handles(id) {
         return None;
     }
-    let want = params.get("show").and_then(Value::as_bool);
+    let want = match params.get("show") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(value)) => Some(*value),
+        Some(_) => return Some(Err("show must be a boolean".into())),
+    };
     let p = &mut app.ui.type_panels;
     let visible = if id.ends_with("glyphs") {
         p.glyphs = want.unwrap_or(!p.glyphs);
@@ -102,7 +106,10 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
         let tab = usize::from(id.ends_with("paragraphStyles"));
         let showing = p.styles && p.styles_tab == tab;
         // `{"options": styleId}` opens the panel with that style's Style Options.
-        let options = params.get("options").and_then(Value::as_u64).map(|o| (tab == 1, o as u32));
+        let options = match params.get("options") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some((tab == 1, value.as_u64().and_then(|id| u32::try_from(id).ok()).ok_or("options must be a valid style id")?)),
+        };
         let show = if options.is_some() { true } else { want.unwrap_or(!showing) };
         if options.is_some() {
             p.options = options;
