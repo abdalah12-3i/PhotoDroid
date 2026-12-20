@@ -431,7 +431,10 @@ pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, para
             dialog(app, json!({"fps": fps}), json!({}))
         }
         "file.fileInfo" => {
-            let info = app.session.execute("file.fileInfo", json!({})).ok()?;
+            let info = match app.session.execute("file.fileInfo", json!({})) {
+                Ok(info) => info,
+                Err(error) => return Some(Err(error.to_string())),
+            };
             let kw = info["keywords"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")).unwrap_or_default();
             dialog(
                 app,
