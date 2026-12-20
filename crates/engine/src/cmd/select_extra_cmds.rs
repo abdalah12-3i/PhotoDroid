@@ -507,6 +507,51 @@ mod tests {
     }
 }
 
+
+    #[test]
+    fn sky_and_isolation_reject_malformed_options_without_state_changes() {
+        let mut s = rect_sel();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.entries();
+        for params in [
+            json!({"threshold": "high"}),
+            json!({"threshold": 101}),
+            json!({"softness": -1}),
+            json!({"sampleAllLayers": "yes"}),
+            json!({"mode": "xor"}),
+        ] {
+            assert!(s.execute("select.sky", params.clone()).is_err(), "{params}");
+            assert_eq!(*s.active().unwrap().doc, *before);
+            assert_eq!(s.active().unwrap().history.entries(), history);
+        }
+        for params in [json!({"on": "yes"}), json!({"on": 1})] {
+            assert!(s.execute("select.isolateLayers", params.clone()).is_err(), "{params}");
+            assert!(s.active().unwrap().isolated_layers.is_empty());
+        }
+    }
+
+    #[test]
+    fn transform_selection_rejects_malformed_frames_matrices_and_interpolation_atomically() {
+        let mut s = rect_sel();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.entries();
+        for params in [
+            json!({"scaleX": "large"}),
+            json!({"skewX": 90}),
+            json!({"rotate": 1e99}),
+            json!({"rect": [0, 0, "wide", 20]}),
+            json!({"rect": [20, 20, 10, 30]}),
+            json!({"matrix": [1, 0, 0, 1, "x", 0]}),
+            json!({"matrix": [1, 0, 0]}),
+            json!({"corners": [[0, 0], [1, 0], [1, "y"], [0, 1]]}),
+            json!({"interpolation": "nearest-ish"}),
+        ] {
+            assert!(s.execute("select.transformSelection", params.clone()).is_err(), "{params}");
+            assert_eq!(*s.active().unwrap().doc, *before, "{params}");
+            assert_eq!(s.active().unwrap().history.entries(), history, "{params}");
+        }
+    }
+
 #[cfg(test)]
 mod hang_tests {
     use super::*;
