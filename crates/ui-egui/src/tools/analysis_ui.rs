@@ -172,31 +172,17 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
             }
             r
         }
-        "file.import.notes" => {
-            let result = match params.get("path") {
-                None | Some(Value::Null) => {
-                    let doc = app.active_doc_id()?;
-                    app.pick_file_bytes_filtered(&["psd", "psb", "pcraft"], move |app, name, bytes| {
-                        app.refocus(doc)?;
-                        let result = photocraft_engine::notes_cmds::import_notes_from(&mut app.session, &name, &bytes).map_err(|e| e.to_string());
-                        if result.is_ok() {
-                            app.ui.analysis.notes = true;
-                            app.sync_views();
-                        }
-                        result
-                    })
+        "file.import.notes" => match app.active_doc_id() {
+            Ok(doc) => app.pick_file_bytes_filtered(&["psd", "psb", "pcraft"], move |app, name, bytes| {
+                app.refocus(doc)?;
+                let result = photocraft_engine::notes_cmds::import_notes_from(&mut app.session, &name, &bytes).map_err(|e| e.to_string());
+                if result.is_ok() {
+                    app.ui.analysis.notes = true;
+                    app.sync_views();
                 }
-                Some(Value::String(path)) if !path.trim().is_empty() => {
-                    let result = app.run(id, params.clone());
-                    if result.is_ok() {
-                        app.ui.analysis.notes = true;
-                        app.sync_views();
-                    }
-                    result
-                }
-                Some(_) => Err("file.import.notes: path must be a non-empty string".into()),
-            };
-            result
+                result
+            }),
+            Err(e) => Err(e),
         },
         "measurementLog.export" => export_log(app, None),
         _ => return None,
