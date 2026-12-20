@@ -123,3 +123,61 @@ Use these labels consistently:
 - **Device verified**: behavior was exercised on a real target device.
 
 Never upgrade one status to another without evidence.
+
+
+## Toolbar inventory — source review
+
+The toolbar source declares 69 tool entries across five visual sections and flyout groups. The entries below are the full current `TOOL_SECTIONS` inventory; this is a source inventory, not a claim that every gesture has been tested on a phone.
+
+| Flyout group | Tools |
+|---|---|
+| Move | Move, Artboard |
+| Marquee | Rectangular Marquee, Elliptical Marquee, Single Row Marquee, Single Column Marquee |
+| Lasso | Lasso, Polygonal Lasso, Magnetic Lasso |
+| Selection | Object Selection, Quick Selection, Magic Wand |
+| Crop and slices | Crop, Perspective Crop, Slice, Slice Select |
+| Frame | Frame |
+| Sampling | Eyedropper, Color Sampler, Ruler, Note, Count |
+| Healing and retouching | Spot Healing, Remove, Healing, Patch, Content-Aware Move, Red Eye |
+| Brush | Brush, Pencil, Color Replacement, Mixer Brush |
+| Clone | Clone Stamp, Pattern Stamp |
+| History | History Brush, Art History Brush |
+| Eraser | Eraser, Background Eraser, Magic Eraser |
+| Fill | Gradient, Paint Bucket |
+| Blur and smudge | Blur, Sharpen, Smudge |
+| Tone | Dodge, Burn, Sponge |
+| Pen and anchors | Pen, Freeform Pen, Curvature Pen, Add Anchor Point, Delete Anchor Point, Convert Point |
+| Type | Type, Vertical Type, Vertical Type Mask, Horizontal Type Mask |
+| Path selection | Path Selection, Direct Selection |
+| Shapes | Rectangle, Ellipse, Triangle, Polygon, Star, Line, Custom Shape |
+| Navigation | Hand, Rotate View, Zoom |
+
+The source also provides:
+- A configurable one- or two-column toolbar width.
+- Tool flyouts that show the current/last-used tool in each slot.
+- Alt-click cycling and Shift+letter cycling for grouped tools.
+- Edit Toolbar support to hide selected tools.
+- An engine/UI consistency test requiring every `Tool::ALL` entry to have a unique live shortcut row and requiring the engine tool table to match the UI tool table.
+
+## Tool option state found in source
+
+The per-tool options state includes, among others:
+- Selection: tolerance, contiguous, anti-alias, feather, marquee and slice sizing modes.
+- Object selection: Object Finder.
+- Remove/retouch: create-new-layer and apply-after-each-stroke settings.
+- Gradient/fill: style, reverse, dither, classic/live mode, blend mode, opacity and pattern fill.
+- Clone/healing: aligned sampling, sample source, spot-healing type, patch mode/structure/colour, content-aware move mode/structure/colour.
+- Tone/paint: exposure, tone range, protect tones, strength, protect detail, finger painting.
+- Pen/path/shapes: vector mode, path operations, curve fit, auto add/delete, shape mode/fill/stroke, gradients, polygon sides, star points/ratio and arrowheads.
+- Type: font family/style/size, anti-aliasing, alignment, direction, and style defaults including OpenType/variable-font overrides.
+- Move/transform: auto-select target, transform controls and hover-bound options.
+
+This confirms that substantial option state exists. It does not prove every field is visible in the options bar, that every value reaches the correct command, or that touch interaction works. The next source pass must trace each option widget to the gesture/command that consumes it, and compare the option bar/flyout against the relevant Photoshop tool.
+
+## Important distinction for the user-facing product
+
+A tool may exist in `Tool::ALL`, appear in a flyout, and have persisted option state while still having a broken or incomplete canvas gesture. Conversely, a menu entry may be live but disabled because the current document/layer/selection does not meet its enable rule. Completion requires tracing and exercising the entire path:
+
+`toolbar selection → options UI → pointer/touch gesture → command dispatch → document mutation → preview/history → save/export`.
+
+No claim of end-to-end functionality should be made until this path is tested.
