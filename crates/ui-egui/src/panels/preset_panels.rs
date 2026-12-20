@@ -146,7 +146,11 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     if !handles(id) {
         return None;
     }
-    let want = params.get("show").and_then(Value::as_bool);
+    let want = match params.get("show") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(value)) => Some(*value),
+        Some(_) => return Some(Err("show must be a boolean".into())),
+    };
     if let Some(tab) = color_tab(id) {
         // A collapsed Color group counts as not showing: the item expands it (#129).
         let showing = app.ui.panels.color && app.ui.dock_tabs.color == tab && !app.ui.dock.is_collapsed(crate::dock::Group::Color);
