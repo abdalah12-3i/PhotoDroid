@@ -132,8 +132,10 @@ pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[
     if !first[0].is_finite() || !first[1].is_finite() {
         return Vec::new();
     }
-    let mut out = vec![first];
-    let mut from = [first[0], first[1]];
+    let first_settings = settings(app, first[2] as f32);
+    let start = source(app).and_then(|src| src.snap([first[0], first[1]], first_settings)).unwrap_or([first[0], first[1]]);
+    let mut out = vec![[start[0], start[1], first[2]]];
+    let mut from = start;
     for (index, point) in points.iter().copied().enumerate().skip(1).take(MAX_INPUT_POINTS - 1) {
         if !point[0].is_finite() || !point[1].is_finite() {
             continue;
