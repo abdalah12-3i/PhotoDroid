@@ -214,12 +214,36 @@ pub(crate) fn sample_rgba8_doc(doc: &Document, active_layer: Option<LayerId>, al
 }
 
 fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
-    let (x, y) = (f(p, "x", 0.0).floor() as i32, f(p, "y", 0.0).floor() as i32);
-    let all_layers = b(p, "sampleAllLayers", false);
-    let contiguous = b(p, "contiguous", true);
-    let tolerance = f(p, "tolerance", 32.0);
-    let anti_alias = b(p, "antiAlias", true);
-    let selection_mode = checked_mode(p, "select.magicWand")?;
+    const CMD: &str = "select.magicWand";
+    let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
+    let coordinate = |key: &str| -> Result<i32> {
+        let value = match p.get(key) {
+            None => 0.0,
+            Some(value) => value.as_f64().ok_or_else(|| bad(format!("{key} must be numeric")))?,
+        };
+        if !value.is_finite() || value.abs() > crate::brush_cmds::MAX_COORD {
+            return Err(bad(format!("{key} must be finite and within ±1000000")));
+        }
+        Ok(value.floor() as i32)
+    };
+    let boolean = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None => Ok(default),
+            Some(value) => value.as_bool().ok_or_else(|| bad(format!("{key} must be a boolean"))),
+        }
+    };
+    let (x, y) = (coordinate("x")?, coordinate("y")?);
+    let all_layers = boolean("sampleAllLayers", false)?;
+    let contiguous = boolean("contiguous", true)?;
+    let tolerance = match p.get("tolerance") {
+        None => 32.0,
+        Some(value) => value.as_f64().ok_or_else(|| bad("tolerance must be numeric".into()))? as f32,
+    };
+    if !tolerance.is_finite() || !(0.0..=255.0).contains(&tolerance) {
+        return Err(bad("tolerance must be finite and between 0 and 255".into()));
+    }
+    let anti_alias = boolean("antiAlias", true)?;
+    let selection_mode = checked_mode(p, CMD)?;
     let st = s.active().cloned().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&st.doc);
     let layer = st.active_layer;
