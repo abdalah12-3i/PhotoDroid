@@ -508,6 +508,26 @@ mod tests {
     }
 
     #[test]
+    fn resolve_rejects_malformed_clone_mapping_options() {
+        let s = Session::new();
+        let malformed = [
+            json!({"aligned": "yes", "source": [10, 10]}),
+            json!({"source": [10]}),
+            json!({"offset": [1, "bad"]}),
+            json!({"source": [10, 10], "offset": [1, 1]}),
+            json!({"source": [10, 10], "scale": [100]}),
+            json!({"source": [10, 10], "scale": [100, "200"]}),
+            json!({"source": [10, 10], "scale": [0, 100]}),
+            json!({"source": [10, 10], "rotation": "90"}),
+            json!({"source": [10, 10], "flipH": "true"}),
+            json!({"anchor": [10, 10]}),
+        ];
+        for params in malformed {
+            assert!(resolve(&s, &params, (5.0, 5.0), "paint.cloneStamp").is_err(), "{params}");
+        }
+    }
+
+    #[test]
     fn linked_width_and_height_keep_their_ratio() {
         let mut s = Session::new();
         s.execute("cloneSource.set", json!({"width": 50, "height": 200})).unwrap();
