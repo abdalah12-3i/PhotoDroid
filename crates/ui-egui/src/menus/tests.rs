@@ -8,6 +8,27 @@ fn data_set_files_must_be_valid_utf8() {
 }
 
 #[test]
+fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.open",
+        "file.import.videoFramesToLayers",
+        "file.import.variableDataSets",
+        "file.save",
+        "file.saveAs",
+    ] {
+        let result = invoke_file_commands(&mut app, &ctx, id, &json!({"path": 42}));
+        assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a picker for malformed input");
+    }
+    for id in ["file.open", "file.saveAs"] {
+        let result = invoke_file_commands(&mut app, &ctx, id, &json!({"path": "   "}));
+        assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+    }
+}
+
+#[test]
 fn showing_grid_restores_hidden_extras() {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
     let ctx = egui::Context::default();
