@@ -252,3 +252,11 @@ The next Smart Object implementation pass should target one of those unverified 
 - Added UI regression-test source that checks all three controls are present and verifies each dispatch updates the selected vector mask.
 - This extends the vector-mask editing surface; it does not imply advanced Select and Mask refinement or pixel-mask vector conversion is complete.
 - Tests have not been run. No build, CI, APK, or device verification was performed.
+
+
+## Pixel-mask Properties enable control — 2026-12-20
+
+- The targeted pixel-mask Properties section now includes an Enable Mask toggle beside Density and Feather. It dispatches the existing `layer.layerMask.enabled` command with the active document and explicit layer ID; the layer thumbnail's Shift-click path remains available.
+- Added UI regression-test source for disabling and re-enabling the targeted pixel mask from Properties.
+- Pixel-mask linking remains represented by the chain control beside its thumbnail in the Layers panel; it was not duplicated in Properties.
+- Test source has not been run. No build, CI, APK, or device verification was performed.
