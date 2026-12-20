@@ -296,8 +296,12 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &V
     Some(run(app, ctx, id, params))
 }
 
-fn flag_param(p: &Value, cur: bool) -> bool {
-    p.get("on").and_then(Value::as_bool).unwrap_or(!cur)
+fn flag_param(p: &Value, cur: bool) -> Result<bool, String> {
+    match p.get("on") {
+        None | Some(Value::Null) => Ok(!cur),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err("on must be a boolean".into()),
+    }
 }
 
 fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Result<Value, String> {
@@ -346,7 +350,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
             return Ok(json!(true));
         }
         let slot = show_slot(&mut o.show, k).ok_or("unknown Show item")?;
-        *slot = flag_param(p, *slot);
+        *slot = flag_param(p, *slot)?;
         let v = *slot;
         if v {
             // Showing an item turns Extras back on, as in Photoshop.
@@ -403,7 +407,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
     }
     if let Some(k) = id.strip_prefix("type.languageOptions.") {
         if k == "middleEasternAndSouthAsianComposer" {
-            o.middle_eastern_composer = flag_param(p, o.middle_eastern_composer);
+            o.middle_eastern_composer = flag_param(p, o.middle_eastern_composer)?;
             return Ok(json!(o.middle_eastern_composer));
         }
         o.language_features = k.to_string();
@@ -414,23 +418,23 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
     }
     match id {
         "view.extras" => {
-            o.extras = flag_param(p, o.extras);
+            o.extras = flag_param(p, o.extras)?;
             Ok(json!(o.extras))
         }
         "view.flipHorizontal" => {
-            o.flip_horizontal = flag_param(p, o.flip_horizontal);
+            o.flip_horizontal = flag_param(p, o.flip_horizontal)?;
             Ok(json!(o.flip_horizontal))
         }
         "view.pixelAspectRatioCorrection" => {
-            o.pixel_aspect_correction = flag_param(p, o.pixel_aspect_correction);
+            o.pixel_aspect_correction = flag_param(p, o.pixel_aspect_correction)?;
             Ok(json!(o.pixel_aspect_correction))
         }
         "view.patternPreview" => {
-            o.pattern_preview = flag_param(p, o.pattern_preview);
+            o.pattern_preview = flag_param(p, o.pattern_preview)?;
             Ok(json!(o.pattern_preview))
         }
         "view.pixelArtPreview" => {
-            o.pixel_art_preview = flag_param(p, o.pixel_art_preview);
+            o.pixel_art_preview = flag_param(p, o.pixel_art_preview)?;
             Ok(json!(o.pixel_art_preview))
         }
         "view.twoHundredPercent" | "view.printSize" => {
