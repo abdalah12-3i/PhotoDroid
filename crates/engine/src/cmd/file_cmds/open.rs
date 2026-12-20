@@ -403,6 +403,22 @@ impl PlaceInput {
                 return Err(EngineError::BadParams { cmd: command.into(), msg: "expected boolean for \"approveHighMemory\"".into() });
             }
         };
+        match p.get("scale") {
+            None | Some(Value::Null) => {}
+            Some(value) if value.as_f64().is_some_and(|scale| scale.is_finite() && scale > 0.0) => {}
+            Some(_) => return Err(EngineError::BadParams {
+                cmd: command.into(),
+                msg: "`scale` must be a finite positive percentage".into(),
+            }),
+        }
+        match p.get("center") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(center)) if center.len() == 2 && center.iter().all(|value| value.as_f64().is_some_and(|coordinate| coordinate.is_finite())) => {}
+            Some(_) => return Err(EngineError::BadParams {
+                cmd: command.into(),
+                msg: "`center` must contain exactly two finite coordinates".into(),
+            }),
+        }
         let fit = match p.get("fit") {
             None | Some(Value::Null) => prefs.general.resize_image_during_place,
             Some(Value::Bool(value)) => *value,
