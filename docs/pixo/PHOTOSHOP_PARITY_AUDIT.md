@@ -1041,3 +1041,25 @@ This pass traced the actual UI input path rather than only the toolbar inventory
 #### Implementation gate and decision
 
 The safest next code change is not to insert two enum variants and leave the input path incomplete. The current event state machine, persisted tool options, selection overlay, adjustment-layer command API and history boundaries must be implemented together. Until those interfaces are traced and wired, both tools remain **Missing**. This pass is source analysis only; it does not claim implementation, test execution or device verification.
+
+
+### Persisted options and Properties reuse audit — 2026-12-20
+
+The next pass inspected `state/tool_options.rs`, `canvas/selection.rs` and `panels/properties.rs` to identify reusable foundations and missing state.
+
+- `ToolOptions` is a serialized per-tool preference struct with `#[serde(default)]`. It already stores Quick Selection's `enhance_edge`, Magic Wand tolerance/contiguous/anti-alias/sample-all settings, marquee feather and selection modes elsewhere in UI state. Neither Selection Brush's opacity/hardness/overlay settings nor Adjustment Brush's adjustment kind and mask-paint behavior are represented as dedicated options.
+- New persisted fields must have safe defaults so existing user preference files continue to deserialize. Their values must remain per-tool; reusing generic brush fields without a clear ownership rule risks changing ordinary Brush behavior when users switch tools.
+- `canvas/selection.rs` currently handles selection cursor semantics, moving the marching-ants outline and floating selected pixels. It is not a brush-to-selection rasterizer and does not expose a painted selection overlay workflow. Selection Brush therefore needs a dedicated mask accumulation path and rendering layer, not just a new cursor case.
+- `panels/properties.rs` already has a Properties surface and dispatches adjustment-layer editing through `adjustment_controls` → `adjust_editors::layer_editor`. It also supports visibility, clipping and reset through engine commands. This is a reusable foundation for Adjustment Brush results, but it does not create a layer from a brush gesture or accumulate a mask.
+- The current Properties implementation identifies the active layer and renders controls for an existing adjustment. The new tool must create/select the resulting adjustment layer and leave its parameters editable through this existing path; a separate duplicate adjustment editor should not be introduced without a demonstrated need.
+
+#### Reuse boundary
+
+| Foundation | Reuse | Still missing |
+|---|---|---|
+| Per-tool serialized `ToolOptions` | Yes; add serde-defaulted, tool-owned fields | Brush hardness/opacity and adjustment type/options |
+| Selection cursor and floating-piece handling | Only for existing selection movement | Painted selection mask, overlay, edge accumulation |
+| Adjustment Properties editor | Yes; reuse for resulting adjustment layer | Brush-driven creation/update and local mask |
+| Existing adjustment engine commands | Reuse only after validating exact mask semantics | Atomic brush stroke + adjustment-layer history behavior |
+
+This source review narrows the implementation surface but does not change the status: Selection Brush and Adjustment Brush remain **Missing** until the gesture, engine operation, state, rendering, persistence and history paths are connected. No tests, builds or APKs were run.
