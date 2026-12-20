@@ -358,6 +358,8 @@ This pass covers the selection families together at the command boundary. It is 
 
 #### Regression source added
 
+- **Select and Mask / Refine Edge:** radius, smart-radius, smooth, feather, contrast, shift-edge, decontamination, amount, output, target and Sample All Layers now reject malformed types and out-of-range values at the command boundary. A regression test covers the malformed option families and confirms no document/history mutation.
+
 - Smart-selection tests exercise malformed Quick Selection points/options, malformed Object Selection point/rect/mode/sample flags, malformed Subject and Focus Area options, and confirm rejected requests leave document/history unchanged.
 - Boundary tests cover Quick Selection's minimum brush size, the documented `new` alias, negative Object Selection rectangles and Focus Area range/noise endpoints.
 - Select-extra tests cover invalid Sky/Isolate Layers options and malformed Transform Selection frames, matrices, quads, affine values and interpolation, checking document/history atomicity.
