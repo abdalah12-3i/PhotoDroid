@@ -86,6 +86,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         if tool == Tool::Pen {
             crate::widgets::vline(ui, 22.0);
             crate::widgets::checkbox(ui, &mut o.pen_auto_add_delete, tl!("Auto Add/Delete"));
+            crate::widgets::vline(ui, 22.0);
+            crate::widgets::checkbox(ui, &mut o.pen_rubber_band, tl!("Rubber Band"));
         }
         let enter = crate::shortcuts::pretty("Enter");
         match tool {
