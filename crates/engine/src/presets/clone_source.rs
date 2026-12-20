@@ -568,6 +568,30 @@ mod tests {
     }
 
     #[test]
+    fn clone_source_set_rejects_malformed_values_without_changing_the_slot() {
+        let mut s = Session::new();
+        let before = s.presets.clone.clone();
+        let malformed = [
+            json!({"source": [10]}),
+            json!({"source": ["x", 10]}),
+            json!({"offset": [1, 2]}),
+            json!({"scale": [100]}),
+            json!({"scale": [100, "200"]}),
+            json!({"width": "200"}),
+            json!({"height": 0}),
+            json!({"rotation": "90"}),
+            json!({"linked": "yes"}),
+            json!({"flipH": 1}),
+            json!({"clear": "true"}),
+            json!({"select": 0}),
+        ];
+        for params in malformed {
+            assert!(s.execute("cloneSource.set", params.clone()).is_err(), "{params}");
+            assert_eq!(s.presets.clone, before, "failed updates must be atomic: {params}");
+        }
+    }
+
+    #[test]
     fn overlay_blend_modes_mix_with_the_image_under_the_brush() {
         let (src, dst) = ([0.8, 0.2, 0.5, 1.0], [0.3, 0.6, 0.5, 1.0]);
         let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
