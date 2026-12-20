@@ -374,9 +374,13 @@ impl PlaceInput {
     fn with_file(s: &Session, name: &str, file: PlaceFile, linked: Option<String>, p: &Value) -> Result<Self> {
         let d = s.active().ok_or(EngineError::NoDocument)?;
         let prefs = s.prefs();
+        let command = if linked.is_some() { "file.placeLinked" } else { "file.placeEmbedded" };
         let frame_id = match p.get("frame") {
             Some(Value::Bool(false)) => None,
-            Some(v) if !v.is_null() => Some(LayerId(v.as_u64().ok_or_else(|| EngineError::Other("frame must be a frame id or false".into()))?)),
+            Some(v) if !v.is_null() => Some(LayerId(v.as_u64().ok_or_else(|| EngineError::BadParams {
+                cmd: command.into(),
+                msg: "`frame` must be a frame id or false".into(),
+            })?)),
             _ => d.active_layer.and_then(|id| crate::frame_cmds::frame_of(&d.doc, id)),
         };
         let frame = frame_id
@@ -385,7 +389,7 @@ impl PlaceInput {
                     .layer(id)
                     .and_then(|l| l.frame.as_deref().cloned())
                     .map(|f| (id, f))
-                    .ok_or_else(|| EngineError::Other("the destination frame is unavailable".into()))
+                    .ok_or_else(|| EngineError::BadParams { cmd: command.into(), msg: "the destination frame is unavailable".into() })
             })
             .transpose()?;
         let canvas = frame.as_ref().map_or((d.doc.size.width as f64, d.doc.size.height as f64), |(_, f)| {
@@ -396,7 +400,7 @@ impl PlaceInput {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
             Some(_) => {
-                return Err(EngineError::BadParams { cmd: "file.placeEmbedded".into(), msg: "expected boolean for \"approveHighMemory\"".into() });
+                return Err(EngineError::BadParams { cmd: command.into(), msg: "expected boolean for \"approveHighMemory\"".into() });
             }
         };
         let mut opts = crate::jobs::import_options(prefs);
