@@ -1153,3 +1153,41 @@ fn folder_luts_lists_lut_files_by_name() {
     assert!(folder_luts("").is_empty());
     assert!(folder_luts(dir.path().join("missing").to_str().unwrap()).is_empty());
 }
+
+#[test]
+fn destructive_adjustments_reject_malformed_controls_without_editing() {
+    for (cmd, params) in [
+        ("image.adjustments.shadowsHighlights", json!({"shadowAmount": "80"})),
+        ("image.adjustments.replaceColor", json!({"fuzziness": "40"})),
+        ("image.adjustments.replaceColor", json!({"localized": "true"})),
+        ("image.adjustments.replaceColor", json!({"points": [[1, 2], ["bad", 3]]})),
+        ("image.adjustments.matchColor", json!({"neutralize": 1})),
+        ("image.adjustments.matchColor", json!({"source": "second"})),
+        ("image.adjustments.hdrToning", json!({"strength": "2"})),
+        ("image.adjustments.hdrToning", json!({"curve": [[0, 0], ["bad", 255]]})),
+        ("image.adjustments.hdrToning", json!({"curve": [[0, 0, 10]]})),
+    ] {
+        let mut s = session(8, "rgb");
+        let before = pixels(&s);
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(pixels(&s), before, "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}
+
+#[test]
+fn adjustment_brush_rejects_malformed_kind_erase_and_adjustment_payload_before_layer_creation() {
+    for params in [
+        json!({"points": [[4, 4]], "kind": 7}),
+        json!({"points": [[4, 4]], "erase": "yes"}),
+        json!({"points": [[4, 4]], "adjustment": "brightnessContrast"}),
+    ] {
+        let mut s = session(8, "rgb");
+        let layers = s.active().unwrap().doc.layers.len();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("adjustment.brush", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc.layers.len(), layers);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}
