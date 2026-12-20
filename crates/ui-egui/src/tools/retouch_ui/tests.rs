@@ -304,6 +304,19 @@ fn sample_all_layers_is_each_tools_own() {
 }
 
 #[test]
+fn select_subject_uses_each_selection_tools_mode_and_sample_all_setting() {
+    for tool in [Tool::MagicWand, Tool::QuickSelection, Tool::ObjectSelection] {
+        let mut app = app();
+        app.ui.selection_mode = 2; // Subtract
+        select_subject(&mut app, tool, true, "no subject");
+        let (id, params) = app.session.journal.last().unwrap();
+        assert_eq!(id, "select.subject", "{tool:?}");
+        assert_eq!(params["mode"], "subtract", "{tool:?}");
+        assert_eq!(params["sampleAllLayers"], true, "{tool:?}");
+    }
+}
+
+#[test]
 fn object_selection_click_falls_back_to_quick_selection_and_honours_combine_mode() {
     // A click cannot be a rectangle: it falls back to a Quick Selection dab, using the
     // Object Selection toolbar mode rather than hard-coding Add for every ordinary click.
