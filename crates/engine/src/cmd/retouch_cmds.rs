@@ -130,6 +130,22 @@ fn point(p: &Value, k: &str) -> Option<(f64, f64)> {
     Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
 }
 
+/// Reject an explicitly supplied value of the wrong JSON type instead of silently using a default.
+pub(super) fn checked_bool(p: &Value, key: &str, cmd: &str) -> Result<()> {
+    if p.get(key).is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, format!("\`{key}\` must be a boolean")));
+    }
+    Ok(())
+}
+
+pub(super) fn checked_string(p: &Value, key: &str, cmd: &str) -> Result<()> {
+    if p.get(key).is_some_and(|v| !v.is_string()) {
+        return Err(bad(cmd, format!("\`{key}\` must be a string")));
+    }
+    Ok(())
+}
+
+
 /// The brush a retouching stroke paints with: the tool's brush (`base`, its tip, hardness and
 /// shape dynamics) with the shared params of `p` applied. UI previews of a stroke (the Spot Healing
 /// Brush's trail) render their coverage with it, so they match what the command changes.
