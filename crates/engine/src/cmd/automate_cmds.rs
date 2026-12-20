@@ -377,7 +377,7 @@ pub(crate) fn named_action_steps(s: &Session, p: &Value, cmd: &str) -> Result<Ve
 /// Save the chosen action's enabled steps and dependencies as a runnable droplet.
 fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.createDroplet";
-    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.is_empty()).ok_or_else(|| bad(cmd, "missing \"path\" (where to save the droplet)"))?;
+    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(cmd, "missing or empty \"path\" (where to save the droplet)"))?;
     let mut steps = match p.get("steps").or_else(|| p.get("action").filter(|v| v.is_array())) {
         Some(steps) => parse_steps(steps, cmd)?,
         None => named_action_steps(s, p, cmd)?,
@@ -391,21 +391,42 @@ fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     // `actions`: the CLI reads that key as an action set.
     let called = crate::actions_cmds::called_actions(&s.actions.list, &mut steps);
     let path = if path.ends_with(".pcdroplet") || path.ends_with(".json") { path.to_string() } else { format!("{path}.pcdroplet") };
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| stem(&path));
-    let steps_json: Vec<Value> = steps.iter().map(|(id, pr)| json!([id, pr])).collect();
+    let name = match p.get("name") {
+        None => stem(&path),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
+    let shim = match p.get("shim") {
+        None => cfg!(unix),
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`shim` must be true or false")),
+    };
     let mut options = serde_json::Map::new();
-    for k in ["output", "format", "quality", "suffix", "overrideOpen"] {
-        if let Some(v) = p.get(k) {
-            options.insert(k.into(), v.clone());
+    for key in ["output", "format", "suffix"] {
+        if let Some(value) = p.get(key) {
+            let text = value.as_str().filter(|text| !text.trim().is_empty())
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be a non-empty string")))?;
+            options.insert(key.into(), json!(text));
         }
     }
+    if let Some(value) = p.get("quality") {
+        if !value.is_null() {
+            let quality = value.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
+                .ok_or_else(|| bad(cmd, "`quality` must be a finite number from 0 to 12"))?;
+            options.insert("quality".into(), json!(quality));
+        }
+    }
+    if let Some(value) = p.get("overrideOpen") {
+        let enabled = value.as_bool().ok_or_else(|| bad(cmd, "`overrideOpen` must be true or false"))?;
+        options.insert("overrideOpen".into(), json!(enabled));
+    }
+    let steps_json: Vec<Value> = steps.iter().map(|(id, pr)| json!([id, pr])).collect();
     let mut droplet = json!({"photocraftDroplet": 1, "name": name, "action": {"name": name, "steps": steps_json}, "options": options});
     if !called.is_empty() {
         droplet["calledActions"] = json!(called);
     }
     let text = serde_json::to_string_pretty(&droplet).unwrap_or_default();
     write_file(&path, text.as_bytes())?;
-    let shim = p.get("shim").and_then(Value::as_bool).unwrap_or(cfg!(unix));
     let shim_path = if shim { Some(write_shim(&path)?) } else { None };
     Ok(json!({"path": path, "shim": shim_path, "steps": steps.len()}))
 }
@@ -452,21 +473,27 @@ fn write_shim(_: &str) -> Result<String> {
 /// Runs a droplet file on inputs (files and/or folders).
 fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.runDroplet";
-    let path = p.get("droplet").or_else(|| p.get("path")).and_then(Value::as_str).ok_or_else(|| bad(cmd, "missing \"droplet\""))?;
+    let path = p.get("droplet").or_else(|| p.get("path")).and_then(Value::as_str).filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| bad(cmd, "missing or empty \"droplet\" path"))?;
     let v: Value = serde_json::from_slice(&read_file(path)?).map_err(|e| bad(cmd, format!("{path}: {e}")))?;
-    if v.get("photocraftDroplet").is_none() {
-        return Err(bad(cmd, format!("{path} is not a PhotoCraft droplet")));
+    if v.get("photocraftDroplet").and_then(Value::as_u64) != Some(1) {
+        return Err(bad(cmd, format!("{path} is not a supported PhotoCraft droplet version")));
     }
     let steps = v.get("action").and_then(|a| a.get("steps")).cloned().ok_or_else(|| bad(cmd, "droplet has no action"))?;
-    let opts = v.get("options").cloned().unwrap_or(json!({}));
+    let opts = match v.get("options") {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::Object(_)) => v["options"].clone(),
+        Some(_) => return Err(bad(cmd, "droplet options must be an object")),
+    };
     let mut inputs: Vec<String> = Vec::new();
     let raw: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
         Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
             value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
                 .ok_or_else(|| bad(cmd, format!("input[{index}] must be a non-empty file path")))
         }).collect::<Result<Vec<_>>>()?,
-        Some(Value::String(one)) => vec![one.clone()],
-        _ => return Err(bad(cmd, "missing \"input\" (files or folders)")),
+        Some(Value::String(one)) if !one.trim().is_empty() => vec![one.clone()],
+        Some(_) => return Err(bad(cmd, "`input` must be a non-empty path or an array of paths")),
+        None => return Err(bad(cmd, "missing \"input\" (files or folders)")),
     };
     for i in raw {
         if std::path::Path::new(&i).is_dir() { inputs.extend(list_images(&i)?) } else { inputs.push(i) }
@@ -474,16 +501,26 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     if inputs.is_empty() {
         return Err(bad(cmd, "no input images"));
     }
-    let output = p.get("output").or_else(|| opts.get("output")).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
-        let first = std::path::Path::new(&inputs[0]);
-        join(&first.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), "droplet-output")
-    });
-    let mut bp = json!({"steps": steps, "input": inputs, "output": output, "format": opts.get("format").cloned().unwrap_or(json!("same"))});
+    let output_value = p.get("output").filter(|value| !value.is_null()).or_else(|| opts.get("output").filter(|value| !value.is_null()));
+    let output = match output_value {
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(_) => return Err(bad(cmd, "`output` must be a non-empty folder path")),
+        None => {
+            let first = std::path::Path::new(&inputs[0]);
+            join(&first.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), "droplet-output")
+        }
+    };
+    let format = match opts.get("format") {
+        None | Some(Value::Null) => json!("same"),
+        Some(Value::String(value)) if !value.trim().is_empty() => json!(value),
+        Some(_) => return Err(bad(cmd, "droplet format must be a non-empty string")),
+    };
+    let mut bp = json!({"steps": steps, "input": inputs, "output": output, "format": format});
     if let Some(name) = v.get("action").and_then(|action| action.get("name")).or_else(|| v.get("name")) {
         bp["action"] = name.clone();
     }
     // Override Open is saved with the droplet: a recorded Open then reads each dropped input.
-    for key in ["quality", "overrideOpen"] {
+    for key in ["quality", "suffix", "overrideOpen"] {
         if let Some(value) = opts.get(key) {
             bp[key] = value.clone();
         }
