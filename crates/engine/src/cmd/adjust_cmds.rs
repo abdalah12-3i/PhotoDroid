@@ -676,7 +676,6 @@ pub fn specs() -> Vec<CommandSpec> {
             "adjustment.brush",
             "Adjustment Brush",
             [],
-            [],
             r##"{"kind":"brightnessContrast|levels|curves|exposure|vibrance|hueSaturation|colorBalance|blackWhite|photoFilter|channelMixer|posterize|threshold|gradientMap|selectiveColor|colorLookup|invert"="brightnessContrast","adjustment":json?,"points":[[x,y,pressure?],…],"size":0.5..1000=32,"hardness":0..1=0.8,"opacity":0..1=1,"flow":0..1=1,"erase":bool=false,"zoom":number=1}"##,
             |s| if s.active().is_some() { Ok(()) } else { Err("no document".into()) },
             adjustment_brush
