@@ -225,7 +225,7 @@ pub fn pen_break_handle(app: &mut PhotocraftApp) {
 /// drag turns it and the other handle stays put (#3306, #6077). False when the press misses both.
 pub fn pen_grab_handle(app: &mut PhotocraftApp, x: f64, y: f64) -> bool {
     cancel_stale_pen(app);
-    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0) / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS) / f64::from(app.point_zoom().max(0.01));
     let Some(pen) = app.ui.pen.as_mut() else { return false };
     let Some((i, k)) = pen.knots.len().checked_sub(1).zip(pen.knots.last()) else { return false };
     let dist = |p: [f64; 2]| (p[0] - x).hypot(p[1] - y);
