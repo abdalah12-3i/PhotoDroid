@@ -69,3 +69,19 @@ fn full_colour_documents_still_paint() {
         assert!(live_color_replacement(&s, &stroke()).is_ok(), "{mode:?}/{depth:?}: live");
     }
 }
+
+/// Explicit Color Replacement tolerance and anti-alias values are validated before a stroke can
+/// alter pixels or history.
+#[test]
+fn color_replacement_rejects_malformed_tolerance_and_antialias_options() {
+    let mut s = session(ColorMode::Rgb, SampleType::U8);
+    let before = pixels(&s);
+    let history = steps(&s);
+    for (key, value) in [("tolerance", json!("30")), ("tolerance", json!(101)), ("antiAlias", json!("true")), ("antiAlias", json!(0))] {
+        let mut p = stroke();
+        p[key] = value;
+        assert!(s.execute("paint.colorReplacement", p).is_err(), "{key}");
+        assert_eq!(pixels(&s), before);
+        assert_eq!(steps(&s), history);
+    }
+}
