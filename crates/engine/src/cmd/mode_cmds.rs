@@ -723,8 +723,8 @@ fn parse_inks(cmd: &str, v: &Value, n: usize) -> Result<Vec<DuotoneInk>> {
         match ink.get("color") {
             None | Some(Value::Null) => {}
             Some(value) => {
-                d.color = parse_color(value).ok_or_else(|| bad(cmd, format!("inks[{i}].color must be a valid color"))?)
-                    .map(|color| color.map(|v| f32::from(v) / 255.0))?;
+                let color = parse_color(value).ok_or_else(|| bad(cmd, format!("inks[{i}].color must be a valid color")))?;
+                d.color = color.map(|v| f32::from(v) / 255.0);
             }
         }
         match ink.get("curve") {
@@ -765,8 +765,8 @@ fn duotone(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     let mut inks = match p.get("inks") {
+        None | Some(Value::Null) => default_inks(n),
         Some(v) => parse_inks(CMD, v, n)?,
-        None => default_inks(n),
     };
     if inks.len() < n {
         inks.extend(default_inks(n).into_iter().skip(inks.len()));
