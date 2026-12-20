@@ -55,6 +55,8 @@ pub enum Tool {
     Dodge,
     Burn,
     Sponge,
+    /// Paints a non-destructive adjustment through an adjustment-layer mask.
+    AdjustmentBrush,
     QuickSelection,
     /// Paints a soft grayscale selection mask without changing document pixels.
     SelectionBrush,
@@ -83,7 +85,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 70] = [
+    pub const ALL: [Tool; 71] = [
         Tool::Move,
         Tool::Artboard,
         Tool::RectMarquee,
@@ -133,6 +135,7 @@ impl Tool {
         Tool::Dodge,
         Tool::Burn,
         Tool::Sponge,
+        Tool::AdjustmentBrush,
         Tool::QuickSelection,
         Tool::SelectionBrush,
         Tool::ObjectSelection,
@@ -210,6 +213,7 @@ impl Tool {
             Tool::Dodge => "Dodge Tool",
             Tool::Burn => "Burn Tool",
             Tool::Sponge => "Sponge Tool",
+            Tool::AdjustmentBrush => "Adjustment Brush Tool",
             Tool::QuickSelection => "Quick Selection Tool",
             Tool::SelectionBrush => "Selection Brush Tool",
             Tool::ObjectSelection => "Object Selection Tool",
@@ -265,6 +269,7 @@ impl Tool {
                 | Tool::Dodge
                 | Tool::Burn
                 | Tool::Sponge
+                | Tool::AdjustmentBrush
         )
     }
     /// Photoshop default single-key shortcut (`'\0'` = none, e.g. the Blur group).
@@ -291,6 +296,7 @@ impl Tool {
             // In the Marquee flyout, but M cycles only the Rectangular and Elliptical Marquee.
             Tool::SingleRowMarquee | Tool::SingleColumnMarquee => '\0',
             Tool::Dodge | Tool::Burn | Tool::Sponge => 'O',
+            Tool::AdjustmentBrush => '\0',
             Tool::QuickSelection | Tool::SelectionBrush | Tool::ObjectSelection => 'W',
             Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen => 'P',
             // In the Pen flyout, but P never reaches them.
@@ -313,6 +319,7 @@ impl Tool {
             Tool::Lasso | Tool::PolygonLasso | Tool::MagneticLasso => "L",
             Tool::MagicWand => "W",
             Tool::SelectionBrush => "◎",
+            Tool::AdjustmentBrush => "◉",
             Tool::Crop => "C",
             Tool::Gradient | Tool::PaintBucket => "G",
             Tool::Type | Tool::VerticalType | Tool::HorizontalTypeMask | Tool::VerticalTypeMask => "T",
