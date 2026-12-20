@@ -1503,6 +1503,12 @@ fn pen_family_options_bars_expose_their_distinct_controls() {
         if let Some(expected) = expected {
             h.get_by_label(expected);
         }
+        if tool == Tool::Pen {
+            assert!(h.state().ui.tool_options.pen_rubber_band, "Rubber Band defaults on");
+            h.get_by_label("Rubber Band").click();
+            h.run_steps(2);
+            assert!(!h.state().ui.tool_options.pen_rubber_band, "the options bar toggles Rubber Band off");
+        }
     }
 }
 
