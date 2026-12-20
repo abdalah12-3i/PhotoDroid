@@ -694,3 +694,16 @@ Reviewed the shared canvas gesture entry points, crop commit flow, Gradient poin
 | Android Open / Save / Save As / recovery integration | Partial source trace | Some | No | No |
 
 **Next implementation target:** resolve the Android Save As identity collision with a stable document-scoped destination key, then continue the remaining tool-by-tool UI-to-engine traces and file-format round-trip audit. This is still a source audit; no automated test, compilation, CI, APK build, or device verification was performed.
+
+
+## Android Save As destination collision — source fix — 2026-12-20
+
+The duplicate-basename risk above was addressed in source on `pixo-dev`:
+
+- Save As now returns a virtual document path containing a hex token derived from the exact selected content URI, with the original filename as its final path component. The shared exporter therefore still sees the selected extension.
+- The live target map is keyed by that full virtual path, not by the basename.
+- The Saver looks up the exact virtual path in the live map and the persisted export index. It stores the URI mapping under that same key after a successful write, so subsequent Save and recovered-document saves retain the same destination.
+- If a virtual Save As path has lost its URI mapping, saving now reports an error rather than silently writing to the default Projects/Output folder.
+- Added protocol test source proving two different provider URIs with the same basename produce distinct virtual paths while retaining the extension; added Android service test source proving both URI mappings survive export-index reload.
+
+**Evidence status:** source correction and regression-test source are committed. Tests have not been executed, and no Android build, CI, APK, or device verification has been performed. The UI display of virtual paths, action-journal replay, recovery after process death, and provider-specific URI write behavior remain in the final integration test matrix.
