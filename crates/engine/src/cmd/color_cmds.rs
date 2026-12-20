@@ -605,14 +605,31 @@ fn intent_param(p: &Value) -> Result<Intent> {
 }
 
 fn intent_or(p: &Value, default: Intent) -> Result<Intent> {
-    match p.get("intent").and_then(Value::as_str) {
-        None => Ok(default),
-        Some(s) => Intent::parse(s).ok_or_else(|| EngineError::Other(format!("unknown intent `{s}` (perceptual|relative|saturation|absolute)"))),
+    match p.get("intent") {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(s)) => Intent::parse(s).ok_or_else(|| EngineError::Other(format!("unknown intent `{s}` (perceptual|relative|saturation|absolute)"))),
+        Some(_) => Err(EngineError::BadParams { cmd: "color.intent".into(), msg: "`intent` must be a string".into() }),
     }
 }
 
 fn bool_param(p: &Value, k: &str, d: bool) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(d)
+}
+
+fn checked_bool_param(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a boolean") }),
+    }
+}
+
+fn checked_string_param<'a>(p: &'a Value, key: &str, default: &'a str, cmd: &str) -> Result<&'a str> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(value)) => Ok(value.as_str()),
+        Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a string") }),
+    }
 }
 
 fn profile_json(p: &Profile) -> Value {
@@ -1161,15 +1178,15 @@ fn profile_info(s: &mut Session, p: &Value) -> Result<Value> {
 fn proof_setup(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let (id, doc) = (st.doc.id, st.doc.clone());
-    let name = p.get("profile").and_then(Value::as_str).unwrap_or("working-cmyk").to_string();
+    let name = checked_string_param(p, "profile", "working-cmyk", "color.proofSetup")?.to_string();
     let profile = s.color.resolve(&name, Some(&doc), Some(ColorMode::Cmyk))?;
     let intent = intent_param(p)?;
     let setup = ProofSetup {
         name,
         profile,
         intent,
-        bpc: bool_param(p, "bpc", true),
-        simulate_paper: bool_param(p, "simulatePaper", false),
+        bpc: checked_bool_param(p, "bpc", true, "color.proofSetup")?,
+        simulate_paper: checked_bool_param(p, "simulatePaper", false, "color.proofSetup")?,
         kind: crate::proof_sim::ProofKind::Profile,
     };
     let pv = s.color.proof_mut(id);
@@ -1182,7 +1199,7 @@ fn proof_setup(s: &mut Session, p: &Value) -> Result<Value> {
 fn proof_colors(s: &mut Session, p: &Value) -> Result<Value> {
     let id = s.active().ok_or(EngineError::NoDocument)?.doc.id;
     let pv = s.color.proof_mut(id);
-    pv.enabled = p.get("on").and_then(Value::as_bool).unwrap_or(!pv.enabled);
+    pv.enabled = checked_bool_param(p, "on", !pv.enabled, "color.proofColors")?;
     Ok(json!({ "on": pv.enabled, "profile": pv.setup.profile.description }))
 }
 
@@ -1190,13 +1207,24 @@ fn gamut_warning(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let doc = st.doc.clone();
     let pv = s.color.proof_mut(doc.id);
-    pv.gamut_warning = p.get("on").and_then(Value::as_bool).unwrap_or(!pv.gamut_warning);
-    if let Some(t) = p.get("threshold").and_then(Value::as_f64) {
-        pv.gamut_threshold = t.max(0.0) as f32;
-    }
+    let on = checked_bool_param(p, "on", !pv.gamut_warning, "color.gamutWarning")?;
+    let threshold = match p.get("threshold").filter(|v| !v.is_null()) {
+        None => pv.gamut_threshold,
+        Some(value) => {
+            let t = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+                .ok_or_else(|| EngineError::BadParams { cmd: "color.gamutWarning".into(), msg: "`threshold` must be between 0 and 100".into() })?;
+            t as f32
+        }
+    };
+    let profile = match p.get("profile").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(spec)) => Some(spec.as_str()),
+        Some(_) => return Err(EngineError::BadParams { cmd: "color.gamutWarning".into(), msg: "`profile` must be a string".into() }),
+    };
     let mut setup = pv.setup.clone();
-    let (on, threshold) = (pv.gamut_warning, pv.gamut_threshold);
-    if let Some(spec) = p.get("profile").and_then(Value::as_str) {
+    pv.gamut_warning = on;
+    pv.gamut_threshold = threshold;
+    if let Some(spec) = profile {
         setup.profile = resolve_profile(spec, Some(&doc), Some(ColorMode::Cmyk))?;
     }
     let (_, count) = gamut_mask(&doc, &setup, threshold)?;
@@ -1277,7 +1305,7 @@ fn color_settings(s: &mut Session, p: &Value) -> Result<Value> {
 /// Resolve an embedded-profile mismatch reported when opening (the "Embedded Profile
 /// Mismatch" dialog): keep the embedded profile, convert to the working space, or discard it.
 fn profile_mismatch(s: &mut Session, p: &Value) -> Result<Value> {
-    let action = p.get("action").and_then(Value::as_str).unwrap_or("preserve");
+    let action = checked_string_param(p, "action", "preserve", "color.profileMismatch")?;
     let mode = s.active().ok_or(EngineError::NoDocument)?.doc.mode;
     match action {
         "preserve" | "useEmbedded" => Ok(json!({"action": "kept"})),
