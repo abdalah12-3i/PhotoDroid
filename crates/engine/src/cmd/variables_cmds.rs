@@ -380,14 +380,15 @@ fn apply_data_set(s: &mut Session, p: &Value) -> Result<Value> {
 /// Resolve a data set from `{name}` or `{index}`.
 fn resolve_set(s: &Session, p: &Value, cmd: &str) -> Result<(DataSet, usize)> {
     let vars = &s.active().ok_or(EngineError::NoDocument)?.doc.variables;
-    if let Some(name) = p.get("name").and_then(Value::as_str) {
+    if let Some(value) = p.get("name").filter(|value| !value.is_null()) {
+        let name = value.as_str().filter(|name| !name.trim().is_empty()).ok_or_else(|| bad(cmd, "name must be a non-empty string"))?;
         let i = vars.data_set_index(name).ok_or_else(|| bad(cmd, format!("no data set `{name}`")))?;
         Ok((vars.data_sets[i].clone(), i))
-    } else if let Some(i) = p.get("index").and_then(Value::as_u64) {
-        let i = i as usize;
+    } else if let Some(value) = p.get("index").filter(|value| !value.is_null()) {
+        let i = value.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| bad(cmd, "index must be a valid non-negative integer"))?;
         vars.data_sets.get(i).map(|d| (d.clone(), i)).ok_or_else(|| bad(cmd, format!("no data set at index {i}")))
     } else {
-        Err(bad(cmd, "need `name` or `index`"))
+        Err(bad(cmd, "need name or index"))
     }
 }
 
@@ -403,7 +404,11 @@ fn import_data_sets(s: &mut Session, p: &Value) -> Result<Value> {
 /// The body of `file.import.variableDataSets` over CSV text already read: automation reads the
 /// file beneath its read root and hands the text over (#3216).
 pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<Value> {
-    let delim = p.get("delimiter").and_then(Value::as_str).and_then(|d| d.bytes().next()).unwrap_or(b',');
+    let delim = match p.get("delimiter") {
+        None | Some(Value::Null) => b',',
+        Some(Value::String(delimiter)) if delimiter.len() == 1 && delimiter.is_ascii() => delimiter.as_bytes()[0],
+        Some(_) => return Err(bad("file.import.variableDataSets", "delimiter must be one ASCII character")),
+    };
     // Excel's "CSV UTF-8" starts with a byte order mark that is not part of the first header cell.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let vars = s.active().ok_or(EngineError::NoDocument)?.doc.variables.clone();
@@ -427,7 +432,14 @@ pub fn import_data_sets_text(s: &mut Session, text: &str, p: &Value) -> Result<V
             let Some(cell) = cells.get(ci) else { continue };
             let Some(def) = vars.def(var) else { continue };
             let value = match def.kind {
-                VarKind::Visibility => VarValue::Visibility(matches!(cell.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "visible" | "on")),
+                VarKind::Visibility => {
+                    let visible = match cell.trim().to_ascii_lowercase().as_str() {
+                        "" | "false" | "0" | "no" | "hidden" | "off" => false,
+                        "true" | "1" | "yes" | "visible" | "on" => true,
+                        _ => return Err(bad("file.import.variableDataSets", format!("row {} has an invalid visibility value for {}", row + 2, var))),
+                    };
+                    VarValue::Visibility(visible)
+                }
                 VarKind::PixelReplacement { .. } => VarValue::Pixels(cell.clone()),
                 VarKind::TextReplacement => VarValue::Text(cell.clone()),
             };
@@ -496,7 +508,7 @@ fn split_csv(line: &str, delim: u8) -> Vec<String> {
 /// Apply each data set in turn and export the flattened document, restoring the original after.
 /// `{dir, format?("png"), dataSets?[names]}` → `{files:[…],count}`.
 fn export_as_files(s: &mut Session, p: &Value) -> Result<Value> {
-    let dir = p.get("dir").and_then(Value::as_str).ok_or_else(|| bad("file.export.dataSetsAsFiles", "need `dir`"))?.to_string();
+    let dir = p.get("dir").and_then(Value::as_str).filter(|dir| !dir.trim().is_empty()).ok_or_else(|| bad("file.export.dataSetsAsFiles", "need a non-empty dir"))?.to_string();
     // The directory appears only once the batch has been planned, as it always did, so a batch
     // rejected for colliding names still leaves no directory behind.
     let mut made_dir = false;
@@ -518,11 +530,30 @@ fn export_as_files(s: &mut Session, p: &Value) -> Result<Value> {
 /// these bytes beneath its write root (#3216) — the two paths cannot drift. Returns the
 /// filenames written, in order.
 pub fn export_data_sets_with(s: &Session, p: &Value, mut write: impl FnMut(&str, &[u8]) -> Result<()>) -> Result<Vec<String>> {
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("png");
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "png",
+        Some(Value::String(format)) if !format.trim().is_empty() => format.as_str(),
+        Some(_) => return Err(bad("file.export.dataSetsAsFiles", "format must be a non-empty string")),
+    };
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let original = st.doc.clone();
     let vars = original.variables.clone();
-    let wanted: Option<Vec<String>> = p.get("dataSets").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
+    let wanted: Option<Vec<String>> = match p.get("dataSets") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(items)) => {
+            let mut names = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                let name = item.as_str().filter(|name| !name.trim().is_empty())
+                    .ok_or_else(|| bad("file.export.dataSetsAsFiles", format!("dataSets[{index}] must be a non-empty name")))?;
+                if names.iter().any(|existing| existing == name) {
+                    return Err(bad("file.export.dataSetsAsFiles", format!("dataSets[{index}] duplicates {name}")));
+                }
+                names.push(name.to_string());
+            }
+            Some(names)
+        }
+        Some(_) => return Err(bad("file.export.dataSetsAsFiles", "dataSets must be an array of names")),
+    };
     let sets: Vec<DataSet> = vars.data_sets.iter().filter(|d| wanted.as_ref().is_none_or(|w| w.contains(&d.name))).cloned().collect();
     if sets.is_empty() {
         return Err(bad("file.export.dataSetsAsFiles", "no data sets to export"));
@@ -532,7 +563,11 @@ pub fn export_data_sets_with(s: &Session, p: &Value, mut write: impl FnMut(&str,
         authorize_pixel_paths(s, set)?;
     }
     // Filename template: `{name}` (sanitised data-set name), `{index}` (1-based). Default `{name}`.
-    let template = p.get("naming").and_then(Value::as_str).unwrap_or("{name}");
+    let template = match p.get("naming") {
+        None | Some(Value::Null) => "{name}",
+        Some(Value::String(template)) if !template.trim().is_empty() => template.as_str(),
+        Some(_) => return Err(bad("file.export.dataSetsAsFiles", "naming must be a non-empty string")),
+    };
     // A document name is not a path: a separator in it, or a stem of `.` / `..` before a `/` in
     // the template, must not leave `dir`.
     let doc_stem: String = original
