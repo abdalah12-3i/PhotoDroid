@@ -88,6 +88,9 @@ fn fade_with_blend_mode_and_invalidation() {
     s.execute("document.inspect", json!({})).unwrap();
     assert!(s.is_enabled("edit.fade"));
     assert!(s.execute("edit.fade", json!({"mode": "nonsense"})).is_err());
+    assert!(s.execute("edit.fade", json!({"mode": 42})).is_err());
+    assert!(s.execute("edit.fade", json!({"opacity": "25"})).is_err());
+    assert!(s.execute("edit.fade", json!({"opacity": 101})).is_err());
 }
 
 #[test]
@@ -635,6 +638,10 @@ fn content_aware_scale_params() {
     let r = s.execute("edit.contentAwareScale", json!({"scaleX": 150, "scaleY": 50, "amount": 50, "protectSkinTones": true})).unwrap();
     assert_eq!(r["to"], json!([48, 16]));
     assert!(s.execute("edit.contentAwareScale", json!({"width": 0})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"width": "48"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"scaleX": "150"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"amount": "50"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"protectSkinTones": "true"})).is_err());
     assert!(s.execute("edit.contentAwareScale", json!({"protect": "no such channel"})).is_err());
 }
 
@@ -813,6 +820,9 @@ fn find_and_replace_across_type_layers() {
     assert_eq!(f2["found"]["text"], "world");
     assert_ne!(f2["found"]["layer"], f2["changed"]["layer"]);
     assert!(s.execute("edit.findAndReplaceText", json!({"find": ""})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "replace": 7})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "caseSensitive": "true"})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "action": 7})).is_err());
 }
 
 #[test]
