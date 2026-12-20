@@ -1475,6 +1475,35 @@ fn shape_options_bar_edits_the_selected_shape() {
     assert_eq!(h.state().session.active().unwrap().history.past_len(), history);
 }
 
+/// Pen-family options must stay available through the shared options-bar dispatcher.
+#[test]
+fn pen_family_options_bars_expose_their_distinct_controls() {
+    use egui::vec2;
+    use egui_kittest::kittest::Queryable;
+
+    for (tool, expected) in [
+        (Tool::Pen, "Auto Add/Delete"),
+        (Tool::FreeformPen, "Curve Fit:"),
+        (Tool::CurvaturePen, "Double-click: corner"),
+    ] {
+        let mut app = app();
+        app.ui.tool = tool;
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(1400.0, 60.0)).build_ui_state(
+            |ui, app: &mut PhotocraftApp| {
+                if ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                    ui.horizontal_centered(|ui| options_bar(app, ui, tool));
+                }
+            },
+            app,
+        );
+        PhotocraftApp::setup_context(&h.ctx, crate::theme::ThemeKind::Studio);
+        h.run_steps(4);
+        h.get_by_label("Mode");
+        h.get_by_label("Path operations");
+        h.get_by_label(expected);
+    }
+}
+
 /// #3915: Path Selection and Direct Selection options bars show Fill, Stroke, and Radius
 /// controls when a shape is selected, and editing them edits the selected shape.
 #[test]
