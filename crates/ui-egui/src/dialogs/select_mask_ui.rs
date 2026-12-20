@@ -195,70 +195,85 @@ fn mode_index(m: Mode) -> usize {
 impl SmOpts {
     /// Applies the settings named in `v` (control channel and remembered keys); others stay.
     pub fn apply(&mut self, v: &Value) -> Result<(), String> {
-        let flag = |k: &str| v.get(k).and_then(Value::as_bool);
-        for (k, slot) in [
-            ("showEdge", &mut self.show_edge),
-            ("showOriginal", &mut self.show_original),
-            ("realTimeRefinement", &mut self.real_time),
-            ("highQualityPreview", &mut self.high_quality),
-            ("smartRadius", &mut self.smart_radius),
-            ("decontaminate", &mut self.decontaminate),
-            ("remember", &mut self.remember),
+        let o = v.as_object().ok_or_else(|| "settings must be an object".to_string())?;
+        // Validate into a clone: a malformed later field must never leave half-applied settings.
+        let mut next = self.clone();
+        for (key, slot) in [
+            ("showEdge", &mut next.show_edge),
+            ("showOriginal", &mut next.show_original),
+            ("realTimeRefinement", &mut next.real_time),
+            ("highQualityPreview", &mut next.high_quality),
+            ("smartRadius", &mut next.smart_radius),
+            ("decontaminate", &mut next.decontaminate),
+            ("remember", &mut next.remember),
         ] {
-            if let Some(b) = flag(k) {
-                *slot = b;
+            if let Some(value) = o.get(key) {
+                *slot = value.as_bool().ok_or_else(|| format!("{key} must be a boolean"))?;
             }
         }
-        for (k, slot, lo, hi) in [
-            ("radius", &mut self.radius, 0.0, 250.0),
-            ("smooth", &mut self.smooth, 0.0, 100.0),
-            ("feather", &mut self.feather, 0.0, 1000.0),
-            ("contrast", &mut self.contrast, 0.0, 100.0),
-            ("shiftEdge", &mut self.shift_edge, -100.0, 100.0),
-            ("amount", &mut self.amount, 0.0, 100.0),
+        for (key, slot, lo, hi) in [
+            ("radius", &mut next.radius, 0.0, 250.0),
+            ("smooth", &mut next.smooth, 0.0, 100.0),
+            ("feather", &mut next.feather, 0.0, 1000.0),
+            ("contrast", &mut next.contrast, 0.0, 100.0),
+            ("shiftEdge", &mut next.shift_edge, -100.0, 100.0),
+            ("amount", &mut next.amount, 0.0, 100.0),
         ] {
-            if let Some(n) = v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite()) {
-                *slot = (n as f32).clamp(lo, hi);
+            if let Some(value) = o.get(key) {
+                let n = value.as_f64().filter(|n| n.is_finite() && (lo..=hi).contains(n))
+                    .ok_or_else(|| format!("{key} must be a finite number within {lo}..{hi}"))?;
+                *slot = n as f32;
             }
         }
-        if let Some(m) = v.get("view").and_then(Value::as_str) {
-            self.view = Mode::from_id(m).ok_or_else(|| format!("bad view `{m}` ({})", Mode::ALL.map(|m| m.id()).join("|")))?;
+        if let Some(value) = o.get("view") {
+            let id = value.as_str().ok_or_else(|| "view must be a string".to_string())?;
+            next.view = Mode::from_id(id).ok_or_else(|| format!("bad view `{id}` ({})", Mode::ALL.map(|m| m.id()).join("|")))?;
         }
-        match v.get("opacity") {
-            // A number: the current view's; an object: per view.
-            Some(Value::Number(n)) => {
-                if let Some(n) = n.as_f64().filter(|n| n.is_finite()) {
-                    self.opacity[mode_index(self.view)] = (n as f32).clamp(0.0, 100.0);
-                }
-            }
-            Some(Value::Object(o)) => {
-                for (k, n) in o {
-                    if let (Some(m), Some(n)) = (Mode::from_id(k), n.as_f64().filter(|n| n.is_finite())) {
-                        self.opacity[mode_index(m)] = (n as f32).clamp(0.0, 100.0);
+        if let Some(value) = o.get("opacity") {
+            let set_opacity = |slot: &mut f32, value: &Value, key: &str| -> Result<(), String> {
+                let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+                    .ok_or_else(|| format!("opacity {key} must be a finite number within 0..100"))?;
+                *slot = n as f32;
+                Ok(())
+            };
+            match value {
+                Value::Number(_) => set_opacity(&mut next.opacity[mode_index(next.view)], value, next.view.id())?,
+                Value::Object(values) => {
+                    for (key, value) in values {
+                        let mode = Mode::from_id(key).ok_or_else(|| format!("bad opacity view `{key}`"))?;
+                        set_opacity(&mut next.opacity[mode_index(mode)], value, key)?;
                     }
                 }
-            }
-            _ => {}
-        }
-        if let Some(c) = v.get("overlayColor").and_then(Value::as_array).filter(|c| c.len() == 3) {
-            let ch = |i: usize| c.get(i).and_then(Value::as_u64).map(|v| v.min(255) as u8);
-            if let (Some(r), Some(g), Some(b)) = (ch(0), ch(1), ch(2)) {
-                self.overlay_color = [r, g, b];
+                _ => return Err("opacity must be a number or an object keyed by view".into()),
             }
         }
-        match v.get("indicates").and_then(Value::as_str) {
-            None => {}
-            Some("masked") => self.indicates_selected = false,
-            Some("selected") => self.indicates_selected = true,
-            Some(s) => return Err(format!("bad indicates `{s}` (masked|selected)")),
-        }
-        if let Some(o) = v.get("output").and_then(Value::as_str) {
-            if !OUTPUTS.contains(&o) {
-                return Err(format!("bad output `{o}` ({})", OUTPUTS.join("|")));
+        if let Some(value) = o.get("overlayColor") {
+            let channels = value.as_array().filter(|channels| channels.len() == 3)
+                .ok_or_else(|| "overlayColor must be an array of three integers in 0..255".to_string())?;
+            let mut rgb = [0u8; 3];
+            for (i, channel) in channels.iter().enumerate() {
+                rgb[i] = channel.as_u64().filter(|n| *n <= 255)
+                    .ok_or_else(|| "overlayColor channels must be integers in 0..255".to_string())? as u8;
             }
-            self.output = o.to_string();
+            next.overlay_color = rgb;
         }
-        self.follow_decontaminate();
+        if let Some(value) = o.get("indicates") {
+            next.indicates_selected = match value.as_str() {
+                Some("masked") => false,
+                Some("selected") => true,
+                Some(_) => return Err("indicates must be masked|selected".into()),
+                None => return Err("indicates must be a string".into()),
+            };
+        }
+        if let Some(value) = o.get("output") {
+            let output = value.as_str().ok_or_else(|| "output must be a string".to_string())?;
+            if !OUTPUTS.contains(&output) {
+                return Err(format!("bad output `{output}` ({})", OUTPUTS.join("|")));
+            }
+            next.output = output.to_string();
+        }
+        next.follow_decontaminate();
+        *self = next;
         Ok(())
     }
 
