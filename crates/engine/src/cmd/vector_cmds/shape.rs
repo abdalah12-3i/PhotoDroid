@@ -435,7 +435,7 @@ pub(super) fn shape_create(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("op").is_some_and(|v| !v.is_string()) {
         return Err(bad(CMD, "`op` must be a path operation name"));
     }
-    if p.get("name").is_some_and(|v| v.as_str().is_none_or(|n| n.trim().is_empty())) {
+    if p.get("name").is_some_and(|v| v.as_str().map_or(true, |n| n.trim().is_empty())) {
         return Err(bad(CMD, "`name` must be a non-empty string"));
     }
     let (path, live) = if kind == "path" {
