@@ -233,11 +233,16 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
 
 /// OK: load the list (or the folder) into a new document.
 pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value, String> {
-    let paths = if folder_mode(f) {
-        let dir = folder(f);
-        if dir.is_empty() {
-            return Err("Choose a folder to load".into());
-        }
+    let use_folder = match f.get("use") {
+        None | Some(Value::String(s)) if s == "files" => false,
+        Some(Value::String(s)) if s == "folder" => true,
+        Some(_) => return Err("Source mode must be Files or Folder".into()),
+    };
+    let paths = if use_folder {
+        let dir = match f.get("folder") {
+            Some(Value::String(dir)) if !dir.trim().is_empty() => dir,
+            _ => return Err("Choose a valid folder to load".into()),
+        };
         json!(dir)
     } else {
         let list = validated_files(f)?;
@@ -246,10 +251,21 @@ pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value,
         }
         json!(list)
     };
-    let align = f.get("align").and_then(Value::as_bool).unwrap_or(false);
-    let smart = f.get("smartObject").and_then(Value::as_bool).unwrap_or(false);
+    let flag = |key: &str| -> Result<bool, String> {
+        match f.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(format!("{key} must be true or false")),
+        }
+    };
+    let align = flag("align")?;
+    let smart = flag("smartObject")?;
     let r = if statistics(f) {
-        let mode = f.get("mode").and_then(Value::as_str).unwrap_or("median");
+        let mode = match f.get("mode") {
+            None => "median",
+            Some(Value::String(mode)) if photocraft_doc::StackMode::ALL.iter().any(|candidate| candidate.id() == mode) => mode.as_str(),
+            Some(_) => return Err("Stack mode is not supported".into()),
+        };
         app.run(STATISTICS, json!({"paths": paths, "align": align, "mode": mode}))
     } else {
         app.run(COMMAND, json!({"paths": paths, "align": align, "createSmartObject": smart}))
