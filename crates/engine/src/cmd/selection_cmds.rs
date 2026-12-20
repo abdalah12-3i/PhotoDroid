@@ -247,6 +247,125 @@ fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
         },
     )
 }
+/// Brush a grayscale coverage mask into the active selection without touching paint pixels.
+/// Each segment is rasterised as a pressure-scaled soft disk swept along the pointer path.
+fn selection_brush(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "select.brush";
+    const MAX_POINTS: usize = 10_000;
+    const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
+    let bad = |msg: String| EngineError::BadParams { cmd: CMD.into(), msg };
+    let input = p.get("points").and_then(Value::as_array).ok_or_else(|| bad("missing points array".into()))?;
+    if input.is_empty() || input.len() > MAX_POINTS {
+        return Err(bad(format!("points must contain 1..{MAX_POINTS} samples")));
+    }
+    let mut points = Vec::with_capacity(input.len());
+    for value in input {
+        let pair = match value {
+            Value::Array(values) if values.len() >= 2 => {
+                let x = values[0].as_f64().ok_or_else(|| bad("point x must be numeric".into()))?;
+                let y = values[1].as_f64().ok_or_else(|| bad("point y must be numeric".into()))?;
+                let pressure = values.get(2).and_then(Value::as_f64).unwrap_or(1.0);
+                (x, y, pressure)
+            }
+            Value::Object(object) => {
+                let x = object.get("x").and_then(Value::as_f64).ok_or_else(|| bad("point x must be numeric".into()))?;
+                let y = object.get("y").and_then(Value::as_f64).ok_or_else(|| bad("point y must be numeric".into()))?;
+                let pressure = object.get("pressure").and_then(Value::as_f64).unwrap_or(1.0);
+                (x, y, pressure)
+            }
+            _ => return Err(bad("each point must be [x,y,pressure?] or an object".into())),
+        };
+        if !pair.0.is_finite() || !pair.1.is_finite() || !pair.2.is_finite()
+            || pair.0.abs() > crate::brush_cmds::MAX_COORD
+            || pair.1.abs() > crate::brush_cmds::MAX_COORD
+        {
+            return Err(bad("point coordinates and pressure must be finite; coordinates must be within ±1000000".into()));
+        }
+        points.push((pair.0 as f32, pair.1 as f32, pair.2.clamp(0.0, 1.0) as f32));
+    }
+
+    let size = f(p, "size", 32.0);
+    let hardness = f(p, "hardness", 0.8);
+    let opacity = f(p, "opacity", 1.0);
+    if !size.is_finite() || !(0.5..=10_000.0).contains(&size) {
+        return Err(bad("size must be between 0.5 and 10000 px".into()));
+    }
+    if !hardness.is_finite() || !(0.0..=1.0).contains(&hardness) {
+        return Err(bad("hardness must be between 0 and 1".into()));
+    }
+    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+        return Err(bad("opacity must be between 0 and 1".into()));
+    }
+
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    let canvas = doc.bounds();
+    let radius = size * 0.5;
+    let (min_x, min_y, max_x, max_y) = points.iter().fold(
+        (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY),
+        |(lx, ly, hx, hy), (x, y, _)| (lx.min(*x), ly.min(*y), hx.max(*x), hy.max(*y)),
+    );
+    let bounds = Rect::new(
+        (min_x - radius - 1.0).floor().max(canvas.x0 as f32) as i32,
+        (min_y - radius - 1.0).floor().max(canvas.y0 as f32) as i32,
+        (max_x + radius + 1.0).ceil().min(canvas.x1 as f32) as i32,
+        (max_y + radius + 1.0).ceil().min(canvas.y1 as f32) as i32,
+    ).intersect(&canvas);
+    if bounds.is_empty() {
+        let selected = s.edit("Selection Brush", |doc, _| {
+            doc.selection = sel::combine_band(doc.selection.as_ref(), &[], Rect::EMPTY, mode(p));
+            Ok(doc.selection.is_some())
+        })?;
+        return Ok(json!({ "selected": selected }));
+    }
+    if bounds.size().area() > MAX_PIXELS {
+        return Err(EngineError::Other(format!("Selection Brush area exceeds this device's safe memory budget ({MAX_PIXELS} pixels)")));
+    }
+    let width = bounds.width() as usize;
+    let len = width.checked_mul(bounds.height() as usize).ok_or_else(|| bad("selection mask dimensions overflow".into()))?;
+    let mut mask = crate::allocation::filled(len, 0.0f32, "rasterising Selection Brush")?;
+
+    let segments: Vec<((f32, f32, f32), (f32, f32, f32))> = if points.len() == 1 {
+        vec![(points[0], points[0])]
+    } else {
+        points.windows(2).map(|pair| (pair[0], pair[1])).collect()
+    };
+    for (a, b) in segments {
+        let segment_radius = radius * a.2.max(b.2).max(0.05);
+        let x0 = (a.0.min(b.0) - segment_radius - 1.0).floor().max(bounds.x0 as f32) as i32;
+        let y0 = (a.1.min(b.1) - segment_radius - 1.0).floor().max(bounds.y0 as f32) as i32;
+        let x1 = (a.0.max(b.0) + segment_radius + 1.0).ceil().min(bounds.x1 as f32) as i32;
+        let y1 = (a.1.max(b.1) + segment_radius + 1.0).ceil().min(bounds.y1 as f32) as i32;
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let length_sq = dx * dx + dy * dy;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let t = if length_sq > f32::EPSILON {
+                    (((x as f32 + 0.5 - a.0) * dx + (y as f32 + 0.5 - a.1) * dy) / length_sq).clamp(0.0, 1.0)
+                } else { 0.0 };
+                let cx = a.0 + dx * t;
+                let cy = a.1 + dy * t;
+                let pressure = a.2 + (b.2 - a.2) * t;
+                let outer = radius * pressure.max(0.05);
+                let distance = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                let softness = (outer * (1.0 - hardness)).max(0.5);
+                let inner = (outer - softness).max(0.0);
+                let edge = ((outer - distance) / (outer - inner).max(0.001)).clamp(0.0, 1.0);
+                let coverage = if distance <= inner { 1.0 } else { edge * edge * (3.0 - 2.0 * edge) };
+                let index = (y - bounds.y0) as usize * width + (x - bounds.x0) as usize;
+                if let Some(value) = mask.get_mut(index) {
+                    *value = value.max(coverage * opacity * pressure);
+                }
+            }
+        }
+    }
+    let selected = s.edit("Selection Brush", |doc, _| {
+        doc.selection = sel::combine_band(doc.selection.as_ref(), &mask, bounds, mode(p));
+        Ok(doc.selection.is_some())
+    })?;
+    Ok(json!({ "selected": selected }))
+}
+
 fn parse_color(p: &Value) -> [f32; 3] {
     match p.get("color") {
         Some(Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0) as f32),
@@ -1077,6 +1196,14 @@ pub fn specs() -> Vec<CommandSpec> {
             r##"{"x":px,"y":px,"tolerance":0..255=32,"contiguous":bool=true,"antiAlias":bool=true,"sampleAllLayers":bool=false,"mode":"replace|add|subtract|intersect"="replace"} (samples the visible alpha, Quick Mask, or layer mask when that is the picture)"##,
             has_doc,
             magic_wand
+        ),
+        spec!(
+            "select.brush",
+            "Selection Brush",
+            [],
+            r##"{"points":[[x,y,pressure?],…],"size":0.5..10000=32,"hardness":0..1=0.8,"opacity":0..1=1,"mode":"replace|add|subtract|intersect"="replace"}"##,
+            has_doc,
+            selection_brush
         ),
         spec!(
             "select.colorRange",
