@@ -424,7 +424,20 @@ fn default_name(kind: &str) -> &'static str {
 
 pub(super) fn shape_create(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "shape.create";
-    let kind = p.get("kind").and_then(Value::as_str).unwrap_or("rect");
+    let kind = match p.get("kind") {
+        None | Some(Value::Null) => "rect",
+        Some(Value::String(value)) => value.as_str(),
+        Some(_) => return Err(bad(CMD, "`kind` must be a shape name")),
+    };
+    if p.get("addTo").is_some_and(|v| v.as_u64().is_none()) {
+        return Err(bad(CMD, "`addTo` must be a non-negative layer ID"));
+    }
+    if p.get("op").is_some_and(|v| !v.is_string()) {
+        return Err(bad(CMD, "`op` must be a path operation name"));
+    }
+    if p.get("name").is_some_and(|v| v.as_str().is_none_or(|n| n.trim().is_empty())) {
+        return Err(bad(CMD, "`name` must be a non-empty string"));
+    }
     let (path, live) = if kind == "path" {
         let v = p.get("path").ok_or_else(|| bad(CMD, "kind \"path\" needs `path`"))?;
         (parse_path(v).map_err(|e| bad(CMD, e))?, None)
@@ -533,7 +546,37 @@ pub(super) fn shape_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let id = layer_id(s, p)?;
     let fg = s.tools.foreground;
     let fgc = Color::rgba(fg[0], fg[1], fg[2], fg[3]);
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string);
+    let name = match p.get("name") {
+        None => None,
+        Some(Value::String(n)) if !n.trim().is_empty() => Some(n.clone()),
+        Some(_) => return Err(bad(CMD, "`name` must be a non-empty string")),
+    };
+    if p.get("kind").is_some_and(|v| !v.is_string()) {
+        return Err(bad(CMD, "`kind` must be a shape name"));
+    }
+    if p.get("op").is_some_and(|v| !v.is_string()) {
+        return Err(bad(CMD, "`op` must be a path operation name"));
+    }
+    if let Some(value) = p.get("fillRule") {
+        let rule = value.as_str().ok_or_else(|| bad(CMD, "`fillRule` must be nonzero or evenodd"))?;
+        if !matches!(rule.to_ascii_lowercase().as_str(), "evenodd" | "even-odd" | "even_odd" | "nonzero" | "non-zero" | "non_zero") {
+            return Err(bad(CMD, "`fillRule` must be nonzero or evenodd"));
+        }
+    }
+    if p.get("subpath").is_some_and(|v| v.as_u64().is_none()) {
+        return Err(bad(CMD, "`subpath` must be a non-negative integer"));
+    }
+    let parse_numbers = |key: &str, count: usize| -> Result<Option<Vec<f64>>> {
+        let Some(value) = p.get(key) else { return Ok(None) };
+        let a = value.as_array().filter(|a| a.len() == count).ok_or_else(|| bad(CMD, format!("`{key}` must contain exactly {count} numbers")))?;
+        let mut out = Vec::with_capacity(count);
+        for n in a {
+            out.push(n.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| bad(CMD, format!("`{key}` values must be finite and within ±1000000")))?);
+        }
+        Ok(Some(out))
+    };
+    let transform_values = parse_numbers("transform", 6)?;
+    let move_values = parse_numbers("move", 2)?;
     with_shape(s, id, "Edit Shape", |sh, layer| {
         if let Some(v) = p.get("path") {
             sh.path = parse_path(v).map_err(|e| bad(CMD, e))?;
@@ -572,11 +615,11 @@ pub(super) fn shape_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 sh.psd_raw = None;
             }
         }
-        if let Some(m) = nums::<6>(p, "transform") {
-            transform_shape(sh, &Affine { m });
+        if let Some(values) = &transform_values {
+            transform_shape(sh, &Affine { m: [values[0], values[1], values[2], values[3], values[4], values[5]] });
         }
-        if let Some([dx, dy]) = nums::<2>(p, "move") {
-            transform_shape(sh, &Affine::translate(dx, dy));
+        if let Some(values) = &move_values {
+            transform_shape(sh, &Affine::translate(values[0], values[1]));
         }
         if let Some(op) = p.get("op").and_then(Value::as_str) {
             // Operation of the selected subpath(s) (`subpath`: index, default all but the first).
