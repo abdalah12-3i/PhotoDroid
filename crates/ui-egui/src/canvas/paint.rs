@@ -628,6 +628,7 @@ pub(super) fn draw_drag_preview(app: &mut PhotocraftApp, painter: &egui::Painter
                 "size": options.adjustment_brush_size,
                 "hardness": options.adjustment_brush_hardness,
                 "opacity": options.adjustment_brush_opacity,
+                "flow": options.adjustment_brush_flow,
             });
             let base = &app.session.tools.brush;
             let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
