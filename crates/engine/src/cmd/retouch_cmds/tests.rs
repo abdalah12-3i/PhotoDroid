@@ -2789,6 +2789,15 @@ fn retouch_commands_reject_wrong_option_types_without_mutation() {
         ("paint.patch", json!({"offset": [1, 0], "mode": false})),
         ("paint.contentAwareMove", json!({"offset": [1, 0], "mode": 1})),
         ("paint.patternStamp", json!({"points": [[5, 5]], "aligned": "true"})),
+        ("paint.blur", json!({"points": [[5, 5]], "strength": "80"})),
+        ("paint.blur", json!({"points": [[5, 5]], "sampleAllLayers": "true"})),
+        ("paint.sharpen", json!({"points": [[5, 5]], "protectDetail": 1})),
+        ("paint.smudge", json!({"points": [[5, 5]], "fingerPainting": "true"})),
+        ("paint.dodge", json!({"points": [[5, 5]], "range": 3})),
+        ("paint.dodge", json!({"points": [[5, 5]], "exposure": "50"})),
+        ("paint.dodge", json!({"points": [[5, 5]], "protectTones": "false"})),
+        ("paint.sponge", json!({"points": [[5, 5]], "mode": 4})),
+        ("paint.sponge", json!({"points": [[5, 5]], "vibrance": "yes"})),
     ];
     for (cmd, params) in cases {
         assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
