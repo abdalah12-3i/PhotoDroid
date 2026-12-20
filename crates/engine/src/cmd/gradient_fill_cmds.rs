@@ -314,7 +314,8 @@ pub fn new_layer(s: &Session, doc: &Document, p: &Value) -> Result<Layer> {
         }
     };
     let blend = match p.get("mode") {
-        None | Some(Value::Null) | Some(Value::String(s)) if s.is_empty() => photocraft_color::BlendMode::Normal,
+        None | Some(Value::Null) => photocraft_color::BlendMode::Normal,
+        Some(Value::String(m)) if m.is_empty() => photocraft_color::BlendMode::Normal,
         Some(Value::String(m)) => blend_from_str(m).filter(|m| *m != photocraft_color::BlendMode::PassThrough).ok_or_else(|| bad(CMD, format!("unknown blend mode `{m}`")))?,
         Some(_) => return Err(bad(CMD, "`mode` must be a blend-mode name")),
     };
