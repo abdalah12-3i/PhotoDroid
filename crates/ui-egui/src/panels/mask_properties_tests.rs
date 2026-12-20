@@ -59,6 +59,19 @@ fn pixel_mask_properties_follow_target_for_raster_and_adjustment_in_both_themes(
     }
 }
 
+#[test]
+fn pixel_mask_properties_expose_enable_toggle() {
+    let mut h = harness(false, crate::theme::ThemeKind::Pro);
+    assert!(mask(&h).enabled);
+    assert!(h.query_all_by_label("Enable Mask").next().is_some());
+    h.query_all_by_label("Enable Mask").next().unwrap().click();
+    h.run_steps(3);
+    assert!(!mask(&h).enabled, "Properties toggle disables the pixel mask");
+    h.query_all_by_label("Enable Mask").next().unwrap().click();
+    h.run_steps(3);
+    assert!(mask(&h).enabled, "Properties toggle re-enables the pixel mask");
+}
+
 fn drag(h: &mut Harness<'_, PhotocraftApp>, field: usize, fractions: &[f32]) {
     let r = h.query_all_by_role(egui::accesskit::Role::Slider).nth(field).unwrap().rect();
     let pos = |f: f32| pos2(r.left() + 7.0 + (r.width() - 14.0) * f, r.center().y);
