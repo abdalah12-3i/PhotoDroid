@@ -630,7 +630,11 @@ fn bitmap(s: &mut Session, p: &Value) -> Result<Value> {
         "diffusion" => BitmapMethod::Diffusion,
         "halftone" => {
             // Photoshop's Halftone Screen: frequency 1..999 lines/inch, angle -180..180 degrees.
-            let freq = finite_num(p, CMD, "frequency", 53.0)?.clamp(1.0, 999.0) as f32;
+            let freq = finite_num(p, CMD, "frequency", 53.0)?;
+            if !(1.0..=999.0).contains(&freq) {
+                return Err(bad(CMD, "frequency must be from 1 to 999 lines per inch"));
+            }
+            let freq = freq as f32;
             let angle = finite_num(p, CMD, "angle", 45.0)?;
             if !(-180.0..=180.0).contains(&angle) {
                 return Err(bad(CMD, format!("angle {angle} is outside -180..180")));
@@ -700,26 +704,47 @@ fn default_inks(n: usize) -> Vec<DuotoneInk> {
 }
 
 fn parse_inks(cmd: &str, v: &Value, n: usize) -> Result<Vec<DuotoneInk>> {
-    let a = v.as_array().ok_or_else(|| bad(cmd, "inks: [{\"name\",\"color\":\"#rrggbb\",\"curve\":[[in,out],…] (0..100)}, …]"))?;
-    let defaults = default_inks(n.max(a.len()).min(4));
-    let mut out = Vec::new();
-    for (i, ink) in a.iter().take(4).enumerate() {
+    let items = v.as_array().ok_or_else(|| bad(cmd, "inks must be an array of ink objects"))?;
+    if items.len() > 4 {
+        return Err(bad(cmd, "a Duotone document supports at most four inks"));
+    }
+    let defaults = default_inks(n.max(items.len()).min(4));
+    let mut out = Vec::with_capacity(items.len());
+    for (i, ink) in items.iter().enumerate() {
+        if !ink.is_object() {
+            return Err(bad(cmd, format!("inks[{i}] must be an object")));
+        }
         let mut d = defaults.get(i).cloned().unwrap_or_else(|| DuotoneInk::new(format!("Ink {}", i + 1), [0.0; 3]));
-        if let Some(name) = ink.get("name").and_then(Value::as_str) {
-            d.name = name.to_string();
+        match ink.get("name") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(name)) if !name.trim().is_empty() => d.name = name.clone(),
+            Some(_) => return Err(bad(cmd, format!("inks[{i}].name must be a non-empty string"))),
         }
-        if let Some(c) = ink.get("color").and_then(parse_color) {
-            d.color = c.map(|v| f32::from(v) / 255.0);
-        }
-        if let Some(pts) = ink.get("curve").and_then(Value::as_array) {
-            let mut curve: Vec<CurvePoint> =
-                pts.iter().filter_map(|p| Some(CurvePoint { input: p.get(0)?.as_f64()? as f32 / 100.0, output: p.get(1)?.as_f64()? as f32 / 100.0 })).collect();
-            // 1e39 is a valid JSON number but inf as f32, and a .pcraft with an inf curve can't be saved.
-            if curve.iter().any(|p| !p.input.is_finite() || !p.output.is_finite()) {
-                return Err(bad(cmd, "curve points must be finite numbers 0..100"));
+        match ink.get("color") {
+            None | Some(Value::Null) => {}
+            Some(value) => {
+                d.color = parse_color(value).ok_or_else(|| bad(cmd, format!("inks[{i}].color must be a valid color"))?)
+                    .map(|color| color.map(|v| f32::from(v) / 255.0))?;
             }
-            curve.sort_by(|a, b| a.input.total_cmp(&b.input));
-            if curve.len() >= 2 {
+        }
+        match ink.get("curve") {
+            None | Some(Value::Null) => {}
+            Some(value) => {
+                let points = value.as_array().ok_or_else(|| bad(cmd, format!("inks[{i}].curve must be an array of [input, output] points")))?;
+                if points.len() < 2 {
+                    return Err(bad(cmd, format!("inks[{i}].curve needs at least two points")));
+                }
+                let mut curve = Vec::with_capacity(points.len());
+                for (j, point) in points.iter().enumerate() {
+                    let pair = point.as_array().filter(|pair| pair.len() == 2)
+                        .ok_or_else(|| bad(cmd, format!("inks[{i}].curve[{j}] must contain exactly two numbers")))?;
+                    let input = pair[0].as_f64().filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+                        .ok_or_else(|| bad(cmd, format!("inks[{i}].curve[{j}][0] must be from 0 to 100")))?;
+                    let output = pair[1].as_f64().filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+                        .ok_or_else(|| bad(cmd, format!("inks[{i}].curve[{j}][1] must be from 0 to 100")))?;
+                    curve.push(CurvePoint { input: input as f32 / 100.0, output: output as f32 / 100.0 });
+                }
+                curve.sort_by(|a, b| a.input.total_cmp(&b.input));
                 d.curve = curve;
             }
         }
