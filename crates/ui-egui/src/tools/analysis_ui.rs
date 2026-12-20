@@ -1213,5 +1213,9 @@ pub fn note_keys(app: &mut PhotocraftApp, ctx: &egui::Context) -> bool {
 mod note_delete_key_tests;
 
 #[cfg(test)]
+#[path = "notes_import_tests.rs"]
+mod notes_import_tests;
+
+#[cfg(test)]
 #[path = "analysis_ruler_shift_tests.rs"]
 mod analysis_ruler_shift_tests;
