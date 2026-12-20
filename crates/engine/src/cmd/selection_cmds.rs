@@ -18,6 +18,8 @@ mod color_range_performance;
 #[cfg(test)]
 mod color_range_window_tests;
 #[cfg(test)]
+mod magic_wand_parameter_tests;
+#[cfg(test)]
 mod wand_seed_outside_tests;
 #[cfg(test)]
 mod selection_brush_mode_tests;
