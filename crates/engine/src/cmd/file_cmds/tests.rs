@@ -2783,6 +2783,55 @@ fn image_processor_rejects_malformed_options_before_creating_output() {
 }
 
 #[test]
+fn file_automation_rejects_malformed_fit_mode_statistics_and_stack_options() {
+    let dir = tmp("strict-file-automation-options");
+    let input = join(&dir, "input");
+    std::fs::create_dir_all(&input).unwrap();
+    let image = png(&input, "source.png", 12, 8, "#336699");
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 24, "height": 16})).unwrap();
+    let original = (doc(&s).size.width, doc(&s).size.height);
+    for options in [
+        json!({"width": "wide"}),
+        json!({"height": 0}),
+        json!({"dontEnlarge": "no"}),
+        json!({"resample": 9}),
+    ] {
+        let error = s.execute("file.automate.fitImage", options).unwrap_err().to_string();
+        assert!(error.contains("file.automate.fitImage"), "{error}");
+        assert_eq!((doc(&s).size.width, doc(&s).size.height), original);
+    }
+    for options in [
+        json!({"to": "rgb", "from": 9}),
+        json!({"to": "rgb", "from": "unknown-mode"}),
+        json!({"to": "rgb", "from": ["rgb", false]}),
+    ] {
+        let mut params = json!({"to": "rgb"});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.automate.conditionalModeChange", params).is_err());
+        assert_eq!(doc(&s).mode, photocraft_doc::ColorMode::Rgb);
+    }
+    for options in [
+        json!({"mode": 8}),
+        json!({"align": "yes"}),
+    ] {
+        let mut params = json!({"input": [image.clone()]});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.scripts.statistics", params).is_err());
+        assert_eq!(s.documents().len(), 1, "invalid statistics settings must fail before loading a stack");
+    }
+    for options in [
+        json!({"align": "yes"}),
+        json!({"createSmartObject": 1}),
+    ] {
+        let mut params = json!({"paths": [image.clone()]});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.scripts.loadFilesIntoStack", params).is_err());
+        assert_eq!(s.documents().len(), 1, "invalid stack settings must fail before adding a document");
+    }
+}
+
+#[test]
 fn load_files_into_stack_and_image_processor_and_batch() {
     let dir = tmp("batch");
     let input = join(&dir, "in");
