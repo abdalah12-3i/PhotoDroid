@@ -56,6 +56,8 @@ pub enum Tool {
     Burn,
     Sponge,
     QuickSelection,
+    /// Paints a soft grayscale selection mask without changing document pixels.
+    SelectionBrush,
     ObjectSelection,
     Pen,
     FreeformPen,
@@ -81,7 +83,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 69] = [
+    pub const ALL: [Tool; 70] = [
         Tool::Move,
         Tool::Artboard,
         Tool::RectMarquee,
@@ -132,6 +134,7 @@ impl Tool {
         Tool::Burn,
         Tool::Sponge,
         Tool::QuickSelection,
+        Tool::SelectionBrush,
         Tool::ObjectSelection,
         Tool::Pen,
         Tool::FreeformPen,
@@ -208,6 +211,7 @@ impl Tool {
             Tool::Burn => "Burn Tool",
             Tool::Sponge => "Sponge Tool",
             Tool::QuickSelection => "Quick Selection Tool",
+            Tool::SelectionBrush => "Selection Brush Tool",
             Tool::ObjectSelection => "Object Selection Tool",
             Tool::Pen => "Pen Tool",
             Tool::FreeformPen => "Freeform Pen Tool",
@@ -287,7 +291,7 @@ impl Tool {
             // In the Marquee flyout, but M cycles only the Rectangular and Elliptical Marquee.
             Tool::SingleRowMarquee | Tool::SingleColumnMarquee => '\0',
             Tool::Dodge | Tool::Burn | Tool::Sponge => 'O',
-            Tool::QuickSelection | Tool::ObjectSelection => 'W',
+            Tool::QuickSelection | Tool::SelectionBrush | Tool::ObjectSelection => 'W',
             Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen => 'P',
             // In the Pen flyout, but P never reaches them.
             Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::ConvertPoint => ' ',
@@ -308,6 +312,7 @@ impl Tool {
             Tool::ColorSampler => "◎",
             Tool::Lasso | Tool::PolygonLasso | Tool::MagneticLasso => "L",
             Tool::MagicWand => "W",
+            Tool::SelectionBrush => "◎",
             Tool::Crop => "C",
             Tool::Gradient | Tool::PaintBucket => "G",
             Tool::Type | Tool::VerticalType | Tool::HorizontalTypeMask | Tool::VerticalTypeMask => "T",
