@@ -43,15 +43,40 @@ pub struct LayerExportReport {
 /// and write failures remain errors, never successful skips. Existing numbering is preserved.
 pub fn export_layers_report_with(s: &Session, p: &Value, mut write: impl FnMut(&str, &[u8]) -> Result<()>) -> Result<LayerExportReport> {
     let cmd = "file.export.layersToFiles";
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("png").trim_start_matches('.').to_ascii_lowercase();
-    let trim = p.get("trim").and_then(Value::as_bool).unwrap_or(false);
-    let visible_only = p.get("visibleOnly").and_then(Value::as_bool).unwrap_or(true);
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "png".to_string(),
+        Some(value) => value.as_str().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(),
+            msg: "`format` must be a string".into(),
+        })?.trim_start_matches('.').to_ascii_lowercase(),
+    };
+    let trim = match p.get("trim") {
+        None | Some(Value::Null) => false,
+        Some(value) => value.as_bool().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(),
+            msg: "`trim` must be true or false".into(),
+        })?,
+    };
+    let visible_only = match p.get("visibleOnly") {
+        None | Some(Value::Null) => true,
+        Some(value) => value.as_bool().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(),
+            msg: "`visibleOnly` must be true or false".into(),
+        })?,
+    };
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_str().ok_or_else(|| EngineError::BadParams {
+            cmd: cmd.into(),
+            msg: "`prefix` must be a string".into(),
+        })?.to_string()),
+    };
     // Callers outside `Session::execute` (headless workspace exports) carry the session's gate
     // into `encode`, so a PSD embeds no file a linked smart object names.
     let _authorization = crate::jobs::render_authorization_scope(s.authorize);
     let save = SaveOpts::from_params(s, p, cmd)?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
-    let prefix = p.get("prefix").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| stem(&d.doc.name));
+    let prefix = prefix.unwrap_or_else(|| stem(&d.doc.name));
     let doc = d.doc.clone();
     let mut report = LayerExportReport::default();
     // Hidden layers never consumed a filename index; adjustments that pass the visibility
