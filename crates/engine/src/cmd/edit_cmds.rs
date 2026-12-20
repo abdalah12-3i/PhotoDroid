@@ -643,9 +643,6 @@ pub(crate) fn paste_offset(clip: &Clip, doc: DocId, canvas: Rect, p: &Value, in_
     let (cx, cy) = center.unwrap_or((mid(canvas.x0, canvas.x1), mid(canvas.y0, canvas.y1)));
     let b = clip.bounds;
     let (dx, dy) = ((cx - mid(b.x0, b.x1)).round(), (cy - mid(b.y0, b.y1)).round());
-    if dx.abs() > i32::MAX as f64 || dy.abs() > i32::MAX as f64 {
-        return Err(EngineError::BadParams { cmd: "edit.paste".into(), msg: "center is too far from the pasted pixels".into() });
-    }
     if p.get("clampToCanvas").and_then(Value::as_bool) == Some(false) || b.is_empty() {
         return Ok((dx as i32, dy as i32));
     }
