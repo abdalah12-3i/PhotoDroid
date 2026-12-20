@@ -331,45 +331,60 @@ pub fn pointer_up(app: &mut PhotocraftApp, start: [f64; 2], end: [f64; 2]) {
     }
     let key = session_key(app);
     p["coalesce"] = json!(key);
-    if let Ok(v) = app.run("type.create", p)
-        && let Some(id) = v.get("layer").and_then(serde_json::Value::as_u64)
-    {
-        // A failed follow-up leaves point text; say why instead of passing over it.
-        let follow_up = match &target {
-            Some(PathClick::Area { shape }) => app.run("type.fillPath", json!({"layer": id, "shape": shape, "coalesce": key})),
-            Some(PathClick::OnPath { shape, subpath, start }) => {
-                app.run("type.attachToPath", json!({"layer": id, "shape": shape, "subpath": subpath, "start": start, "coalesce": key}))
+    match app.run("type.create", p) {
+        Ok(v) => {
+            let Some(id) = v.get("layer").and_then(serde_json::Value::as_u64) else {
+                app.ui.status = "Type creation returned no layer identifier".into();
+                app.ui.status_error = true;
+                return;
+            };
+            // A failed follow-up leaves point text; say why instead of passing over it.
+            let follow_up = match &target {
+                Some(PathClick::Area { shape }) => app.run("type.fillPath", json!({"layer": id, "shape": shape, "coalesce": key})),
+                Some(PathClick::OnPath { shape, subpath, start }) => {
+                    app.run("type.attachToPath", json!({"layer": id, "shape": shape, "subpath": subpath, "start": start, "coalesce": key}))
+                }
+                None => Ok(serde_json::Value::Null),
+            };
+            if let Err(e) = follow_up {
+                app.ui.status = e;
+                app.ui.status_error = true;
             }
-            None => Ok(serde_json::Value::Null),
-        };
-        if let Err(e) = follow_up {
+            if o.type_aa != "sharp"
+                && let Err(e) = app.run("type.edit", json!({"layer": id, "antialias": o.type_aa, "coalesce": key}))
+            {
+                app.ui.status = e;
+                app.ui.status_error = true;
+            }
+            // A Type Mask's text is a hidden working layer: the canvas shows the mask overlay
+            // instead, and committing turns it into the selection.
+            if mask
+                && let Err(e) = app.run("layer.setProps", json!({"layer": id, "visible": false, "coalesce": key}))
+            {
+                app.ui.status = e;
+                app.ui.status_error = true;
+            }
+            // Like Photoshop: the placeholder is selected, so typing replaces it.
+            let n = text.chars().count();
+            app.ui.caret_blink_time = app.last_frame_time;
+            app.ui.text_edit = Some(TextEdit {
+                layer: id,
+                document: active_doc_id(app),
+                caret: n,
+                anchor: 0,
+                session: key,
+                created: true,
+                mask,
+                dragging: false,
+                resize: None,
+                preedit: None,
+            });
+            app.ui.text_edit_return_tool = None;
+        }
+        Err(e) => {
             app.ui.status = e;
             app.ui.status_error = true;
         }
-        if o.type_aa != "sharp" {
-            let _ = app.run("type.edit", json!({"layer": id, "antialias": o.type_aa, "coalesce": key}));
-        }
-        // A Type Mask's text is a hidden working layer: the canvas shows the mask overlay
-        // instead, and committing turns it into the selection.
-        if mask {
-            let _ = app.run("layer.setProps", json!({"layer": id, "visible": false, "coalesce": key}));
-        }
-        // Like Photoshop: the placeholder is selected, so typing replaces it.
-        let n = text.chars().count();
-        app.ui.caret_blink_time = app.last_frame_time;
-        app.ui.text_edit = Some(TextEdit {
-            layer: id,
-            document: active_doc_id(app),
-            caret: n,
-            anchor: 0,
-            session: key,
-            created: true,
-            mask,
-            dragging: false,
-            resize: None,
-            preedit: None,
-        });
-        app.ui.text_edit_return_tool = None;
     }
 }
 
