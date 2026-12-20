@@ -210,6 +210,14 @@ fn invoke_shell_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str,
     None
 }
 
+fn optional_file_path<'a>(params: &'a Value, command: &str) -> Result<Option<&'a str>, String> {
+    match params.get("path") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(path)) if !path.trim().is_empty() => Ok(Some(path)),
+        Some(_) => Err(format!("{command}: path must be a non-empty string")),
+    }
+}
+
 fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Result<Option<Value>, String> {
     let result = match id {
         // ⌘↩ / Ctrl+Enter (#306): load the path selected in the Paths panel (or the one being
@@ -244,33 +252,34 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
             let d = app.ui.open_dialog(DialogKind::NewDocument, fields);
             Ok(json!({"dialog": d}))
         }
-        "file.open" => {
-            if let Some(path) = params.get("path").and_then(Value::as_str) {
-                open_path(app, path)
-            } else {
-                app.open_dialog_file()
-            }
+        "file.open" => match optional_file_path(params, id)? {
+            Some(path) => open_path(app, path),
+            None => app.open_dialog_file(),
         }
-        "file.import.videoFramesToLayers" if params.get("path").and_then(Value::as_str).is_none() => {
-            app.ask_folder(|app, path| app.run("file.import.videoFramesToLayers", json!({"path": path})).map_err(|e| e.to_string()))
+        "file.import.videoFramesToLayers" => match optional_file_path(params, id)? {
+            Some(_) => return Ok(None),
+            None => app.ask_folder(|app, path| app.run("file.import.videoFramesToLayers", json!({"path": path})).map_err(|e| e.to_string())),
         }
         // File > Import > Variable Data Sets… asks for the CSV (#8816); with a `path` the engine reads it itself.
-        "file.import.variableDataSets" if params.get("path").and_then(Value::as_str).is_none() => {
-            let doc = app.active_doc_id()?;
-            let params = params.clone();
-            app.pick_file_bytes_filtered(&["csv", "txt"], move |app, _name, bytes| {
-                app.refocus(doc)?;
-                let text = data_sets_text(bytes)?;
-                let r = photocraft_engine::import_data_sets_text(&mut app.session, &text, &params).map_err(|e| e.to_string());
-                app.sync_views();
-                r
-            })
+        "file.import.variableDataSets" => match optional_file_path(params, id)? {
+            Some(_) => return Ok(None),
+            None => {
+                let doc = app.active_doc_id()?;
+                let params = params.clone();
+                app.pick_file_bytes_filtered(&["csv", "txt"], move |app, _name, bytes| {
+                    app.refocus(doc)?;
+                    let text = data_sets_text(bytes)?;
+                    let r = photocraft_engine::import_data_sets_text(&mut app.session, &text, &params).map_err(|e| e.to_string());
+                    app.sync_views();
+                    r
+                })
+            }
         }
         "file.save" => {
             // Writes back only to a layered file that holds the whole document; anything else
             // goes through Save As, so the original is never overwritten with less (#3806).
             let choices = crate::FormatChoices::from_params(params, id)?;
-            match params.get("path").and_then(Value::as_str) {
+            match optional_file_path(params, id)? {
                 Some(path) => app.save_as_with(Some(path.to_string()), choices),
                 None => {
                     let own = app.session.active().and_then(|d| d.path.clone().map(|p| (photocraft_engine::file_cmds::holds_at(&d.doc, &p), p, d)));
@@ -328,7 +337,7 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
         }
         "file.saveAs" => {
             let choices = crate::FormatChoices::from_params(params, id)?;
-            app.save_as_with(params.get("path").and_then(Value::as_str).map(str::to_string), choices)
+            app.save_as_with(optional_file_path(params, id)?.map(str::to_string), choices)
         }
         _ => return Ok(None),
     };
