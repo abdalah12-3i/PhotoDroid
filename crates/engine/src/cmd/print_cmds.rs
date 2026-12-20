@@ -40,7 +40,14 @@ fn validate_print_params(p: &Value, cmd: &str) -> Result<()> {
             if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
         }
     }
-    for key in ["output", "printer", "printServer", "printerProfile", "printerSettings"] {
+    for key in ["output", "printer", "printServer"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_null() && !value.is_string() {
+                return Err(bad(cmd, format!("`{key}` must be a string")));
+            }
+        }
+    }
+    for key in ["printerProfile", "printerSettings"] {
         if let Some(value) = p.get(key) {
             if !value.is_null() && !value.as_str().is_some_and(|s| !s.trim().is_empty()) {
                 return Err(bad(cmd, format!("`{key}` must be a non-empty string")));
