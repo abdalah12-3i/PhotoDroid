@@ -2769,3 +2769,30 @@ fn retouch_commands_reject_malformed_brush_overrides_atomically() {
         assert_eq!(s.active().unwrap().history.past_len(), history, "{key}: malformed brush changed history");
     }
 }
+
+/// Tool-specific retouch switches and enums reject wrong JSON types rather than falling back to
+/// their defaults.
+#[test]
+fn retouch_commands_reject_wrong_option_types_without_mutation() {
+    let mut s = session(32, 32, 8, "rgb");
+    paint_layer(&mut s, texture);
+    let before = layer_pixels(&s);
+    let history = s.active().unwrap().history.past_len();
+    let cases = [
+        ("paint.cloneStamp", json!({"points": [[5, 5]], "aligned": "yes"})),
+        ("paint.cloneStamp", json!({"points": [[5, 5]], "sampleLayer": 3})),
+        ("paint.cloneStamp", json!({"points": [[5, 5]], "mode": false})),
+        ("paint.spotHealing", json!({"points": [[5, 5]], "type": 2})),
+        ("paint.spotHealing", json!({"points": [[5, 5]], "sampleAllLayers": "true"})),
+        ("paint.remove", json!({"points": [[5, 5]], "closeLoops": "true"})),
+        ("paint.remove", json!({"points": [[5, 5]], "newLayer": 1})),
+        ("paint.patch", json!({"offset": [1, 0], "mode": false})),
+        ("paint.contentAwareMove", json!({"offset": [1, 0], "mode": 1})),
+        ("paint.patternStamp", json!({"points": [[5, 5]], "aligned": "true"})),
+    ];
+    for (cmd, params) in cases {
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(layer_pixels(&s), before, "{cmd}: malformed option changed pixels");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: malformed option changed history");
+    }
+}
