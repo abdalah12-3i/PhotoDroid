@@ -1058,3 +1058,18 @@ The shared Character/Paragraph Style Options parser previously used `filter_map(
 **Catalogue count refresh:** the current `menu_catalog.rs` has 805 tuple rows including separators, 666 non-separator rows, and 665 unique non-separator command IDs. These are catalogue counts only; they are not counts of working commands or a fresh parity result. `menus/parity.rs::FLOOR = 663` remains a non-regression threshold, not a measured current live count.
 
 **Verification labels:** all findings in this section are source-reviewed. The listed engine/UI tests exist in source but were not run. No Android/Windows picker, export destination, printer, APK, or device interaction was performed.
+
+
+## Android Save As persisted-grant correction — 2026-12-20
+
+A real cross-launch defect was found in the Android Storage Access Framework flow:
+
+- Rust persisted the selected content URI in its export index and reused it for subsequent ordinary Save operations.
+- Java's `ACTION_CREATE_DOCUMENT` request did not explicitly request a persistable grant, and `onSaveAsResult` accepted the URI without calling `ContentResolver.takePersistableUriPermission`.
+- Consequently, the initial Save As could succeed while a later Save after process/app restart could fail with a revoked/transient URI permission, despite the URI still being present in the index.
+
+**Source fix committed:** `android/app/src/main/java/IA/photodroid/PhotoCraftActivity.java` now requests read/write plus persistable URI grants when launching Save As, requires a returned write and persistable grant, and persists the returned URI permission before emitting a successful `saveas` event. If the provider does not grant persistent write access, the flow cancels the pending Save As and shows an actionable error rather than storing a destination that cannot be reused reliably.
+
+- Commit: `f5c4f2b644dbb6e4f09c5b2a329315ee5178143d`.
+- This is a source-level correction only. No Android compile, instrumentation test, APK build, or device/provider test has been run.
+- Provider compatibility remains a runtime verification item: test at least the Android system DocumentsUI provider and a third-party cloud/document provider, including relaunch followed by ordinary Save.
