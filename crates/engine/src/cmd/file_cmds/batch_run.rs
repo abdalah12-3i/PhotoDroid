@@ -776,6 +776,9 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         str_param(p, "output", cmd)?.to_string()
     };
+    if source == "folder" && !save_and_close && output.trim().is_empty() {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: "output must be a non-empty folder path".into() });
+    }
     let inputs = if source == "folder" { collect_inputs(p, cmd, &output, include_non_images)? } else { Vec::new() };
     if save_and_close
         && inputs.iter().any(|input| s.documents().iter().any(|doc| doc.path.as_deref().is_some_and(|path| super::paths::same_file(&input.path, path))))
@@ -783,7 +786,11 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "Save and Close cannot overwrite a source already open in this session".into() });
     }
     let check_folder_format = include_non_images && p.get("input").or_else(|| p.get("files")).is_some_and(Value::is_string);
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("same").to_string();
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "same".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "format must be a non-empty file format string".into() }),
+    };
     // A batch inside a played action charges its inputs × steps (at least one each: an input is read,
     // decoded and saved even with no steps) to the playback tree it is in and
     // hands the count on, so nested batches cannot multiply past the limit. A top-level named
