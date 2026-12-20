@@ -470,3 +470,23 @@ fn on_the_canvas_a_double_click_closes_the_border() {
     assert!((area - 5600.0).abs() < 120.0, "{area}");
     assert_eq!(last_step(h.state()).as_deref(), Some("Magnetic Lasso"));
 }
+
+/// Magnetic Freeform Pen reuses the image-edge detector but commits a vector path, not a
+/// selection. The fitted trace follows a high-contrast square even when the hand trace is outside.
+#[test]
+fn magnetic_freeform_trace_snaps_to_edges_and_preserves_alt_straight_segments() {
+    let mut app = app();
+    app.ui.tool = Tool::FreeformPen;
+    let points = [
+        [52.0, 37.0, 1.0],
+        [133.0, 37.0, 1.0],
+        [133.0, 113.0, 1.0],
+        [47.0, 113.0, 1.0],
+    ];
+    let traced = trace_freeform(&mut app, &points, &[2]);
+    assert!(traced.len() >= points.len(), "edge following retains the full trace");
+    assert!(on_square([traced[0][0], traced[0][1]], 0.01), "first point snaps to the image edge: {:?}", traced[0]);
+    assert_eq!([traced[2][0], traced[2][1]], [points[2][0], points[2][1]], "Alt-marked straight segment endpoint is not edge-snapped");
+    assert!(traced.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[2].is_finite()));
+}
+
