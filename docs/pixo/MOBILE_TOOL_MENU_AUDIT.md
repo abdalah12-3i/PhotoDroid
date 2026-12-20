@@ -235,3 +235,11 @@ A second source pass inspected the Open as Smart Object command, its engine test
 - The “Open as Smart Object” path reviewed here specifically creates an **embedded** object. It must not be described as proof that linked placement and relinking are complete.
 
 The next Smart Object implementation pass should target one of those unverified workflows only after tracing its command, UI invocation, file-picker contract, error handling, and history behavior together. Keep the evidence labels above: source reviewed / test exists / test run / device verified.
+
+
+## Vector-mask parameter validation follow-up — 2026-12-20
+
+- `layer.vectorMask.edit` now rejects non-boolean values for `enabled`, `linked`, and `invert` instead of silently treating malformed values as absent.
+- Added engine regression-test source covering null, numeric, string, and array values for each toggle, asserting that rejected input leaves the document and history unchanged.
+- This closes a narrow command-contract gap found during mask review; it does not add new mask modes or prove UI/engine runtime integration.
+- Tests remain authored but unrun. No build, CI, APK, or device verification was performed.
