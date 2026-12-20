@@ -1068,8 +1068,20 @@ fn try_push(stack: &mut Vec<usize>, i: usize) -> Result<()> {
 /// Grow (contiguous) / Similar (anywhere): pixels whose colour lies within
 /// tolerance of any selected pixel (indexed via ColorMatcher BVH).
 fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
-    let tolerance = f(p, "tolerance", 32.0) / 255.0;
-    let all_layers = b(p, "sampleAllLayers", false);
+    let cmd = if contiguous { "select.grow" } else { "select.similar" };
+    let bad = |msg: String| EngineError::BadParams { cmd: cmd.into(), msg };
+    let tolerance = match p.get("tolerance") {
+        None => 32.0,
+        Some(value) => value.as_f64().ok_or_else(|| bad("tolerance must be numeric".into()))? as f32,
+    };
+    if !tolerance.is_finite() || !(0.0..=255.0).contains(&tolerance) {
+        return Err(bad("tolerance must be finite and between 0 and 255".into()));
+    }
+    let all_layers = match p.get("sampleAllLayers") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| bad("sampleAllLayers must be a boolean".into()))?,
+    };
+    let tolerance = tolerance / 255.0;
     let state = s.active().ok_or(EngineError::NoDocument)?;
     let doc = std::sync::Arc::clone(&state.doc);
     let layer = state.active_layer;
