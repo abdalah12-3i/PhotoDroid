@@ -776,3 +776,31 @@ The smart-selection and retouch option controls were traced into their command b
 - **Retouch strokes:** Spot Healing, Remove, Clone/Healing, Pattern Stamp, History Brush, Art History Brush, Color Replacement, Blur/Sharpen/Smudge, Dodge/Burn and Sponge each resolve to their own command or explicit pending-removal workflow. The shared finalizer adds sampled points and the active paint target where applicable.
 
 This is a source trace of parameter ownership and routing. It does not establish image-quality parity with Photoshop, correct results on every document mode/bit depth, cancellation behavior on device, or successful history/save round trips. Those remain in the final automated and device matrix. No tests were run during this pass.
+
+
+## Vector paths and Type tool interaction audit — 2026-12-20
+
+### Vector / Pen / Curvature Pen
+
+The pointer and command chain was traced through Pen draft creation, anchor/handle edits, curvature conversion, commit and fallback:
+
+- Pen drafts support close/continue detection, point undo, handle break/grab, stale-document cancellation and explicit commit.
+- Commit destinations include a new vector shape, an existing selected shape component, a targeted vector mask, a resumed saved path, or the Work Path.
+- If a commit is refused, the draft is retained with an error; when ending the tool, the implementation attempts to preserve it as the Work Path rather than silently dropping it.
+- Freeform Pen has a separate finish path, and path-to-shape / path-to-selection operations call engine commands.
+- Engine path editing exposes anchor movement, handle movement, point conversion, anchor insertion/deletion and segment bending. Source tests cover history grouping, shape/vector-mask re-rendering, path operations, locked layers and path merge behavior.
+- UI tests cover Pen anchor/handle gestures, close-path behavior, saved/hidden path selection, keyboard path loading, shape operations and refused-commit fallback.
+
+This is substantial source and test-source coverage, but still requires execution and device testing for touch precision, multi-touch interruption, undo/redo and saved-file round trips.
+
+### Type tool: concrete silent-error path fixed
+
+The Type tool pointer-up handler previously ignored failures from `type.create`, and discarded errors from applying a non-default anti-alias setting or hiding a Type Mask's working layer. That could leave the user with no visible explanation when a command failed.
+
+Changes committed:
+- `crates/ui-egui/src/tools/type_tool/pointer.rs`: command failures are now surfaced in the status bar; a successful response without a layer identifier is also reported. Follow-up anti-alias and Type Mask visibility errors are no longer discarded.
+- `crates/ui-egui/src/tools/type_tool/tests.rs`: added a regression test for Type creation failure when no document is open.
+
+The Type pointer path otherwise routes creation, area type and text-on-path through `type.create`, `type.fillPath` and `type.attachToPath`; it opens the text editor only after a valid layer identifier is returned. Type engine modules provide dedicated commands for text formatting, area/path attachment, styles and extra operations. Existing UI test sources cover IME composition, keyboard editing, font selection/commit, vertical alignment, Type Mask behavior, locked layers and canvas hit-testing.
+
+**Verification status:** the new regression test and all existing tests remain unrun, as requested. No build or device validation has started.
