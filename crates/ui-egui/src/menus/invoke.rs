@@ -218,37 +218,6 @@ fn optional_file_path<'a>(params: &'a Value, command: &str) -> Result<Option<&'a
     }
 }
 
-fn begin_file_place(app: &mut PhotocraftApp, ctx: &egui::Context, doc: photocraft_doc::DocId, command: &str, params: Value, answer: crate::file_dialog::FileDialogAnswer) -> Result<Value, String> {
-    app.refocus(doc)?;
-    let (name, result) = match answer {
-        crate::file_dialog::FileDialogAnswer::Paths(mut paths) if paths.len() == 1 => {
-            let path = crate::file_open::absolute(&paths.remove(0));
-            let name = crate::file_open::display_name(&path);
-            let mut p = params;
-            p["path"] = json!(path);
-            let result = app.run(command, p)?;
-            (name, result)
-        }
-        crate::file_dialog::FileDialogAnswer::Contents(name, bytes) if command == "file.placeEmbedded" => {
-            let result = app.place_bytes_with(&name, bytes, None, &params)?;
-            (name, result)
-        }
-        crate::file_dialog::FileDialogAnswer::Contents(_, _) if command == "file.placeLinked" => {
-            return Err("Place Linked requires a local file path; use Place Embedded for files supplied as browser contents".into());
-        }
-        crate::file_dialog::FileDialogAnswer::Paths(paths) => {
-            return Err(format!("{} expects exactly one file, but the picker returned {} files", command, paths.len()));
-        }
-        _ => return Err("the file picker returned an unexpected answer for Place".into()),
-    };
-    if !crate::jobs_ui::track_place(app, &name, &result)
-        && result.get("frame").and_then(Value::as_u64).is_none()
-    {
-        crate::transform_tool::begin_placed(app, ctx)?;
-    }
-    Ok(result)
-}
-
 fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Result<Option<Value>, String> {
     let result = match id {
         // ⌘↩ / Ctrl+Enter (#306): load the path selected in the Paths panel (or the one being
@@ -287,58 +256,6 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
             Some(path) => open_path(app, path),
             None => app.open_dialog_file(),
         },
-        "file.openAs" => match optional_file_path(params, id)? {
-            Some(_) => return Ok(None),
-            None => {
-                let initial_dir = crate::file_dialog::last_used_dir(&app.ui.recent_files);
-                app.ask_file(
-                    crate::file_dialog::FileDialogRequest::Open { multiple: false, initial_dir, extensions: None },
-                    move |app, answer| match answer {
-                        crate::file_dialog::FileDialogAnswer::Paths(mut paths) if paths.len() == 1 => {
-                            let path = crate::file_open::absolute(&paths.remove(0));
-                            app.run("file.openAs", json!({"path": path}))
-                        }
-                        crate::file_dialog::FileDialogAnswer::Contents(name, bytes) => {
-                            let result = photocraft_engine::file_cmds::open_bytes_as(&mut app.session, &name, &bytes, None, None).map_err(|e| e.to_string());
-                            if result.is_ok() { app.sync_views(); }
-                            result
-                        }
-                        crate::file_dialog::FileDialogAnswer::Paths(paths) => Err(format!("Open As expects exactly one file, but the picker returned {} files", paths.len())),
-                        _ => Err("the file picker returned an unexpected answer for Open As".into()),
-                    },
-                )
-            }
-        },
-        "file.openAsSmartObject" => match optional_file_path(params, id)? {
-            Some(_) => return Ok(None),
-            None => app.open_dialog_as_smart_object(),
-        },
-        "file.saveACopy" => match optional_file_path(params, id)? {
-            Some(_) => return Ok(None),
-            None => {
-                let state = app.session.active().ok_or("no document")?;
-                let doc = state.doc.id;
-                let suggested = state.path.clone().unwrap_or_else(|| state.doc.name.clone());
-                app.pick_save(&suggested, move |app, path| {
-                    app.refocus(doc)?;
-                    app.replay_save("file.saveACopy", &json!({"path": path, "overwrite": true}))
-                })
-            }
-        },
-        "file.placeEmbedded" | "file.placeLinked" => match optional_file_path(params, id)? {
-            Some(_) => return Ok(None),
-            None => {
-                let doc = app.active_doc_id()?;
-                let command = id.to_string();
-                let options = params.clone();
-                let ctx = ctx.clone();
-                let initial_dir = crate::file_dialog::last_used_dir(&app.ui.recent_files);
-                app.ask_file(
-                    crate::file_dialog::FileDialogRequest::Open { multiple: false, initial_dir, extensions: None },
-                    move |app, answer| begin_file_place(app, &ctx, doc, &command, options, answer),
-                )
-            }
-        }
         "file.import.videoFramesToLayers" => match optional_file_path(params, id)? {
             Some(_) => return Ok(None),
             None => app.ask_folder(|app, path| app.run("file.import.videoFramesToLayers", json!({"path": path})).map_err(|e| e.to_string())),
