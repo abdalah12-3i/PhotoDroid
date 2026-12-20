@@ -743,6 +743,37 @@ mod tests {
     }
 
     #[test]
+    fn workspace_boolean_options_reject_malformed_values_atomically() {
+        let (mut app, ctx) = app();
+        let before_shell = app.ui.shell.clone();
+        for params in [
+            json!({"show": "yes"}),
+            json!({"alt": 1}),
+            json!({"shift": []}),
+            json!({"command": "true"}),
+        ] {
+            assert!(crate::menus::invoke(&mut app, &ctx, "window.panel.modifierKeys", params).is_err());
+            assert_eq!(app.ui.shell, before_shell);
+        }
+        assert!(!app.session.prefs().workspace_locked);
+        assert!(crate::menus::invoke(&mut app, &ctx, "window.workspace.lockWorkspace", json!({"on": "yes"})).is_err());
+        assert!(!app.session.prefs().workspace_locked);
+        for params in [
+            json!({"name": "Invalid", "keyboardShortcuts": "yes"}),
+            json!({"name": "Invalid", "menus": 1}),
+            json!({"name": "Invalid", "toolbar": []}),
+        ] {
+            assert!(crate::menus::invoke(&mut app, &ctx, "window.workspace.newWorkspace", params).is_err());
+            assert!(!app.session.prefs().workspaces.contains_key("Invalid"));
+        }
+        let before_show = app.ui.view.show;
+        assert!(crate::menus::invoke(&mut app, &ctx, "view.show.showExtrasOptions", json!({"count": "false"})).is_err());
+        assert_eq!(app.ui.view.show, before_show);
+        assert!(crate::menus::invoke(&mut app, &ctx, "view.show.showExtrasOptions", json!("bad")).is_err());
+        assert_eq!(app.ui.view.show, before_show);
+    }
+
+    #[test]
     fn modifier_keys_latch_into_tool_events() {
         let (mut app, ctx) = app();
         crate::menus::invoke(&mut app, &ctx, "window.panel.modifierKeys", json!({"alt": true})).unwrap();
