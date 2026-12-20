@@ -113,6 +113,9 @@ fn parse_strokes(s: &Session, p: &Value) -> Result<(Vec<Stroke>, Option<LayerId>
 }
 
 fn plan(s: &Session, p: &Value) -> Result<Plan> {
+    super::checked_bool(p, "closeLoops", CMD)?;
+    super::checked_bool(p, "sampleAllLayers", CMD)?;
+    super::checked_bool(p, "newLayer", CMD)?;
     let (strokes, id) = parse_strokes(s, p)?;
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let canvas = d.doc.bounds();
