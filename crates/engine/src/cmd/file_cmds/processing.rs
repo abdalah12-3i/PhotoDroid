@@ -160,6 +160,15 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn load_files_into_stack(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.loadFilesIntoStack";
+    let flag = |key: &str| -> Result<bool> {
+        match p.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be true or false") }),
+        }
+    };
+    let smart = flag("createSmartObject")?;
+    let align_requested = flag("align")?;
     let paths: Vec<String> = match p.get("paths").or_else(|| p.get("input")) {
         Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
             value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
@@ -188,17 +197,9 @@ pub(super) fn load_files_into_stack(s: &mut Session, p: &Value) -> Result<Value>
         stack.layers.push(Layer::new(name.clone(), LayerContent::Raster(flattened_checked(d, fmt, cmd)?)));
     }
     let n = stack.layers.len();
-    let flag = |key: &str| -> Result<bool> {
-        match p.get(key) {
-            None => Ok(false),
-            Some(Value::Bool(value)) => Ok(*value),
-            Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be true or false") }),
-        }
-    };
-    let smart = flag("createSmartObject")?;
     // "Attempt to Automatically Align Source Images": Auto-Align Layers on the loaded layers, before
     // they go into the smart object.
-    let align = flag("align")? && n > 1;
+    let align = align_requested && n > 1;
     if smart && !align {
         // "Create Smart Object after Loading Layers": the layers go inside one smart object, ready
         // for Layer › Smart Objects › Stack Mode. Like Photoshop, they sit at the top level of the
