@@ -736,6 +736,26 @@ fn image_assets_needs_the_generator_preference() {
 }
 
 #[test]
+fn image_assets_reject_malformed_toggle_and_output_directory() {
+    let mut s = session(8);
+    s.execute("prefs.set", json!({"path": "plugIns.generatorEnabled", "value": true})).unwrap();
+    let id = s.active().unwrap().active_layer.unwrap();
+    s.execute("layer.renameLayer", json!({"layer": id.0, "name": "logo.png"})).unwrap();
+    for params in [
+        json!({"on": "yes"}),
+        json!({"on": 1}),
+        json!({"dir": 7}),
+        json!({"dir": ""}),
+        json!({"dir": "   "}),
+    ] {
+        let before = s.file_menu.image_assets.clone();
+        let err = s.execute("file.generate.imageAssets", params.clone()).unwrap_err();
+        assert!(matches!(err, EngineError::BadParams { cmd, .. } if cmd == "file.generate.imageAssets"), "{params}: {err}");
+        assert_eq!(s.file_menu.image_assets, before, "invalid input must not toggle Generator: {params}");
+    }
+}
+
+#[test]
 fn image_assets_are_generated_now_and_on_save() {
     let dir = tmp("assets");
     let mut s = session(8);
