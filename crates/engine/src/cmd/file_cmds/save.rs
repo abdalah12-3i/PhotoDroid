@@ -78,7 +78,13 @@ impl SaveOpts {
     pub(crate) fn from_params(s: &Session, p: &Value, cmd: &str) -> Result<Self> {
         let file_handling = &s.prefs().file_handling;
         Ok(SaveOpts {
-            quality: f64_param(p, "quality"),
+            quality: match p.get("quality") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_f64().filter(|quality| quality.is_finite()).ok_or_else(|| EngineError::BadParams {
+                    cmd: cmd.into(),
+                    msg: format!("`quality` must be a finite number, got {value}"),
+                })?),
+            },
             jpeg_format: jpeg_format_param(p, cmd)?,
             tiff_layers: tiff_bool_param(p, "tiffLayers", cmd)?.unwrap_or(false),
             tga_bits: tga_bits_param(p, cmd)?,
