@@ -522,6 +522,16 @@ fn new_fill_layer(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// `brush.texturePattern`: use a pattern as the brush texture, converted to grey as the luminance of its composite over white.
 fn brush_texture(s: &mut Session, p: &Value) -> Result<Value> {
+    let enabled = match p.get("enabled") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("brush.texturePattern", "`enabled` must be a boolean")),
+    };
+    let scale = match p.get("scale").filter(|v| !v.is_null()) {
+        None => None,
+        Some(value) => Some(value.as_f64().filter(|n| n.is_finite() && (0.1..=1000.0).contains(n))
+            .ok_or_else(|| bad("brush.texturePattern", "`scale` must be between 0.1 and 1000 percent"))? as f32 / 100.0),
+    };
     let pat = resolve_param(s, "brush.texturePattern", p)?;
     let n = pat.is_paintable().then(|| usize::try_from(pat.pixel_count()).ok()).flatten();
     let Some(n) = n else {
@@ -540,15 +550,9 @@ fn brush_texture(s: &mut Session, p: &Value) -> Result<Value> {
     let tile = photocraft_paint::GrayTile::from_f32(pat.width, pat.height, &lum);
     let t = &mut s.tools.brush.texture;
     t.pattern = photocraft_paint::Pattern::Tile(tile);
-    t.enabled = match p.get("enabled") {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => return Err(bad("brush.texturePattern", "`enabled` must be a boolean")),
-    };
-    if let Some(value) = p.get("scale").filter(|v| !v.is_null()) {
-        let scale = value.as_f64().filter(|n| n.is_finite() && (0.1..=1000.0).contains(n))
-            .ok_or_else(|| bad("brush.texturePattern", "`scale` must be between 0.1 and 1000 percent"))?;
-        t.scale = (scale as f32 / 100.0).clamp(0.01, 10.0);
+    t.enabled = enabled;
+    if let Some(scale) = scale {
+        t.scale = scale.clamp(0.01, 10.0);
     }
     Ok(json!({"pattern": pat.id}))
 }
