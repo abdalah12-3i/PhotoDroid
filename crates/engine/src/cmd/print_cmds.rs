@@ -36,7 +36,7 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
 
 fn validate_print_params(p: &Value, cmd: &str) -> Result<()> {
     for key in ["send", "dryRun", "cornerCropMarks", "centerCropMarks", "registrationMarks", "emulsionDown", "scaleToFit", "center", "description", "labels", "bpc"] {
-        if let Some(value) = p.get(key) {
+        if let Some(value) = p.get(key).filter(|value| !value.is_null()) {
             if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
         }
     }
@@ -47,39 +47,39 @@ fn validate_print_params(p: &Value, cmd: &str) -> Result<()> {
             }
         }
     }
-    if let Some(value) = p.get("copies") {
+    if let Some(value) = p.get("copies").filter(|value| !value.is_null()) {
         if !value.as_u64().is_some_and(|n| (1..=999).contains(&n)) {
             return Err(bad(cmd, "`copies` must be an integer from 1 to 999"));
         }
     }
-    if let Some(value) = p.get("scale") {
+    if let Some(value) = p.get("scale").filter(|value| !value.is_null()) {
         if !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0 && n <= 1_000_000.0) {
             return Err(bad(cmd, "`scale` must be a finite percentage greater than 0 and at most 1000000"));
         }
     }
     for key in ["top", "left", "bleed"] {
-        if let Some(value) = p.get(key) {
+        if let Some(value) = p.get(key).filter(|value| !value.is_null()) {
             if !value.as_f64().is_some_and(|n| n.is_finite() && (key != "bleed" || n >= 0.0)) {
                 return Err(bad(cmd, format!("`{key}` must be a finite number{}", if key == "bleed" { " greater than or equal to zero" } else { "" })));
             }
         }
     }
-    if let Some(value) = p.get("orientation") {
+    if let Some(value) = p.get("orientation").filter(|value| !value.is_null()) {
         if !matches!(value.as_str(), Some("portrait" | "landscape")) {
             return Err(bad(cmd, "`orientation` must be portrait or landscape"));
         }
     }
-    if let Some(value) = p.get("colorHandling") {
+    if let Some(value) = p.get("colorHandling").filter(|value| !value.is_null()) {
         if !matches!(value.as_str(), Some("printerManages" | "photocraftManages" | "photoshopManages" | "noColorManagement" | "separations")) {
             return Err(bad(cmd, "`colorHandling` is not a supported print color policy"));
         }
     }
-    if let Some(value) = p.get("intent") {
+    if let Some(value) = p.get("intent").filter(|value| !value.is_null()) {
         if !matches!(value.as_str(), Some("perceptual" | "relative" | "saturation" | "absolute")) {
             return Err(bad(cmd, "`intent` must be perceptual, relative, saturation or absolute"));
         }
     }
-    if let Some(value) = p.get("paper") {
+    if let Some(value) = p.get("paper").filter(|value| !value.is_null()) {
         match value {
             Value::String(name) if paper_size(name).is_some() => {}
             Value::Array(values) if values.len() == 2 && values.iter().all(|v| v.as_f64().is_some_and(|n| n.is_finite() && n > 36.0)) => {}
