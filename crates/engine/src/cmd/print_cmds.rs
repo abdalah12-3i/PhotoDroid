@@ -1532,7 +1532,7 @@ fn package(s: &mut Session, p: &Value) -> Result<Value> {
     // file) support yet, so a PSD package would embed or flatten them.
     let ext = match p.get("format") {
         None | Some(Value::Null) => "pcraft".to_string(),
-        Some(Value::String(f @ ("psd" | "psb" | "pcraft"))) => f.clone(),
+        Some(Value::String(f)) if matches!(f.as_str(), "psd" | "psb" | "pcraft") => f.clone(),
         Some(Value::String(f)) => return Err(bad(cmd, format!("unknown package format `{f}` (pcraft|psd|psb)"))),
         Some(_) => return Err(bad(cmd, "`format` must be pcraft, psd or psb")),
     };
