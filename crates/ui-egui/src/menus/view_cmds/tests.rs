@@ -96,6 +96,27 @@ fn data_sets_as_files_dialog_respects_target_platform() {
 }
 
 #[test]
+fn view_toggle_commands_reject_malformed_on_values_without_changing_state() {
+    let (mut app, ctx) = app_with(1);
+    for id in [
+        "view.show.layerEdges",
+        "view.snapTo.grid",
+        "view.extras",
+        "view.flipHorizontal",
+        "view.pixelAspectRatioCorrection",
+        "view.patternPreview",
+        "view.pixelArtPreview",
+        "type.languageOptions.middleEasternAndSouthAsianComposer",
+    ] {
+        let before = checked(&app, id);
+        for value in [json!("yes"), json!(1), json!([])] {
+            assert!(menu(&mut app, &ctx, id, json!({"on": value})).is_err(), "{id}: {value}");
+            assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
+        }
+    }
+}
+
+#[test]
 fn show_snap_extras_and_screen_modes_are_state() {
     let (mut app, ctx) = app_with(1);
     for id in [
