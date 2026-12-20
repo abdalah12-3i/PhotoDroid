@@ -82,6 +82,11 @@ pub(crate) fn rotate_arbitrary(s: &mut Session, p: &Value) -> Result<Value> {
         "ccw" => -angle,
         d => return Err(bad(CMD, format!("direction `{d}` (cw|ccw)"))),
     };
+    let interpolation = string_param(p, CMD, "interpolation", "bicubic")?;
+    if !matches!(interpolation, "bicubic" | "bilinear" | "nearest") {
+        return Err(bad(CMD, "interpolation must be bicubic, bilinear or nearest"));
+    }
+    let interp = Interp::parse(interpolation);
     if deg.rem_euclid(360.0).abs() < 1e-9 {
         return Ok(json!({"width": s.active().map(|d| d.doc.size.width), "height": s.active().map(|d| d.doc.size.height)}));
     }
@@ -107,11 +112,6 @@ pub(crate) fn rotate_arbitrary(s: &mut Session, p: &Value) -> Result<Value> {
         // Clockwise on screen (y down): x' = c·x − s·y, y' = s·x + c·y about the centres.
         let a = Affine { m: [cs, sn, -sn, cs, nx - (cs * cx - sn * cy), ny - (sn * cx + cs * cy)] };
         let h = Homography([a.m[0], a.m[2], a.m[4], a.m[1], a.m[3], a.m[5], 0.0, 0.0, 1.0]);
-        let interpolation = string_param(p, CMD, "interpolation", "bicubic")?;
-        if !matches!(interpolation, "bicubic" | "bilinear" | "nearest") {
-            return Err(bad(CMD, "interpolation must be bicubic, bilinear or nearest"));
-        }
-        let interp = Interp::parse(interpolation);
         doc.size = new;
         let canvas = doc.bounds();
         let fmt = doc.pixel_format();
