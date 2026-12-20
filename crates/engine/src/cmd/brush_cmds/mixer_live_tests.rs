@@ -437,3 +437,17 @@ fn mixer_command_paints_strokes_beyond_the_preview_sample_and_dab_budgets() {
         assert!(target(&s).rgba(100, 48)[0] > 0.9);
     }
 }
+
+/// Mixer Load's Sample All Layers switch is a strict boolean and a bad value cannot change the
+/// reservoir or document.
+#[test]
+fn mixer_load_pixel_rejects_wrong_sample_all_layers_type_atomically() {
+    let mut s = fixture(PixelFormat::rgba(photocraft_color::SampleType::U8));
+    let before_doc = target(&s);
+    let before_mixer = s.tools.mixer.clone();
+    let history = s.active().unwrap().history.past_len();
+    assert!(s.execute("paint.mixerLoad", json!({"x": 20, "y": 20, "sampleAllLayers": "true"})).is_err());
+    assert_eq!(target(&s), before_doc);
+    assert_eq!(s.tools.mixer, before_mixer);
+    assert_eq!(s.active().unwrap().history.past_len(), history);
+}
