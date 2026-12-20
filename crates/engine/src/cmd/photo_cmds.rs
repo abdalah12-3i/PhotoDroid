@@ -1192,11 +1192,10 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     // Exposures: explicit EV, EXIF, or estimated.
-    let (exposures, source): (Vec<f64>, &str) = match p.get("exposures").and_then(Value::as_array) {
-        Some(a) if a.len() == srcs.len() => (a.iter().map(|v| 2f64.powf(v.as_f64().unwrap_or(0.0))).collect(), "params"),
-        Some(_) => return Err(bad(cmd, "`exposures` needs one EV value per image")),
+    let (exposures, source): (Vec<f64>, &str) = match explicit_exposures {
+        Some(values) => (values, "params"),
         None => match srcs.iter().map(|s| s.exif.exposure_factor()).collect::<Option<Vec<f64>>>() {
-            Some(e) => (e, "exif"),
+            Some(values) => (values, "exif"),
             None => {
                 let refs: Vec<&[[f32; 4]]> = imgs.iter().map(Vec::as_slice).collect();
                 (hdr::estimate_exposures(&refs), "estimated")
@@ -1211,7 +1210,7 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
     order.sort_by(|&a, &b| exposures[a].total_cmp(&exposures[b]));
     let mid = order[order.len() / 2];
     let mut offsets = vec![(0, 0); srcs.len()];
-    if p.get("align").and_then(Value::as_bool).unwrap_or(true) {
+    if align {
         let k = w.max(h).div_ceil(1536).max(1);
         let grey = |im: &[[f32; 4]]| -> (usize, usize, Vec<f32>) {
             let (sw, sh) = (w.div_ceil(k), h.div_ceil(k));
@@ -1237,10 +1236,6 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    let ghost_base = p.get("ghostBase").and_then(Value::as_u64).map(|v| v as usize);
-    if ghost_base.is_some_and(|g| g >= srcs.len()) {
-        return Err(bad(cmd, "`ghostBase` is an image index"));
-    }
     let refs: Vec<&[[f32; 4]]> = imgs.iter().map(Vec::as_slice).collect();
     let merged = hdr::merge(
         w,
@@ -1248,31 +1243,28 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
         &refs,
         &MergeOptions {
             exposures: exposures.clone(),
-            remove_ghosts: p.get("removeGhosts").and_then(Value::as_bool).unwrap_or(false),
+            remove_ghosts,
             ghost_base,
             response: None,
         },
     );
-    let mode = p.get("mode").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))).unwrap_or_else(|| "32".into());
     let (depth, mut px) = match mode.as_str() {
         "32" => (SampleType::F32, merged.px.clone()),
         "16" | "8" => {
-            let method = p.get("method").and_then(Value::as_str).unwrap_or("localAdaptation");
-            let f = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
             let tm = match method {
                 "localAdaptation" => ToneMethod::LocalAdaptation(HdrToning {
-                    radius: f("radius", 7.0).clamp(1.0, 500.0),
-                    strength: f("strength", 0.52).clamp(0.1, 4.0),
-                    gamma: f("gamma", 1.0).clamp(0.1, 2.0),
-                    exposure: f("exposure", 0.0).clamp(-5.0, 5.0),
-                    detail: f("detail", 30.0).clamp(-100.0, 300.0),
-                    shadow: f("shadow", 0.0).clamp(-100.0, 100.0),
-                    highlight: f("highlight", 0.0).clamp(-100.0, 100.0),
-                    vibrance: f("vibrance", 0.0).clamp(-100.0, 100.0),
-                    saturation: f("saturation", 20.0).clamp(-100.0, 100.0),
+                    radius,
+                    strength,
+                    gamma,
+                    exposure,
+                    detail,
+                    shadow,
+                    highlight,
+                    vibrance,
+                    saturation,
                     curve: Vec::new(),
                 }),
-                "exposureGamma" => ToneMethod::ExposureGamma { exposure: f("exposure", 0.0), gamma: f("gamma", 1.0) },
+                "exposureGamma" => ToneMethod::ExposureGamma { exposure, gamma },
                 "highlightCompression" => ToneMethod::HighlightCompression,
                 "equalizeHistogram" => ToneMethod::EqualizeHistogram,
                 other => return Err(bad(cmd, format!("unknown method `{other}` (localAdaptation|exposureGamma|highlightCompression|equalizeHistogram)"))),
