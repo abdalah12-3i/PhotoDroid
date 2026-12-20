@@ -1,5 +1,27 @@
 use super::*;
 
+/// Layers to Files validates option types before reading the document or writing outputs.
+#[test]
+fn layers_to_files_rejects_malformed_options_before_writing() {
+    let s = Session::new();
+    for (key, value) in [
+        ("format", json!(42)),
+        ("trim", json!("yes")),
+        ("visibleOnly", json!(0)),
+        ("prefix", json!(false)),
+    ] {
+        let mut wrote = false;
+        let mut params = json!({});
+        params[key] = value;
+        let error = export_layers_report_with(&s, &params, |_, _| {
+            wrote = true;
+            Ok(())
+        }).unwrap_err();
+        assert!(error.to_string().contains(key), "{key}: {error}");
+        assert!(!wrote, "{key}: invalid options must be rejected before output");
+    }
+}
+
 /// A malformed TIFF Layers checkbox is an error, not a silent fallback to flattened TIFF.
 #[test]
 fn save_options_reject_malformed_tiff_layers_checkbox() {
