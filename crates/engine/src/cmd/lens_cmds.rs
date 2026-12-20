@@ -613,6 +613,13 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_wide_angle_rejects_unknown_interpolation() {
+        let mut s = session(8);
+        let error = s.execute(WIDE, json!({"interpolation": "superSharp"})).unwrap_err().to_string();
+        assert!(error.contains("interpolation"), "{error}");
+    }
+
+    #[test]
     fn lens_correction_runs_undoes_and_resolves_profiles() {
         for depth in [8, 16, 32] {
             let mut s = session(depth);
