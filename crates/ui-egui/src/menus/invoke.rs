@@ -274,6 +274,18 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
                     r
                 })
             }
+        },
+        "file.import.notes" => match optional_file_path(params, id)? {
+            Some(_) => return Ok(None),
+            None => {
+                let doc = app.active_doc_id()?;
+                app.pick_file_bytes_filtered(&["psd", "psb", "pcraft"], move |app, name, bytes| {
+                    app.refocus(doc)?;
+                    let result = photocraft_engine::notes_cmds::import_notes_from(&mut app.session, &name, &bytes).map_err(|e| e.to_string());
+                    app.sync_views();
+                    result
+                })
+            }
         }
         "file.save" => {
             // Writes back only to a layered file that holds the whole document; anything else
