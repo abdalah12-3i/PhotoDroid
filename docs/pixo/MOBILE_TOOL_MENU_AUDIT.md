@@ -1207,3 +1207,5 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - `File > Scripts > Load Files into Stack`: `align` and `createSmartObject` now reject non-boolean values instead of silently behaving as false.
 - `File > Automate > Batch`: malformed `format` values previously defaulted to `same`; an empty output folder could pass initial parameter extraction. Both are now rejected before processing, and extension-like format strings are normalized before use.
 - Added source regression cases for these validation paths. Tests remain unexecuted.
+
+- `Create Droplet` / `Run Droplet`: added strict validation for droplet path/name/shim and saved option types/ranges, validated the droplet schema version and options object before processing, and rejected malformed input/output paths. A saved suffix is now forwarded from the droplet options into the Batch request. Regression cases cover malformed creation and execution options; they have not been run.
