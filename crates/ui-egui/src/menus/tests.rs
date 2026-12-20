@@ -13,6 +13,8 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
     let ctx = egui::Context::default();
     for id in [
         "file.open",
+        "file.placeEmbedded",
+        "file.placeLinked",
         "file.import.videoFramesToLayers",
         "file.import.variableDataSets",
         "file.import.notes",
@@ -23,9 +25,28 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
         assert!(matches!(&result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
         assert!(!app.file_dialog_open(), "{id} must not open a picker for malformed input");
     }
-    for id in ["file.open", "file.saveAs"] {
+    for id in ["file.open", "file.placeEmbedded", "file.placeLinked", "file.saveAs"] {
         let result = invoke(&mut app, &ctx, id, json!({"path": "   "}));
         assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+    }
+}
+
+#[test]
+fn place_embedded_and_linked_menu_items_open_a_single_file_picker() {
+    for id in ["file.placeEmbedded", "file.placeLinked"] {
+        let mut session = photocraft_engine::Session::new();
+        session.execute("file.new", json!({"width": 32, "height": 32})).unwrap();
+        let (show, asked) = crate::file_dialog::fake(vec![None]);
+        let mut app = PhotocraftApp::new(session, crate::Services { file_dialog: Some(show), ..Default::default() });
+        let ctx = egui::Context::default();
+        let result = invoke(&mut app, &ctx, id, json!({})).unwrap();
+        assert_eq!(result, json!({"fileDialog": "open"}), "{id}");
+        assert!(app.file_dialog_open(), "{id}");
+        app.poll_file_dialog(&ctx, None);
+        assert!(matches!(
+            asked.borrow().as_slice(),
+            [crate::file_dialog::FileDialogRequest::Open { multiple: false, extensions: None, .. }]
+        ), "{id}: {:?}", asked.borrow());
     }
 }
 
