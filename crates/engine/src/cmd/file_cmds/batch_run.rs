@@ -7,7 +7,20 @@ use super::{Arc, Document, EngineError, Result, Session, Value, batch_naming, js
 /// Inputs of a batch command: `"input"` is a folder or an array of files.
 pub(crate) fn batch_inputs(p: &Value, cmd: &str) -> Result<Vec<String>> {
     match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => Ok(a.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+        Some(Value::Array(a)) => a
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                value
+                    .as_str()
+                    .filter(|path| !path.trim().is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| EngineError::BadParams {
+                        cmd: cmd.into(),
+                        msg: format!("\\"input[{index}]\\" must be a non-empty file path"),
+                    })
+            })
+            .collect(),
         Some(Value::String(dir)) => list_images(dir),
         _ => Err(EngineError::BadParams { cmd: cmd.into(), msg: "missing \"input\" (folder or array of files)".into() }),
     }
@@ -177,6 +190,23 @@ pub fn same_format(path: &str) -> String {
     let ext = extension(path).unwrap_or_else(|| "png".into());
     let no_writer = photocraft_codecs::from_extension(&ext).is_some_and(|f| !f.caps().write);
     if photocraft_io::raw::EXTENSIONS.contains(&ext.as_str()) || IMPORT_ONLY.contains(&ext.as_str()) || no_writer { "psd".into() } else { ext }
+}
+
+#[cfg(test)]
+#[test]
+fn batch_inputs_rejects_malformed_array_entries_instead_of_silently_dropping_them() {
+    for input in [
+        json!(["first.png", 7, "second.png"]),
+        json!(["first.png", null]),
+        json!(["first.png", "   "]),
+    ] {
+        let error = batch_inputs(&json!({"input": input}), "file.automate.batch").unwrap_err();
+        assert!(error.to_string().contains("input[1]"), "{error}");
+    }
+    assert_eq!(
+        batch_inputs(&json!({"input": ["first.png", "second.png"]}), "file.automate.batch").unwrap(),
+        vec!["first.png".to_string(), "second.png".to_string()]
+    );
 }
 
 #[cfg(test)]
