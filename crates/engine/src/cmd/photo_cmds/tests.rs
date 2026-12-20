@@ -79,7 +79,8 @@ fn photo_automation_rejects_malformed_sources_and_options_before_loading() {
         json!({"memoryBudget": "large"}),
         json!({"memoryBudget": 0}),
     ] {
-        assert!(session.clone().execute("file.automate.photomerge", params).is_err());
+        let mut fresh = Session::new();
+        assert!(fresh.execute("file.automate.photomerge", params).is_err());
     }
 
     for params in [
@@ -94,7 +95,8 @@ fn photo_automation_rejects_malformed_sources_and_options_before_loading() {
         json!({"strength": 9.0}),
         json!({"gamma": "one"}),
     ] {
-        assert!(session.clone().execute("file.automate.mergeToHdrPro", params).is_err());
+        let mut fresh = Session::new();
+        assert!(fresh.execute("file.automate.mergeToHdrPro", params).is_err());
     }
 }
 
