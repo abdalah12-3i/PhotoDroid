@@ -349,6 +349,21 @@ mod tests {
     }
 
     #[test]
+    fn selection_brush_preview_incremental_feeding_matches_a_complete_stroke() {
+        let points = [[20.0, 30.0, 0.4], [45.0, 32.0, 0.8], [70.0, 40.0, 1.0]];
+        let mut complete = Trail::new([100, 100]);
+        complete.feed_selection(&points, 24.0, 0.35, 0.7);
+        let mut incremental = Trail::new([100, 100]);
+        incremental.feed_selection(&points[..2], 24.0, 0.35, 0.7);
+        incremental.feed_selection(&points, 24.0, 0.35, 0.7);
+        for y in 0..100 {
+            for x in 0..100 {
+                assert_eq!(incremental.coverage(x, y), complete.coverage(x, y), "coverage differs at ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
     fn the_trail_is_the_union_of_round_footprints_along_the_drag() {
         let mut t = Trail::new([200, 100]);
         // Many tiny steps with a wide brush (what zoomed-in drags send).
