@@ -612,6 +612,16 @@ pub(super) fn draw_drag_preview(app: &mut PhotocraftApp, painter: &egui::Painter
             trail.feed(&d.points, diameter);
             trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(45, 130, 255, 105));
         }
+        Tool::AdjustmentBrush => {
+            // Violet trail preview for the adjustment mask; never writes to the document.
+            let Some(st) = app.session.active() else { return };
+            let size = [st.doc.size.width, st.doc.size.height];
+            let doc_rect = xf.doc_rect(st.doc.bounds());
+            let diameter = app.ui.tool_options.adjustment_brush_size;
+            let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
+            trail.feed(&d.points, diameter);
+            trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(166, 105, 255, 115));
+        }
         // The canvas shows the live stroke itself (`LiveStroke`); a stroke that couldn't start one
         // (Sample All Layers, say) keeps the trail.
         t if strokes_live(t) && app.live_stroke.is_some() => {
