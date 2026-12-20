@@ -116,10 +116,9 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`convertToSrgb` must be true or false".into() }),
     };
-    if let Some(quality) = p.get("quality") {
-        let quality = quality.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
+    if let Some(quality) = p.get("quality").filter(|value| !value.is_null()) {
+        quality.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
             .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`quality` must be a finite number from 0 to 12".into() })?;
-        let _ = quality;
     }
     let r = process_tree(s, &inputs, &output, &format, SaveOpts::from_params(s, p, cmd)?.or_quality(8.0), "", &|scratch, _| {
         if to_srgb && scratch.active().is_some_and(|d| d.doc.mode != ColorMode::Rgb) {
