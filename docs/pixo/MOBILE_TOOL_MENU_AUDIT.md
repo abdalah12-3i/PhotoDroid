@@ -1239,3 +1239,29 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Added source regression cases for print, package, Illustrator export, LUT export, preset imports, and Export As validation. Tests have not been run.
 
 - Print dialog defaults were checked against the actual UI seed: empty `printer` and `output` strings are intentional (default printer / no PDF destination) and remain valid; a regression source case covers the seeded Print dialog values. Manual `top`/`left` offsets retain their existing strict null rejection.
+
+
+## File menu continuation — import notes, path validation, and File Info errors (2026-12-21)
+
+**Branch:** `pixo-dev`.
+
+### Concrete source fixes
+
+- `File > Import > Notes…` was registered in the engine and menu catalogue, but the UI had no picker front-end. Invoking it without a path therefore fell through to the engine command, which requires a native path; the menu item could not perform the normal user-facing import flow.
+- Added a filtered asynchronous picker for `.psd`, `.psb`, and `.pcraft`. The callback refocuses the document that was active when the picker opened, imports notes from the selected bytes through `notes_cmds::import_notes_from`, and synchronizes views. Explicit path-based invocations still fall through to the engine command.
+- File Open, Video Frames to Layers, Variable Data Sets, Notes, Save, and Save As now validate an explicitly supplied `path` field. A wrong-type or whitespace-only path returns an actionable error instead of accidentally opening a picker or silently behaving like an omitted path. Missing and explicit-null paths retain the existing picker/default behavior.
+- File Info no longer discards an engine error with `.ok()?`; the UI command now returns the actual error to the caller instead of silently disappearing.
+
+### Source regression coverage added
+
+- `file_commands_reject_malformed_paths_instead_of_opening_a_picker`
+- `import_notes_menu_opens_a_filtered_file_picker`
+- `file_info_dialog_reports_engine_errors_instead_of_silently_disappearing`
+
+### Platform and verification boundaries
+
+- Android's current file-dialog adapter still supports multi-file File Open and Save As, but explicitly cancels single-file Open requests and folder requests. Therefore Place, scripts, presets, Notes import, and folder-based Video Frames / export flows remain unavailable on Android until the adapter returns single-file bytes and a usable folder abstraction. The new Notes UI path does not claim to bypass that platform limitation.
+- Android's Save As persistable URI grant correction remains source-only; provider compatibility and relaunch/save behavior still need device testing.
+- WIA scanner/camera acquisition remains explicitly unavailable until the Windows WIA integration exists.
+- Desktop file dialogs are asynchronous by design. This pass reviewed their request/reply lifecycle and the Windows print-specific code paths, but did not run native Windows picker, save-overwrite, or physical-printer tests.
+- The new changes and regression cases are source edits only. **No tests, CI, builds, APK builds, or device checks were run.**
