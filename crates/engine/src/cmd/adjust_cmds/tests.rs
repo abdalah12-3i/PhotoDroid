@@ -135,6 +135,19 @@ fn disabled_without_pixels() {
 }
 
 #[test]
+fn adjustment_brush_layer_starts_with_hidden_mask_without_consuming_selection() {
+    let mut s = session(8, "rgb");
+    s.execute("select.rect", json!({"x": 1, "y": 1, "width": 2, "height": 2})).unwrap();
+    let before = doc(&s).selection.clone().unwrap();
+    let result = s.execute("layer.newAdjustmentLayer.invert", json!({"__brushMask": true})).unwrap();
+    let id = photocraft_doc::LayerId(result["layer"].as_u64().unwrap());
+    let layer = doc(&s).layer(id).unwrap();
+    let mask = layer.mask.as_ref().expect("Adjustment Brush layer has a mask");
+    assert_eq!(mask.surface.sample_channel(1, 1, 0), 0.0, "new adjustment mask starts hidden");
+    assert_eq!(doc(&s).selection.as_ref(), Some(&before), "creating the brush layer preserves the user's selection");
+}
+
+#[test]
 fn selective_color_layer_and_destructive() {
     for depth in DEPTHS {
         for mode in ["rgb", "cmyk", "lab"] {
