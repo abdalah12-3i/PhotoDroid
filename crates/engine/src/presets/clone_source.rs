@@ -170,27 +170,35 @@ fn pt(p: &Value, k: &str) -> Option<(f64, f64)> {
     Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
 }
 
+fn checked_number(p: &Value, key: &str, cmd: &str, min: f64, max: f64) -> Result<Option<f64>> {
+    let Some(value) = p.get(key) else { return Ok(None) };
+    let number = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{key} must be a finite number")))?;
+    if !(min..=max).contains(&number) {
+        return Err(bad(cmd, format!("{key} must be between {min} and {max}")));
+    }
+    Ok(Some(number))
+}
+
+fn checked_scale(value: &Value, cmd: &str) -> Result<[f64; 2]> {
+    let a = value.as_array().ok_or_else(|| bad(cmd, "scale must be [width, height]"))?;
+    if a.len() != 2 {
+        return Err(bad(cmd, "scale must contain exactly two values"));
+    }
+    let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale width must be finite"))?;
+    let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale height must be finite"))?;
+    if !(1.0..=1000.0).contains(&x) || !(1.0..=1000.0).contains(&y) {
+        return Err(bad(cmd, "scale values must be between 1 and 1000 percent"));
+    }
+    Ok([x, y])
+}
+
 fn checked_transform(p: &Value, cmd: &str) -> Result<[f64; 4]> {
     for key in ["flipH", "flipV"] {
         if p.get(key).is_some_and(|v| !v.is_boolean()) {
             return Err(bad(cmd, format!("{key} must be a boolean")));
         }
     }
-    let scale = match p.get("scale") {
-        None => [100.0, 100.0],
-        Some(value) => {
-            let a = value.as_array().ok_or_else(|| bad(cmd, "scale must be [width, height]"))?;
-            if a.len() != 2 {
-                return Err(bad(cmd, "scale must contain exactly two values"));
-            }
-            let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale width must be finite"))?;
-            let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale height must be finite"))?;
-            if !(1.0..=1000.0).contains(&x) || !(1.0..=1000.0).contains(&y) {
-                return Err(bad(cmd, "scale values must be between 1 and 1000 percent"));
-            }
-            [x, y]
-        }
-    };
+    let scale = p.get("scale").map_or(Ok([100.0, 100.0]), |v| checked_scale(v, cmd))?;
     let rotation = match p.get("rotation") {
         None => 0.0,
         Some(value) => {
