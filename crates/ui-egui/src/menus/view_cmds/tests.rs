@@ -25,15 +25,17 @@ fn place_embedded_enablement_does_not_require_native_doc() {
             }
             for native_filesystem in [false, true] {
                 let native_doc = native_filesystem && has_doc;
+                let embedded_enabled = !cfg!(target_os = "android") && has_doc && has_picker;
+                let linked_enabled = !cfg!(target_os = "android") && native_doc;
                 assert_eq!(
                     is_enabled_with_engine(&app, "file.placeEmbedded", || native_doc),
-                    Some(has_doc && has_picker),
+                    Some(embedded_enabled),
                     "Place Embedded: doc={has_doc}, picker={has_picker}, native_doc={native_doc}"
                 );
                 assert_eq!(
                     is_enabled_with_engine(&app, "file.placeLinked", || native_doc),
-                    Some(native_doc),
-                    "Place Linked must retain the engine's native_doc guard"
+                    Some(linked_enabled),
+                    "Place Linked must retain the engine's native_doc guard where the picker supports it"
                 );
             }
         }
