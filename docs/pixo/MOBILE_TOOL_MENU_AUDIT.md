@@ -210,3 +210,28 @@ No claim of end-to-end functionality should be made until this path is tested.
 - Changed the violet drag preview to use the pressure-aware dab renderer with the same size, hardness and opacity values used by the committed mask stroke; authored a regression test for soft-edge and opacity coverage.
 
 **Still incomplete:** first-layer creation and its first stroke are grouped into one undo step in source; an Undo/Redo regression test is authored but not run; richer mask operations/refinement, complete UI/engine integration coverage, narrow-screen review, test execution and device verification remain. No tests, builds, APKs or device checks have been run.
+
+
+## Smart Object deep review — 2026-12-20
+
+A second source pass inspected the Open as Smart Object command, its engine tests, and the Layer > Smart Objects menu tests.
+
+### Confirmed in source
+- Open as Smart Object decodes the chosen file on the import job, flattens its rendered appearance into the smart-object preview, and embeds the original file bytes as the editable source.
+- The new document inherits source dimensions, resolution, colour mode, bit depth, ICC profile, colour table, and duotone metadata where present.
+- The new document is untitled (Save therefore asks for a destination), starts with one embedded Smart Object layer, and has a single initial history state named “Open As Smart Object”.
+- The open flow can hold the document while damaged-file or colour-profile prompts are resolved.
+- The menu test fixes the Smart Objects submenu order and labels, checks platform-specific “Reveal” wording, and verifies that Embed All Linked is disabled without linked content and enabled after a linked Smart Object is created.
+- The menu test also confirms legacy Smart Object warp rows are absent from that submenu while the corresponding Edit-menu commands remain registered.
+
+### Existing test source (not executed)
+- PNG import, original-byte embedding, visible rendered pixels, and metadata preservation for a 16-bit PSD.
+- Initial snapshot/history state, unique document naming, reopening after documents close, multi-file opening, ordinary Open remaining distinct, and invalid/missing-file error handling.
+- Smart Objects submenu row order, labels, platform reveal label, and linked-object enable state.
+
+### Still not established
+- No tests were run and no Android device interaction was performed.
+- Source review here does not establish end-to-end reliability for Edit Contents, relink/replace, update modified content, missing linked paths, linked-file movement, export contents, transform/warp preservation, PSD round-trip fidelity, or multi-document undo/redo.
+- The “Open as Smart Object” path reviewed here specifically creates an **embedded** object. It must not be described as proof that linked placement and relinking are complete.
+
+The next Smart Object implementation pass should target one of those unverified workflows only after tracing its command, UI invocation, file-picker contract, error handling, and history behavior together. Keep the evidence labels above: source reviewed / test exists / test run / device verified.
