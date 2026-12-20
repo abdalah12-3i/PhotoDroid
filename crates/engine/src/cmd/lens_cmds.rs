@@ -394,7 +394,12 @@ fn adaptive_wide_angle(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(l) = p.get("layer") {
         stored["layer"] = l.clone();
     }
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bicubic"));
+    let interpolation = match p.get("interpolation") {
+        None | Some(Value::Null) => "bicubic",
+        Some(Value::String(value)) if ["nearest", "nearestNeighbor", "bilinear", "bicubic"].contains(&value.as_str()) => value.as_str(),
+        Some(_) => return Err(bad(WIDE, "`interpolation` must be nearest, bilinear or bicubic")),
+    };
+    let interp = Interp::parse(interpolation);
     let id = run_filter(s, WIDE, "Adaptive Wide Angle", p, stored.clone(), true, &|surf, canvas| {
         let tris = mesh.triangles();
         if canvas == frame {
