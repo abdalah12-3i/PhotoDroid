@@ -747,6 +747,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pattern_commands_reject_malformed_names_and_conflicting_file_sources() {
+        let mut s = session(8);
+        s.execute("edit.fill", json!({"color": "#ff0000"})).unwrap();
+        s.execute("select.rect", json!({"x": 0, "y": 0, "width": 4, "height": 4})).unwrap();
+        assert!(s.execute("edit.definePattern", json!({"name": 7})).is_err());
+        assert!(s.execute("pattern.export", json!({"path": "   "})).is_err());
+        let dir = std::env::temp_dir().join(format!("pc-pat-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("one.pat").to_string_lossy().to_string();
+        assert!(s.execute("pattern.import", json!({"path": path, "data": "aGVsbG8="})).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// Review of the 8000 px cap: compositing a band of rows at a time gives the pixels and the
     /// opacity of one pass, at every depth, whatever the band height.
     #[test]
