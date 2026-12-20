@@ -129,18 +129,6 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
-fn f32_or(p: &Value, k: &str, d: f32) -> f32 {
-    p.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32)
-}
-
-fn str_or<'a>(p: &'a Value, k: &str, d: &'a str) -> &'a str {
-    p.get(k).and_then(Value::as_str).unwrap_or(d)
-}
-
-fn bool_or(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
-}
-
 fn always(_: &Session) -> std::result::Result<(), String> {
     Ok(())
 }
@@ -243,7 +231,7 @@ fn export_import(s: &mut Session, p: &Value) -> Result<Value> {
                 custom_shapes: if want("customShapes") { s.edit_state.custom_shapes.clone() } else { Vec::new() },
                 tool_presets: if want("tools") {
                     let builtins = crate::presets::tools::builtin();
-                    s.presets.tool_presets.iter().filter(|preset| bool_or(p, "includeBuiltins", false) || !builtins.contains(preset)).cloned().collect()
+                    s.presets.tool_presets.iter().filter(|preset| include_builtins || !builtins.contains(preset)).cloned().collect()
                 } else {
                     Vec::new()
                 },
