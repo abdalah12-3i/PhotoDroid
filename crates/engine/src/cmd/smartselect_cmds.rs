@@ -623,7 +623,8 @@ fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
 
     let all_layers = checked_bool(p, "sampleAllLayers", false, "select.refineEdge")?;
     let target_mask = match p.get("target") {
-        None | Some(Value::String(value)) if p.get("target").is_none() || value == "selection" => false,
+        None => false,
+        Some(Value::String(value)) if value == "selection" => false,
         Some(Value::String(value)) if value == "mask" => true,
         Some(_) => return Err(bad("select.refineEdge", "target must be selection|mask")),
     };
