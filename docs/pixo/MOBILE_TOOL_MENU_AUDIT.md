@@ -1209,3 +1209,5 @@ Source-level review continued through `automate_cmds.rs`, `file_cmds/processing.
 - Added source regression cases for these validation paths. Tests remain unexecuted.
 
 - `Create Droplet` / `Run Droplet`: added strict validation for droplet path/name/shim and saved option types/ranges, validated the droplet schema version and options object before processing, and rejected malformed input/output paths. The legacy `suffix` option is explicitly refused because Batch does not implement it; use Batch naming settings instead. Regression cases cover malformed creation and execution options; they have not been run.
+
+- `File > Scripts > Browse` now requires exactly one usable source (`path`, `script`, or `steps`) and rejects malformed/conflicting source fields instead of silently ignoring them. `Script Events Manager` now validates its flat dialog fields, binding names, and script suffixes; an empty script field remains a no-op so the dialog's default state is preserved. Added source regression cases; not run.
