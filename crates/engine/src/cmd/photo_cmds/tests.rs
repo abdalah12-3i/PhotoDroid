@@ -60,6 +60,45 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn photo_automation_rejects_malformed_sources_and_options_before_loading() {
+    let session = Session::new();
+    let source_error = match load_sources(&session, &json!({"paths": ["source.png", false]}), "file.automate.photomerge", Some(1024)) {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("malformed source list was accepted"),
+    };
+    assert!(source_error.contains("paths[1]"), "{source_error}");
+    assert!(load_sources(&session, &json!({"useOpenDocuments": "yes"}), "file.automate.photomerge", Some(1024)).is_err());
+
+    for params in [
+        json!({"layout": 7}),
+        json!({"blend": "yes"}),
+        json!({"vignetteRemoval": 0}),
+        json!({"geometricCorrection": "on"}),
+        json!({"contentAwareFill": 1}),
+        json!({"focalLength": "50"}),
+        json!({"memoryBudget": "large"}),
+        json!({"memoryBudget": 0}),
+    ] {
+        assert!(session.clone().execute("file.automate.photomerge", params).is_err());
+    }
+
+    for params in [
+        json!({"exposures": "auto"}),
+        json!({"exposures": [0.0, "bad"]}),
+        json!({"align": "yes"}),
+        json!({"removeGhosts": 1}),
+        json!({"ghostBase": "first"}),
+        json!({"mode": "24"}),
+        json!({"method": 4}),
+        json!({"radius": 0}),
+        json!({"strength": 9.0}),
+        json!({"gamma": "one"}),
+    ] {
+        assert!(session.clone().execute("file.automate.mergeToHdrPro", params).is_err());
+    }
+}
+
+#[test]
 fn photomerge_open_documents_reposition_and_perspective() {
     for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
         let (sw, sh) = (520, 220);
