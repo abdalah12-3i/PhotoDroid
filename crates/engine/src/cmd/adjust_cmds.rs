@@ -594,6 +594,60 @@ fn list_looks(_: &mut Session, _: &Value) -> Result<Value> {
     Ok(json!(photocraft_cms::lutfile::BUILTIN.iter().map(|(id, label)| json!({"id": id, "label": label})).collect::<Vec<_>>()))
 }
 
+/// Apply a pressure-aware brush stroke to an adjustment layer's mask. A matching active
+/// adjustment layer is reused; otherwise a new layer with a hidden mask is created first.
+/// The creation and stroke are currently separate history edits (the UI transaction is a follow-up).
+fn adjustment_brush(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "adjustment.brush";
+    let kind = p.get("kind").and_then(Value::as_str).unwrap_or("brightnessContrast");
+    if !matches!(
+        kind,
+        "brightnessContrast" | "levels" | "curves" | "exposure" | "vibrance" |
+        "hueSaturation" | "colorBalance" | "blackWhite" | "photoFilter" |
+        "channelMixer" | "posterize" | "threshold" | "gradientMap" |
+        "selectiveColor" | "colorLookup" | "invert"
+    ) {
+        return Err(bad(CMD, format!("unsupported adjustment kind `{kind}`")));
+    }
+    // Validate the stroke before creating a layer, so malformed point input cannot leave an empty
+    // adjustment layer behind.
+    super::brush_cmds::parse_points(p, CMD)?;
+    let adjustment_params = p.get("adjustment").cloned().unwrap_or_else(|| json!({}));
+    let mode = s.active().map_or(ColorMode::Rgb, |d| d.doc.mode);
+    let adjustment = crate::adjust_params::from_params(kind, &adjustment_params, None, mode)?;
+
+    let reusable = s.active().and_then(|st| {
+        let id = st.active_layer?;
+        let layer = st.doc.layer(id)?;
+        match &layer.content {
+            LayerContent::Adjustment(current)
+                if super::adjust_params::adjustment_kind(current) == kind && layer.mask.is_some() => Some(()),
+            _ => None,
+        }
+    }).is_some();
+
+    if !reusable {
+        let mut layer_params = adjustment_params.as_object().cloned().unwrap_or_default();
+        layer_params.insert("__brushMask".into(), Value::Bool(true));
+        super::adjust_params::new_adjustment(s, adjustment, &Value::Object(layer_params), CMD)?;
+    }
+
+    let erase = p.get("erase").and_then(Value::as_bool).unwrap_or(false);
+    let color = if erase { json!([0.0, 0.0, 0.0, 1.0]) } else { json!([1.0, 1.0, 1.0, 1.0]) };
+    let mut stroke = json!({
+        "points": p.get("points").cloned().unwrap_or(Value::Null),
+        "target": "mask",
+        "color": color,
+        "erase": false
+    });
+    for key in ["size", "hardness", "opacity", "flow", "zoom", "seed", "brush", "preset"] {
+        if let Some(value) = p.get(key) {
+            stroke[key] = value.clone();
+        }
+    }
+    super::brush_cmds::paint_stroke(s, &stroke)
+}
+
 macro_rules! spec {
     ($id:literal, $label:literal, [$($m:literal),*], $params:literal, $en:expr, $run:expr) => {
         CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: None, params: $params, enabled: $en, run: $run, journal: true }
@@ -602,6 +656,15 @@ macro_rules! spec {
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        spec!(
+            "adjustment.brush",
+            "Adjustment Brush",
+            [],
+            [],
+            r##"{"kind":"brightnessContrast|levels|curves|exposure|vibrance|hueSaturation|colorBalance|blackWhite|photoFilter|channelMixer|posterize|threshold|gradientMap|selectiveColor|colorLookup|invert"="brightnessContrast","adjustment":json?,"points":[[x,y,pressure?],…],"size":0.5..1000=32,"hardness":0..1=0.8,"opacity":0..1=1,"flow":0..1=1,"erase":bool=false,"zoom":number=1}"##,
+            |s| if s.active().is_some() { Ok(()) } else { Err("no document".into()) },
+            adjustment_brush
+        ),
         spec!(
             "image.adjustments.shadowsHighlights",
             "Shadows/Highlights…",
