@@ -775,6 +775,8 @@ fn variables_reject_malformed_pixel_definition_options_and_data_values() {
         json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "align": 7}),
         json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "clip": "yes"}),
         json!({"name": "photo", "layer": photo.0, "type": "mystery"}),
+        json!({"name": "wrongTextTarget", "layer": photo.0, "type": "textReplacement"}),
+        json!({"name": "wrongPixelTarget", "layer": title.0, "type": "pixelReplacement"}),
         json!({"name": "   ", "layer": photo.0, "type": "visibility"}),
     ] {
         assert!(s.execute("image.variables.define", json!({"defs": [def]})).is_err());
@@ -787,6 +789,8 @@ fn variables_reject_malformed_pixel_definition_options_and_data_values() {
         json!({"dataSets": [{"name": "Bad", "values": "not-an-array"}]}),
         json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "visibility", "value": true}]}]}),
         json!({"dataSets": [{"name": "Bad", "values": [{"variable": "missing", "kind": "text", "value": "x"}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "text", "value": "a"}, {"variable": "headline", "kind": "text", "value": "b"}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "pixels", "value": "   "}]}]}),
         json!({"dataSets": [{"name": "Dup", "values": []}, {"name": "Dup", "values": []}]}),
         json!({"dataSets": [{"name": "Bad", "values": []}], "append": "yes"}),
     ] {
