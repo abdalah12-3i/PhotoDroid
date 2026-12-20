@@ -588,6 +588,26 @@ mod tests {
     }
 
     #[test]
+    fn lens_correction_rejects_malformed_dialog_options() {
+        validate_lens_params(LENS, &json!({})).unwrap();
+        for params in [
+            json!({"correctDistortion": "yes"}),
+            json!({"correctVignette": 1}),
+            json!({"distortion": "high"}),
+            json!({"angle": 181}),
+            json!({"scale": 20}),
+            json!({"focalLength": -1}),
+            json!({"profile": 7}),
+            json!({"edge": "unknown"}),
+            json!({"straighten": "line"}),
+            json!({"straighten": [[0, 0], [1, 1], [2, 2]]}),
+            json!({"straighten": [[0, 0], [1, "bad"]]}),
+        ] {
+            assert!(validate_lens_params(LENS, &params).is_err(), "{params}");
+        }
+    }
+
+    #[test]
     fn lens_correction_runs_undoes_and_resolves_profiles() {
         for depth in [8, 16, 32] {
             let mut s = session(depth);
