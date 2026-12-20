@@ -621,3 +621,76 @@ The shared Brush/Pencil/Eraser input audit was extended to reject malformed poin
 A transform contract mismatch was also corrected: the command specification advertised Photoshop's `bicubicSharper`, `bicubicSmoother`, and `bicubicAutomatic`, while the parser rejected them. They are now accepted and routed to the current Bicubic renderer, matching the documented renderer limitation. Source regression cases cover all three aliases and reject unknown/wrong-type interpolation values. Tests remain unrun.
 
 **Remaining before broad verification:** continue source review of Crop, Paint Bucket/Fill and Gradient edge cases, shape/path command validation, UI gesture/preview/commit parity, and persistence/undo/redo/PSD round trips. No test, build, CI, APK, or device verification has been executed.
+
+
+## Crop, Fill, Gradient and Shapes — source audit follow-up — 2026-12-20
+
+### Crop
+
+Reviewed `tools/crop_ui.rs`, `canvas/gesture.rs::commit_crop`, `engine/cmd/image_cmds.rs`, `engine/crop_fill.rs`, and their UI/engine test sources.
+
+- The crop UI keeps a pending frame separate from document history. Its frame-level Undo/Redo is intercepted while a crop is pending; after commit, document Undo/Redo resumes. History jumps that would invalidate the pending frame are blocked.
+- Commit rounds the frame to pixel coordinates, passes Delete Cropped Pixels / Content-Aware / angle / output-size options to `image.crop`, and restores the pending frame if the engine command fails.
+- The engine validates the four explicit rectangle values as a complete set, rejects coordinate overflow and excessive crop dimensions, validates the relevant Boolean switches, and applies crop/resample in one edit transaction.
+- The Content-Aware crop implementation labels uncovered components, bounds the canvas/work allocations, uses the pre-crop held pixels for turned crops, and applies the active/background target rules described in its module contract.
+- Existing crop UI test source covers default and selection frames, ratios, reset, frame Undo/Redo, modifiers, touch handle reach and several commit cases. Engine test source covers coordinate overflow and crop edge cases.
+
+**Not established:** these tests have not been run. Rotated/extended crops with Delete on/off, Content-Aware Fill, Background layers, artboards, masks, smart filters and representative PSD/PSB round trips still need executable integration coverage and device interaction.
+
+### Fill and Paint Bucket
+
+Reviewed `engine/cmd/fill_cmds.rs`, `engine/crop_fill.rs`, `ui-egui/dialogs/fill_ui.rs`, and the engine/UI test sources.
+
+- Edit > Fill routes Foreground, Background, Color, Content-Aware, Pattern, History, Black, 50% Gray and White through one engine command and one document edit.
+- Selection bounds are intersected with the document canvas before reading/writing. Content-Aware input and history-source reads have explicit allocation/error paths; the blend path handles selection coverage, opacity, blend mode, alpha preservation and CMYK-picked colours.
+- The source test explicitly documents that Edit > Fill opacity is clamped to 0–100, including extreme finite values; this is current intentional behavior, not a missing validation fix.
+- The existing engine tests cover constant contents, history/pattern/content-aware sources, alpha preservation, dissolve, depth handling, sparse selections, memory bounds and invalid parameters.
+
+**Not established:** a full touch-driven dialog pass, Paint Bucket preview/commit parity, sampling modes (current layer/all layers), contiguous/gap/anti-alias edge cases, and undo/redo across every fill target have not been run or device-verified.
+
+### Gradient and Gradient Fill
+
+Reviewed `ui-egui/tools/gradient_ui.rs`, `engine/cmd/gradient_fill_cmds.rs`, gradient preset parsing, and UI/engine test sources.
+
+- Live Gradient mode creates an editable Gradient Fill layer; the classic destructive gradient remains a separate path.
+- UI drag previews use the same pure `apply_set` / `apply_stop` logic as the command commit. The gesture commits one command on release; stop add/move/delete/color/opacity/midpoint edits use the same engine boundary.
+- The engine checks endpoint coordinate shape/range, style, scale, blend mode, opacity, Boolean options, stop structure, stop count, stop indices and stop kinds. The maximum stop count is bounded.
+- Existing UI test source covers live creation, handle edits, stop add/delete, midpoint movement, angle snapping, hidden-layer editor behavior and preview geometry. Engine tests cover all five gradient styles, classic/live pixel parity across depths, selection masking, transparency stops, undo, and invalid stop indices/types.
+
+**Not established:** full Classic Gradient parity, all preset-panel actions, opacity-stop pointer gestures, high-depth colour fidelity, mobile touch precision and PSD Gradient Fill round trips have not been run.
+
+### Shapes, Paths and Stroke
+
+Reviewed `engine/cmd/vector_cmds.rs`, `vector_cmds/shape.rs`, `vector_cmds/params.rs`, shape paint/stroke UI, shape dialog/fill/stroke tests, and the shape preview renderer.
+
+- Shape creation distinguishes live parametric shapes from custom paths. Shape kind, geometry arrays, coordinate bounds, radii, polygon parameters, arrowhead flags/dimensions, IDs, names and path operations are checked before document mutation.
+- Path parsing validates subpath/knot structure, handles, flags, operations, fill rule and coordinate bounds. Shape edits render/update the vector cache within the engine edit path.
+- Stroke parsing validates geometry, alignment/cap/join enums, opacity, miter limit, dash offset and dash array; the UI exposes stroke geometry controls and preserves the paint separately.
+- Shape drag preview uses the vector renderer and a bounded proxy resolution rather than allocating a full document-sized preview. This is intentionally a preview approximation; the committed shape is rendered by the engine path.
+- Existing test source covers shape dialog click-vs-drag behavior, shape fill/stroke picker preview/cancel/commit, stroke options, live geometry, invalid command parameters and path transformations.
+
+**Not established:** all seven Shape tool variants and Pen/Path workflows have not been exercised end-to-end on touch devices; preview-to-commit pixel parity, complex compound paths, pattern/gradient shape fills, all stroke joins/dashes, and PSD shape-layer round trips still need runtime checks.
+
+## UI, history and Android file persistence — source trace
+
+Reviewed the shared canvas gesture entry points, crop commit flow, Gradient pointer/commit flow, shape preview/commit path, engine session Undo/Redo, file encode/save path, Android service adapter, and Android activity Save As implementation.
+
+- Undo/Redo refuses to move history while a background job is active, clears coalescing state, restores active layer/channel targets, carries non-undoable visibility where required, and computes canvas damage for the restored state. Crop has its own pending-frame history before document commit.
+- File encoding runs through the shared export layer before bytes are handed to the platform service. Android ordinary saves stage bytes in app-private storage and publish them through MediaStore into Projects or Output; Save As uses the system create-document picker and writes to the selected content URI. Open uses the system picker and an inbox/reader path rather than blocking the UI thread.
+- Android's current source explicitly reports Place Embedded/Linked, scripts, preset import and notes import as unavailable because the platform adapter does not provide the required synchronous picker workflow. These are platform limitations, not implemented operations.
+- Crash recovery and incremental autosave are separate from ordinary document export; they use app-private recovery storage and offer recovered documents at launch.
+
+**Source-level persistence risk found:** Android's Save As target map is keyed by the selected display filename (`HashMap<String, String>`), not by a stable per-document identity or full URI. Two open documents saved under the same basename to different folders can therefore collide in the in-memory target mapping, and a restart does not preserve that mapping. This needs a deliberate path-identity design and regression coverage before Save As can be called robust for duplicate basenames. No change was made in this pass because changing the virtual path contract affects engine save identity, extension detection, recent files and recovery.
+
+## Status after this pass
+
+| Area | Source reviewed in this pass | Test source found | Tests run | Device verified |
+|---|---:|---:|---:|---:|
+| Crop UI + engine + Content-Aware crop | Yes | Yes | No | No |
+| Edit > Fill + Content-Aware Fill | Yes | Yes | No | No |
+| Live/classic Gradient + Gradient Fill | Yes | Yes | No | No |
+| Shapes, paths, fill and stroke | Yes | Yes | No | No |
+| Undo/Redo core and crop-local history | Yes | Yes | No | No |
+| Android Open / Save / Save As / recovery integration | Partial source trace | Some | No | No |
+
+**Next implementation target:** resolve the Android Save As identity collision with a stable document-scoped destination key, then continue the remaining tool-by-tool UI-to-engine traces and file-format round-trip audit. This is still a source audit; no automated test, compilation, CI, APK build, or device verification was performed.
