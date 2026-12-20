@@ -158,9 +158,9 @@ fn validate_brush_overrides(p: &Value, cmd: &str) -> Result<()> {
     ];
     for (key, min, max) in ranges {
         let Some(value) = p.get(key) else { continue };
-        let number = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("\`{key}\` must be a finite number")))?;
+        let number = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
         if !(min..=max).contains(&number) {
-            return Err(bad(cmd, format!("\`{key}\` must be between {min} and {max}")));
+            return Err(bad(cmd, format!("`{key}` must be between {min} and {max}")));
         }
     }
     Ok(())
