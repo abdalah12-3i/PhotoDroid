@@ -581,7 +581,7 @@ fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     let ph = pixel_height as u32;
     let integer = |key: &str, default: u32| -> Result<u32> {
         let Some(value) = p.get(key) else { return Ok(default) };
-        let n = value.as_u64().filter(|n| (1..=100).contains(n))
+        let n = value.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && (1.0..=100.0).contains(n))
             .ok_or_else(|| bad(cmd, format!("`{key}` must be an integer from 1 to 100")))?;
         Ok(n as u32)
     };
@@ -614,7 +614,7 @@ fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let depth = match p.get("depth") {
         None => 8,
-        Some(Value::Number(v)) if v.as_u64().is_some_and(|n| n == 8 || n == 16) => v.as_u64().unwrap() as u8,
+        Some(value) if value.as_f64().is_some_and(|n| n == 8.0 || n == 16.0) => value.as_f64().unwrap() as u8,
         Some(_) => return Err(bad(cmd, "`depth` must be 8 or 16")),
     };
     let caption_px = if caption { font_pt * res / 72.0 * 1.5 } else { 0.0 };
