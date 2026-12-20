@@ -576,6 +576,23 @@ mod tests {
     }
 
     #[test]
+    fn preset_import_rejects_malformed_boolean_options_before_reading_files() {
+        let mut s = Session::new();
+        let before_brushes = s.tools.presets.len();
+        let before_gradients = s.presets.gradients.len();
+        for (command, params) in [
+            ("brush.presets.importAbr", json!({"path": "missing.abr", "replace": "yes"})),
+            ("brush.presets.importAbr", json!({"path": "missing.abr", "select": 1})),
+            ("brush.presets.importImage", json!({"path": "missing.png", "select": "no"})),
+            ("gradient.presets.importGrd", json!({"path": "missing.grd", "replace": 0})),
+        ] {
+            assert!(s.execute(command, params).is_err(), "{command}");
+        }
+        assert_eq!(s.tools.presets.len(), before_brushes);
+        assert_eq!(s.presets.gradients.len(), before_gradients);
+    }
+
+    #[test]
     fn bad_params_fail_gracefully() {
         let mut s = Session::new();
         let n = s.tools.presets.len();
