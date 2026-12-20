@@ -54,7 +54,10 @@ pub(super) fn conditional_mode_change(s: &mut Session, p: &Value) -> Result<Valu
         if v == "gray" { "grayscale".to_string() } else { v }
     };
     let from: Vec<String> = match p.get("from") {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(norm).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|mode| !mode.trim().is_empty()).map(norm)
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] must be a non-empty color mode") })
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(v)) => vec![norm(v)],
         _ => vec!["any".into()],
     };
@@ -109,7 +112,10 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn load_files_into_stack(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.loadFilesIntoStack";
     let paths: Vec<String> = match p.get("paths").or_else(|| p.get("input")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("paths[{index}] must be a non-empty file path") })
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(dir)) => list_images(dir)?,
         _ => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "missing \"paths\"".into() }),
     };
