@@ -680,7 +680,7 @@ Reviewed the shared canvas gesture entry points, crop commit flow, Gradient poin
 - Android's current source explicitly reports Place Embedded/Linked, scripts, preset import and notes import as unavailable because the platform adapter does not provide the required synchronous picker workflow. These are platform limitations, not implemented operations.
 - Crash recovery and incremental autosave are separate from ordinary document export; they use app-private recovery storage and offer recovered documents at launch.
 
-**Source-level persistence risk found:** Android's Save As target map is keyed by the selected display filename (`HashMap<String, String>`), not by a stable per-document identity or full URI. Two open documents saved under the same basename to different folders can therefore collide in the in-memory target mapping, and a restart does not preserve that mapping. This needs a deliberate path-identity design and regression coverage before Save As can be called robust for duplicate basenames. No change was made in this pass because changing the virtual path contract affects engine save identity, extension detection, recent files and recovery.
+**Source-level persistence risks found and now corrected:** the earlier basename-key collision was fixed by the URI-token virtual path and persisted export-index mapping described below. A second cross-launch issue was then found: Java stored the URI but did not retain its persistable write grant. The Save As activity now requests and takes that grant before returning success. These are source-level fixes only; provider compatibility and restart behavior still require Android runtime verification.
 
 ## Status after this pass
 
@@ -693,7 +693,7 @@ Reviewed the shared canvas gesture entry points, crop commit flow, Gradient poin
 | Undo/Redo core and crop-local history | Yes | Yes | No | No |
 | Android Open / Save / Save As / recovery integration | Partial source trace | Some | No | No |
 
-**Next implementation target:** resolve the Android Save As identity collision with a stable document-scoped destination key, then continue the remaining tool-by-tool UI-to-engine traces and file-format round-trip audit. This is still a source audit; no automated test, compilation, CI, APK build, or device verification was performed.
+**Next implementation target:** continue the remaining tool-by-tool UI-to-engine traces and file-format round-trip audit, then run the full test/build/device matrix only after the source audit is complete. This is still a source audit; no automated test, compilation, CI, APK build, or device verification was performed.
 
 
 ## Android Save As destination collision — source fix — 2026-12-20
