@@ -332,6 +332,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selection_brush_preview_respects_hardness_opacity_and_pressure() {
+        let mut hard = Trail::new([100, 100]);
+        hard.feed_selection(&[[50.0, 50.0, 1.0]], 20.0, 1.0, 0.5);
+        assert!((127..=128).contains(&hard.coverage(50, 50)), "hard center reflects 50% opacity");
+        assert_eq!(hard.coverage(60, 50), 0, "hard edge ends at the brush radius");
+
+        let mut soft = Trail::new([100, 100]);
+        soft.feed_selection(&[[50.0, 50.0, 1.0]], 20.0, 0.2, 0.5);
+        let edge = soft.coverage(55, 50);
+        assert!(edge > 0 && edge < soft.coverage(50, 50), "soft edge feathers below center coverage");
+
+        let mut pressure = Trail::new([100, 100]);
+        pressure.feed_selection(&[[25.0, 25.0, 0.5]], 20.0, 1.0, 1.0);
+        assert!((63..=64).contains(&pressure.coverage(25, 25)), "pressure scales the dab opacity");
+    }
+
+    #[test]
     fn the_trail_is_the_union_of_round_footprints_along_the_drag() {
         let mut t = Trail::new([200, 100]);
         // Many tiny steps with a wide brush (what zoomed-in drags send).
