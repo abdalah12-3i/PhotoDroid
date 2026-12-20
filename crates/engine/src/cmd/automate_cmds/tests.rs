@@ -88,6 +88,46 @@ fn contact_sheet_rejects_malformed_settings_instead_of_substituting_defaults() {
 }
 
 #[test]
+fn droplets_reject_malformed_creation_and_execution_options_before_writing() {
+    let dir = tmp("strict-droplet-options");
+    let inputs = images(&dir, 1, 8, 6);
+    let mut session = Session::new();
+    for (index, options) in [
+        json!({"name": 7}),
+        json!({"shim": "yes"}),
+        json!({"format": 9}),
+        json!({"output": ""}),
+        json!({"quality": 99}),
+    ].into_iter().enumerate() {
+        let path = format!("{dir}/invalid-{index}");
+        let mut params = json!({"path": path, "steps": [], "shim": false});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(session.execute("file.automate.createDroplet", params).is_err(), "{index}");
+        assert!(!std::path::Path::new(&format!("{path}.pcdroplet")).exists(), "{index}: invalid options must not create a droplet");
+    }
+
+    let droplet = format!("{dir}/run.pcdroplet");
+    for (index, options) in [
+        json!({"quality": 99}),
+        json!({"overrideOpen": "yes"}),
+        json!({"suffix": 7}),
+        json!([]),
+    ].into_iter().enumerate() {
+        std::fs::write(&droplet, json!({
+            "photocraftDroplet": 1,
+            "action": {"steps": []},
+            "options": options
+        }).to_string()).unwrap();
+        let output = format!("{dir}/run-output-{index}");
+        let result = Session::new().execute("file.automate.runDroplet", json!({
+            "droplet": droplet, "input": inputs, "output": output
+        }));
+        assert!(result.is_err(), "{index}");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: invalid options must fail before processing");
+    }
+}
+
+#[test]
 fn scripts_parse_json_and_lines() {
     let a = parse_script(r#"[["file.new", {"width": 10}], {"command": "layer.flattenImage"}, "edit.undo"]"#).unwrap();
     assert_eq!(a.len(), 3);
