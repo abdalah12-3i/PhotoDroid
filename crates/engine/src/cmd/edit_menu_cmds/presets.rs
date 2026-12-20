@@ -82,7 +82,7 @@ fn preset_names(s: &Session, kind: &str) -> Option<Vec<String>> {
 
 fn preset_index(s: &Session, kind: &str, p: &Value) -> Result<usize> {
     let names = preset_names(s, kind).ok_or_else(|| bad("edit.presets.presetManager", format!("unknown preset kind `{kind}` ({})", PRESET_KINDS.join("|"))))?;
-    if let Some(index) = p.get("index") {
+    if let Some(index) = p.get("index").filter(|value| !value.is_null()) {
         let i = index.as_u64().and_then(|i| usize::try_from(i).ok())
             .ok_or_else(|| bad("edit.presets.presetManager", "index must be a valid non-negative integer"))?;
         return if i < names.len() { Ok(i) } else { Err(bad("edit.presets.presetManager", format!("no preset {i}"))) };
