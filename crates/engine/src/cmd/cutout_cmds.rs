@@ -52,8 +52,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let layer = doc.layer(id).ok_or(EngineError::NoLayer(id))?;
     check(doc, layer).map_err(EngineError::Other)?;
-    let sample_all = p.get("sampleAllLayers").and_then(Value::as_bool).unwrap_or(false);
-    let refine = p.get("refine").and_then(Value::as_bool).unwrap_or(true);
+    let sample_all = match p.get("sampleAllLayers") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`sampleAllLayers` must be a boolean")),
+    };
+    let refine = match p.get("refine") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`refine` must be a boolean")),
+    };
     let area = subject_area(layer, doc.bounds(), sample_all);
     crate::jobs::edit_job(
         s,
