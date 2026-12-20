@@ -1317,3 +1317,38 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Image Assets is asserted not to have a live handler.
 
 **Verification boundary:** all changes above are source edits and test definitions only. No test was executed, no CI was run, no Windows/Android build was produced, and no APK/device validation was performed. The full PIXO project audit is still not complete until remaining non-File tool families are reconciled and the deferred runtime/build/device verification is carried out.
+
+
+## File menu continuation — Import, automation, and synchronous workload review (2026-12-21)
+
+### Import routes confirmed and source correction
+
+- \`File > Import > Variable Data Sets…\` is fronted by the CSV/text picker in \`menus/invoke.rs\`; it decodes UTF-8 strictly, refocuses the requesting document, and calls the engine's byte/text import path.
+- \`File > Import > Notes…\` is fronted by \`analysis_ui::menu\` / the File shell picker, accepts PSD, PSB, and PCraft, refocuses the requesting document, and imports note data from the selected bytes.
+- \`File > Import > Video Frames to Layers…\` asks for a folder. The engine imports a flat sequence of supported image files; a single animated GIF/WebP contributes all frames, and a multi-page TIFF contributes every page after page-chain validation. Frame count and retained-frame memory are bounded.
+- The video sequence collector previously used \`filter_map\` on \`read_dir\`, silently discarding directory-entry errors. It now propagates a directory-read error instead of presenting an incomplete sequence as a successful import. Added \`image_sequence_collection_reports_directory_iteration_errors\`.
+- \`File > Import > WIA Support…\` is deliberately disabled and reports \`available: false\`; Windows device enumeration and transfer are not implemented.
+- Android continues to disable single-file and folder picker routes that its current SAF adapter cannot return to the requesting command. This is an availability limitation, not an engine import limitation.
+
+### File dialogs and menu routing
+
+- Reconciled the actual call order: \`invoke_shell_commands\` delegates to \`view_cmds::invoke\`, whose \`dialogs\` module owns Open As, Open as Smart Object, Open EXR Parts, Save a Copy, Place Embedded, and Place Linked. These routes already existed; a temporary duplicate route in \`menus/invoke.rs\` was reverted to preserve one owner.
+- Open EXR Parts uses the EXR picker and a dynamic command form for part/group selection; the engine validates the view, precomp option, and every \`part/<name>\` / \`group/<name>\` boolean before opening.
+- Existing menu tests cover single/multiple file picker requests, Place Embedded/Linked picker requests, Open As, Open as Smart Object, Save a Copy, and Android-only disabled routes. These tests remain unexecuted.
+
+### Additional parameter validation fixes
+
+- Place Embedded/Linked now reject malformed supplied \`scale\` values unless they are finite positive numbers, and reject malformed \`center\` values unless they contain exactly two finite coordinates. Missing/null values keep the documented defaults. Added malformed geometry cases to \`place_parameter_errors_name_the_embedded_or_linked_command\` and the non-panicking background-place test.
+- Generate Image Assets already has a real engine command and export pipeline. Its menu item is live but disabled until Preferences > Plug-ins > Enable Generator is turned on. A stale UI test incorrectly treated \`is_live\` as preference enablement; it now asserts implementation liveness separately from the preference-driven enabled state.
+- Generate Image Assets now rejects a non-boolean \`on\` value and an empty/non-string \`dir\` before changing the per-document toggle. Added \`image_assets_reject_malformed_toggle_and_output_directory\`.
+
+### Automation coverage and performance risks
+
+- File > Automate / Scripts commands have distinct implementations across \`file_cmds.rs\`, \`automate_cmds.rs\`, \`photo_cmds.rs\`, \`lens_cmds.rs\`, and \`web_cmds.rs\`: Fit Image, Conditional Mode Change, Batch, Contact Sheet II, Create/Run Droplet, Crop and Straighten Photos, Photomerge, Merge to HDR Pro, Lens Correction batch, Image Processor, Load Files into Stack, and Statistics.
+- Source review shows that several potentially expensive operations still run inline in the menu command dispatch rather than registering a background \`jobs::run\` / \`run_stepped\` workload: Photomerge, Merge to HDR Pro, Lens Correction batch, Image Processor, Contact Sheet II, Statistics, Crop and Straighten Photos, and immediate/on-save Image Assets generation. On large inputs these paths can block the UI thread. This is a source-level responsiveness risk, **not a measured or reproduced freeze**; the fix requires converting the heavy computation into background jobs with safe snapshot/apply boundaries.
+- The file/video and Image Assets parameter fixes above are source changes plus regression-test definitions only. No tests, CI, builds, APK builds, or device checks were run.
+
+### Corrected status
+
+- The earlier note claiming Image Assets had no live engine or shell handler was incorrect: \`web_cmds::specs()\` registers \`file.generate.imageAssets\`, and \`assets::image_assets\` implements it. The actual state is: implemented, menu-live, and preference-disabled by default.
+- Full PIXO audit remains incomplete. Remaining work includes the deferred background-job conversion/responsiveness review, reconciliation of the other menu/tool families, and then the separately requested test, build, APK, and device verification phases.
