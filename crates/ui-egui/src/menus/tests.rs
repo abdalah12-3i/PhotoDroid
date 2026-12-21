@@ -8,6 +8,25 @@ fn data_set_files_must_be_valid_utf8() {
 }
 
 #[test]
+fn menu_entry_rejects_non_object_params_before_running_any_command() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.new",
+        "layer.duplicate",
+        "layer.layerStyle.blendingOptions",
+        "layer.newFillLayer.solidColor",
+        "select.colorRange",
+        "edit.paste",
+        "file.print",
+    ] {
+        let result = invoke(&mut app, &ctx, id, json!("bad"));
+        assert!(matches!(result, Err(error) if error.contains("parameters must be an object")), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a dialog");
+    }
+}
+
+#[test]
 fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
     let ctx = egui::Context::default();
