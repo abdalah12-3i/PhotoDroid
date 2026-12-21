@@ -24,6 +24,8 @@ fn has_notes(s: &Session) -> std::result::Result<(), String> {
 
 /// Photoshop's default note colour (#11795): RGB 255, 255, 131 (stored as 16-bit 0x8383 blue).
 pub const DEFAULT_NOTE_COLOR: [f32; 3] = [1.0, 1.0, 131.0 / 255.0];
+/// Keep annotation geometry within a range the canvas and PDF backends can represent safely.
+const MAX_NOTE_COORDINATE: f64 = 1_000_000_000.0;
 
 /// The PDF date (`D:YYYYMMDDHHMMSS+HH'mm'`) Photoshop stores in a note: local time with its
 /// offset from UTC (#11795), through chrono. Empty without a clock (the web build).
@@ -94,10 +96,10 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(bad(CMD, "`open` must be true or false")),
     };
-    let popup = [x + 8.0, y + 10.0, x + 248.0, y + 150.0];
-    if !popup.iter().all(|v| v.is_finite()) {
-        return Err(bad(CMD, "coordinates are too large for a note popup"));
+    if x.abs() > MAX_NOTE_COORDINATE || y.abs() > MAX_NOTE_COORDINATE {
+        return Err(bad(CMD, format!("coordinates must be within ±{MAX_NOTE_COORDINATE} pixels")));
     }
+    let popup = [x + 8.0, y + 10.0, x + 248.0, y + 150.0];
     let mut n = Note {
         author,
         text,
@@ -145,6 +147,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let (x, y) = (number("x")?, number("y")?);
     if x.is_some() || y.is_some() {
         let (nx, ny) = (x.unwrap_or(n.position[0]), y.unwrap_or(n.position[1]));
+        if nx.abs() > MAX_NOTE_COORDINATE || ny.abs() > MAX_NOTE_COORDINATE {
+            return Err(bad(CMD, format!("coordinates must be within ±{MAX_NOTE_COORDINATE} pixels")));
+        }
         let (dx, dy) = (nx - n.position[0], ny - n.position[1]);
         n.position = [nx, ny];
         // The popup travels with its icon.
