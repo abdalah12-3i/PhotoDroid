@@ -21,7 +21,7 @@ fn menu_entry_rejects_non_object_params_before_running_any_command() {
         "file.print",
     ] {
         let result = invoke(&mut app, &ctx, id, json!("bad"));
-        assert!(matches!(result, Err(error) if error.contains("parameters must be an object")), "{id}: {result:?}");
+        assert!(matches!(&result, Err(error) if error.contains("parameters must be an object")), "{id}: {result:?}");
         assert!(!app.file_dialog_open(), "{id} must not open a dialog");
     }
 }
