@@ -1398,3 +1398,12 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Rulers, Grid, Guides, Snap, and Lock Guides now accept an explicit boolean on value or toggle when omitted; malformed or non-object payloads are rejected before state or ruler preferences change.
 - The shared View dialog front end, File dialog front end, Liquify/Filter Gallery dialog front end, and Adaptive Wide Angle dialog front end now distinguish null/empty-object requests from malformed non-object payloads. This prevents invalid payloads from being mistaken for a request to open a dialog or toggle a setting.
 - Added a File/Filter dialog regression test and View overlay toggle regression coverage. Tests remain unexecuted.
+
+
+### Responsiveness inventory correction
+
+- Photomerge **does** use the background job system for alignment, warping, and blending. It should not be counted among the synchronous freeze risks.
+- Batch / Droplet file processing also uses the background job system.
+- Print uses a background job for actual printer spooling; dry-run and file-output rendering remain synchronous.
+- The remaining source-level synchronous risks from this pass are Merge to HDR Pro, Lens Correction batch, Contact Sheet II, Image Processor, Statistics, Crop and Straighten Photos, immediate/on-save Image Assets generation, Video Frames to Layers, and the Save / Export paths. Their command implementations do not register a background job in the inspected files.
+- This is an implementation-path inventory, not a runtime benchmark. Whether a particular operation visibly stalls depends on input size, device, and the platform's scheduling.
