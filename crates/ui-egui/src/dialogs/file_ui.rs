@@ -77,6 +77,9 @@ const SCRIPT_EXTENSIONS: &[&str] = &["psjs", "ccjs", "jsx", "js", "jsxbin", "jso
 
 /// Menu items fronted here (dialogs before the engine command). `None` when not ours.
 pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if id.starts_with("file.") && !params.is_null() && !params.is_object() {
+        return Some(Err("file command parameters must be an object".into()));
+    }
     if !no_params(params) {
         return None;
     }
