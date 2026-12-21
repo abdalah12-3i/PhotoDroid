@@ -802,6 +802,7 @@ mod tests {
         let (mut app, ctx) = app();
         for id in PANELS {
             let before = checked(&app, id);
+            assert!(invoke(&mut app, &ctx, id, json!("bad")).is_err(), "{id}: non-object");
             assert!(invoke(&mut app, &ctx, id, json!({"show": "yes"})).is_err(), "{id}");
             assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
         }
