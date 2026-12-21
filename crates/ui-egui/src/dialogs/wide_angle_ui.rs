@@ -187,7 +187,7 @@ pub fn menu(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Val
     if id != "filter.adaptiveWideAngle" {
         return None;
     }
-    if params.as_object().is_none_or(|o| o.is_empty()) {
+    if params.is_null() || params.as_object().is_some_and(|o| o.is_empty()) {
         return Some(open(app, ctx).map(|_| app.wide_angle.as_ref().map(|d| d.describe()).unwrap_or(Value::Null)));
     }
     let ui = params.get("ui")?;
