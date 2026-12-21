@@ -276,6 +276,9 @@ pub fn display_doc(app: &PhotocraftApp, idx: usize) -> Option<(Arc<Document>, u6
 
 /// Menu / control routing. `Some` when this module handles the invocation.
 pub fn menu(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if (id.starts_with("filter.") || matches!(id, "edit.contentAwareFill" | "select.selectAndMask" | "edit.puppetWarp" | "layer.smartObjects.puppetWarp" | "edit.perspectiveWarp" | "layer.smartObjects.perspectiveWarp")) && !params.is_null() && !params.is_object() {
+        return Some(Err("params must be an object".into()));
+    }
     let empty = params.is_null() || params.as_object().is_some_and(|o| o.is_empty());
     let ui = params.get("ui");
     match id {
