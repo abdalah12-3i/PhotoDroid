@@ -120,6 +120,16 @@ fn count_tool_add_move_remove() {
 }
 
 #[test]
+fn analysis_panel_toggles_reject_malformed_show_without_changing_state() {
+    let (mut app, ctx) = app();
+    for id in ["window.panel.measurementLog", "window.panel.notes"] {
+        let before = checked(&app, id);
+        assert!(crate::menus::invoke(&mut app, &ctx, id, json!({"show": "yes"})).is_err(), "{id}");
+        assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
+    }
+}
+
+#[test]
 fn note_tool_and_panel_state() {
     let (mut app, ctx) = app();
     app.ui.tool = Tool::Note;
