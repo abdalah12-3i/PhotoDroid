@@ -1383,3 +1383,11 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Panel Docking's own show/on parsing was already strict; it was left unchanged.
 
 **Verification boundary:** this remains source-level review. No tests, CI, builds, APK builds, or device checks were run.
+
+
+### Additional View/Window parameter edge cases
+
+- The no-parameter check in Workspace and Analysis menu front ends previously treated every non-object JSON value as an empty parameter set. It now treats only null or an empty object as no parameters.
+- Timeline, Preset, Analysis, Type, Panel Docking, Workspace, and View toggle owners now reject non-object command parameters instead of silently toggling. Timeline also accepts an explicit boolean show value.
+- Check Spelling validates its optional UI and all-layers flags. The regression tests include non-object inputs as well as wrong-typed boolean values.
+- These changes are source-only; the expanded UI tests have not been executed.
