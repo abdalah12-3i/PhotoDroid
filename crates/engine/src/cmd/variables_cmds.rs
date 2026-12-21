@@ -294,7 +294,7 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
         staged.active = Some(index);
         s.edit(&format!("Apply Data Set \"{}\"", set.name), |document, _| {
             document.variables = staged.clone();
-            apply_to_doc(document, &staged, &set)
+            apply_to_doc(document, &staged, &set, cmd)
         })?;
         Ok(json!({"defined": true, "applied": set.name, "index": index}))
     } else {
@@ -304,11 +304,11 @@ fn commit_dialog(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Apply one data set's values to the document (visibility, text, pixels). A history step.
-fn apply_to_doc(doc: &mut Document, vars: &Variables, set: &DataSet) -> Result<()> {
+fn apply_to_doc(doc: &mut Document, vars: &Variables, set: &DataSet, cmd: &str) -> Result<()> {
     // Validate every target before changing any layer: deleted or converted variable targets
     // must not turn a successful data-set apply into a partial no-op.
     for dv in &set.values {
-        let def = vars.def(&dv.variable).ok_or_else(|| bad("image.applyDataSet", format!("unknown variable {}", dv.variable)))?;
+        let def = vars.def(&dv.variable).ok_or_else(|| bad(cmd, format!("unknown variable {}", dv.variable)))?;
         let target = doc.layer(def.layer).ok_or(EngineError::NoLayer(def.layer))?;
         let compatible = match (&def.kind, &dv.value, &target.content) {
             (VarKind::Visibility, VarValue::Visibility(_), _) => true,
@@ -317,7 +317,7 @@ fn apply_to_doc(doc: &mut Document, vars: &Variables, set: &DataSet) -> Result<(
             _ => false,
         };
         if !compatible {
-            return Err(bad("image.applyDataSet", format!("variable {} no longer matches its target layer", dv.variable)));
+            return Err(bad(cmd, format!("variable {} no longer matches its target layer", dv.variable)));
         }
     }
     for dv in &set.values {
@@ -424,7 +424,7 @@ fn apply_data_set(s: &mut Session, p: &Value) -> Result<Value> {
     let (set, idx) = resolve_set(s, p, "image.applyDataSet")?;
     let vars = s.active().ok_or(EngineError::NoDocument)?.doc.variables.clone();
     authorize_pixel_paths(s, &set)?;
-    s.edit(&format!("Apply Data Set \"{}\"", set.name), |doc, _| apply_to_doc(doc, &vars, &set))?;
+    s.edit(&format!("Apply Data Set \"{}\"", set.name), |doc, _| apply_to_doc(doc, &vars, &set, "image.applyDataSet"))?;
     set_vars(s, |v| v.active = Some(idx))?;
     Ok(json!({"applied": set.name, "index": idx}))
 }
@@ -700,7 +700,7 @@ pub fn export_data_sets_with(s: &Session, p: &Value, mut write: impl FnMut(&str,
     let mut written = Vec::new();
     for (set, name) in sets.iter().zip(&names) {
         let mut doc = (*original).clone();
-        apply_to_doc(&mut doc, &vars, set)?;
+        apply_to_doc(&mut doc, &vars, set, "file.export.dataSetsAsFiles")?;
         // An untrusted session's PSD export embeds no file a linked smart object names.
         let opts = photocraft_io::ExportOptions { read_linked_files: s.authorize.is_none(), ..Default::default() };
         let bytes = photocraft_io::export(&doc, format, &opts).map(|r| r.bytes).map_err(|e| EngineError::Other(format!("export `{}`: {e}", set.name)))?;
