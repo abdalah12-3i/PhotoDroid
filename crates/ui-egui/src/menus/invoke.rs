@@ -45,6 +45,9 @@ pub(super) fn workspace_name(id: &str) -> Option<&'static str> {
 
 /// Run a command id from any source (menu, shortcut, palette, automation).
 pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: Value) -> Result<Value, String> {
+    if !params.is_null() && !params.is_object() {
+        return Err("command parameters must be an object".into());
+    }
     if app.automation_input
         && let Some(authorize) = app.services.automation_command.as_ref()
     {
