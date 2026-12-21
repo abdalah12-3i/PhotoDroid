@@ -70,25 +70,42 @@ fn color_of(cmd: &str, p: &Value) -> Result<Option<Color>> {
 
 fn index_of(s: &Session, p: &Value, cmd: &str) -> Result<usize> {
     let n = s.active().ok_or(EngineError::NoDocument)?.doc.notes.len();
-    let i = p.get("index").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "pass `index`"))? as usize;
+    let raw = p.get("index").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "pass `index` as an unsigned integer"))?;
+    let i = usize::try_from(raw).map_err(|_| bad(cmd, "index is out of range"))?;
     if i < n { Ok(i) } else { Err(bad(cmd, format!("no note {i} (the document has {n})"))) }
 }
 
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "notes.add";
-    let x = p.get("x").and_then(Value::as_f64).ok_or_else(|| bad(CMD, "pass `x` and `y`"))?;
-    let y = p.get("y").and_then(Value::as_f64).ok_or_else(|| bad(CMD, "pass `x` and `y`"))?;
-    if !x.is_finite() || !y.is_finite() {
-        return Err(bad(CMD, "coordinates must be finite"));
+    let x = p.get("x").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad(CMD, "`x` must be a finite number"))?;
+    let y = p.get("y").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad(CMD, "`y` must be a finite number"))?;
+    let author = match p.get("author") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(bad(CMD, "`author` must be a string")),
+    };
+    let text = match p.get("text") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(bad(CMD, "`text` must be a string")),
+    };
+    let open = match p.get("open") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`open` must be true or false")),
+    };
+    let popup = [x + 8.0, y + 10.0, x + 248.0, y + 150.0];
+    if !popup.iter().all(|v| v.is_finite()) {
+        return Err(bad(CMD, "coordinates are too large for a note popup"));
     }
     let mut n = Note {
-        author: p.get("author").and_then(Value::as_str).unwrap_or("").to_string(),
-        text: p.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+        author,
+        text,
         position: [x, y],
         // Photoshop's popup: 240 × 140, at the icon's top-left + (8, 10) (#11795).
-        popup: [x + 8.0, y + 10.0, x + 248.0, y + 150.0],
+        popup,
         color: Color::rgb(DEFAULT_NOTE_COLOR[0], DEFAULT_NOTE_COLOR[1], DEFAULT_NOTE_COLOR[2]),
-        open: p.get("open").and_then(Value::as_bool).unwrap_or(true),
+        open,
         modified: pdf_date(),
     };
     if let Some(c) = color_of(CMD, p)? {
@@ -107,24 +124,27 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let i = index_of(s, p, CMD)?;
     let d = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
     let mut n = d.notes[i].clone();
-    if let Some(t) = p.get("text").and_then(Value::as_str) {
-        n.text = t.to_string();
+    if let Some(value) = p.get("text") {
+        n.text = value.as_str().ok_or_else(|| bad(CMD, "`text` must be a string"))?.to_string();
     }
-    if let Some(a) = p.get("author").and_then(Value::as_str) {
-        n.author = a.to_string();
+    if let Some(value) = p.get("author") {
+        n.author = value.as_str().ok_or_else(|| bad(CMD, "`author` must be a string"))?.to_string();
     }
     if let Some(c) = color_of(CMD, p)? {
         n.color = c;
     }
-    if let Some(o) = p.get("open").and_then(Value::as_bool) {
-        n.open = o;
+    if let Some(value) = p.get("open") {
+        n.open = value.as_bool().ok_or_else(|| bad(CMD, "`open` must be true or false"))?;
     }
-    let (x, y) = (p.get("x").and_then(Value::as_f64), p.get("y").and_then(Value::as_f64));
+    let number = |key: &str| -> Result<Option<f64>> {
+        match p.get(key) {
+            None => Ok(None),
+            Some(value) => value.as_f64().filter(|v| v.is_finite()).map(Some).ok_or_else(|| bad(CMD, format!("`{key}` must be a finite number"))),
+        }
+    };
+    let (x, y) = (number("x")?, number("y")?);
     if x.is_some() || y.is_some() {
         let (nx, ny) = (x.unwrap_or(n.position[0]), y.unwrap_or(n.position[1]));
-        if !nx.is_finite() || !ny.is_finite() {
-            return Err(bad(CMD, "coordinates must be finite"));
-        }
         let (dx, dy) = (nx - n.position[0], ny - n.position[1]);
         n.position = [nx, ny];
         // The popup travels with its icon.
@@ -150,6 +170,11 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn delete(s: &mut Session, p: &Value) -> Result<Value> {
+    if let Some(value) = p.get("all") {
+        if !value.is_boolean() {
+            return Err(bad("notes.delete", "`all` must be true or false"));
+        }
+    }
     if p.get("all").and_then(Value::as_bool) == Some(true) {
         let n = s.active().map_or(0, |d| d.doc.notes.len());
         s.edit("Delete All Notes", |d, _| {
@@ -183,7 +208,8 @@ fn read(path: &str) -> Result<Vec<u8>> {
 /// canvas are pulled inside, as Photoshop does when sizes differ.
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "file.import.notes";
-    let path = p.get("path").and_then(Value::as_str).ok_or_else(|| bad(CMD, "pass `path` (.psd, .psb or .pcraft)"))?;
+    let path = p.get("path").and_then(Value::as_str).filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| bad(CMD, "pass a non-empty `path` (.psd, .psb or .pcraft)"))?;
     let bytes = read(path)?;
     let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
     import_notes_from(s, &name, &bytes)
