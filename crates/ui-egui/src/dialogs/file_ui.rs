@@ -30,7 +30,7 @@ use web::{WEB_COMMAND, WebCache, WebProxy, advance_preview, download_for_web, va
 use web::{web_body, web_confirm};
 
 fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 fn default_dir(app: &PhotocraftApp) -> String {
