@@ -87,8 +87,23 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 /// Window/Type › panel toggles, and Edit › Check Spelling… (opens the dialog when run without an
 /// `action`). `params.show` forces a panel open or closed.
 pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
-    if id == "edit.checkSpelling" && params.get("action").is_none() && params.get("ui").is_none_or(|u| u.as_bool() != Some(false)) {
-        return Some(open_spelling(app, params.get("allLayers").and_then(Value::as_bool).unwrap_or(true)));
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("params must be an object".into()));
+    }
+    if id == "edit.checkSpelling" && params.get("action").is_none() {
+        let show_ui = match params.get("ui") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Some(Err("ui must be a boolean".into())),
+        };
+        if show_ui {
+            let all_layers = match params.get("allLayers") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Some(Err("allLayers must be a boolean".into())),
+            };
+            return Some(open_spelling(app, all_layers));
+        }
     }
     if !handles(id) {
         return None;
