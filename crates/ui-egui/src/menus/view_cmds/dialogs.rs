@@ -329,6 +329,9 @@ fn default_dir(app: &PhotocraftApp) -> String {
 
 /// Handle menu commands that need a shell action or a parameter dialog before execution.
 pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("dialog parameters must be an object".into()));
+    }
     if id == "file.closeAll" || id == "file.closeOthers" {
         // Keep the remaining document's view (views are index-aligned with documents).
         let keep = app.session.active_index().and_then(|i| app.ui.views.get(i).cloned());
