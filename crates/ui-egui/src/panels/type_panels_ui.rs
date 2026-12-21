@@ -1030,6 +1030,7 @@ mod tests {
         let mut app = app_with_text("Hi");
         for id in ["window.panel.characterStyles", "window.panel.paragraphStyles", "window.panel.glyphs"] {
             let before = checked(&app, id);
+            assert!(menu(&mut app, id, &json!("bad")).unwrap().is_err(), "{id}: non-object");
             assert!(menu(&mut app, id, &json!({"show": "yes"})).unwrap().is_err(), "{id}");
             assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
         }
