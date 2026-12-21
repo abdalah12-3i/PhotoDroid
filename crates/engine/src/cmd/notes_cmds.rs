@@ -348,10 +348,35 @@ mod tests {
     #[test]
     fn bad_params() {
         let mut s = session();
-        assert!(s.execute("notes.add", json!({"x": 1})).is_err());
+        for params in [
+            json!({"x": 1}),
+            json!({"x": 1, "y": 1, "text": 7}),
+            json!({"x": 1, "y": 1, "author": false}),
+            json!({"x": 1, "y": 1, "open": "yes"}),
+            json!({"x": 1.7e308, "y": 1}),
+        ] {
+            assert!(s.execute("notes.add", params.clone()).is_err(), "{params}");
+            assert!(s.active().unwrap().doc.notes.is_empty(), "invalid add must not mutate notes");
+        }
         s.execute("notes.add", json!({"x": 1, "y": 1})).unwrap();
+        let before = s.active().unwrap().doc.notes[0].clone();
+        let history = s.active().unwrap().history.past_len();
+        for params in [
+            json!({"index": 0, "text": 7}),
+            json!({"index": 0, "author": false}),
+            json!({"index": 0, "open": "yes"}),
+            json!({"index": 0, "x": "left"}),
+            json!({"index": 0, "y": null}),
+            json!({"index": 18446744073709551615_u64}),
+        ] {
+            assert!(s.execute("notes.set", params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().doc.notes[0], before, "invalid set must not mutate note");
+            assert_eq!(s.active().unwrap().history.past_len(), history, "invalid set must not add history");
+        }
         assert!(s.execute("notes.set", json!({"index": 5, "text": "x"})).is_err());
         assert!(s.execute("notes.set", json!({})).is_err());
+        assert!(s.execute("notes.delete", json!({"all": "yes"})).is_err());
+        assert_eq!(s.active().unwrap().doc.notes.len(), 1);
         assert!(s.execute("file.import.notes", json!({})).is_err());
         assert!(s.execute("file.import.notes", json!({"path": "/nonexistent/x.psd"})).is_err());
     }
