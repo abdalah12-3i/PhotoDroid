@@ -705,3 +705,63 @@ Scope: source and test-inventory inspection only. No test, build, CI, APK, or de
 - Tests listed above exist in source but were not executed. No claims of passing tests, build, CI, APK install or device verification are made.
 - Remaining checks: run focused layer/mask/smart/adjustment/channel/history suites; exercise layer drag/drop and effect reordering; test mask density/feather and vector-mask composition; validate linked/missing Smart Objects and PSD/PSB round trips; test channel and history behavior through save/reopen; measure cache and adjustment memory use on large canvases and low-memory Android.
 - Next audit slice: filter/effect tool families and their menu invocation paths, remaining document/navigation tools, then command-to-menu parity. Full audit is still in progress.
+
+
+## Filters, effects, Navigator, Zoom, and Rotate View — 2026-12-21
+
+Branch: `pixo-dev`
+Scope: source and test-inventory inspection. No tests, build, CI, APK, or physical-device run was performed.
+
+### Filter dialogs and preview pipeline
+Files inspected:
+- `crates/ui-egui/src/dialogs/filter_dialog.rs`
+- `filter_dialog/tests.rs`
+- `filter_preview_ui.rs`
+- `filter_preview_worker.rs`
+- `smart_filter_dialog.rs` and `smart_filter_dialog/tests.rs`
+
+Findings:
+- Generic filter dialogs are generated from engine command parameter specifications, rather than maintaining an unrelated parameter UI for every filter. The preview path is documented to execute the same engine command against a downsampled proxy, scaling pixel-sized parameters by the proxy factor.
+- The parser handles ranges with units, choice/bool/int/text/document/grid/JSON/colour parameters, and ignores the layer routing field. Tests explicitly cover range bounds with units, Lens Flare centre ranges, installed profile filtering, random seed bounds, source labels and indexed-matte colour conversion.
+- The in-dialog preview has a separate view state with bounded zoom, pan and click-to-centre behavior, press-and-hold comparison to the original, and cache keys that include document/command/preview identity. The preview worker runs off the UI thread, permits one active native preview, avoids queuing every slider intermediate, and cancels stale work after the request settles. It also discards previews when dialogs close.
+- Smart Filter blending dialogs capture a filter snapshot and weak document-allocation guard. Validation rejects stale document/filter targets, including a document reopened with the same document ID. Blend mode and percentage opacity are applied to the specific filter, with tests for undo/redo and dialog preview behavior.
+- These source tests are present but were not executed.
+
+### Engine filters and effect compositor
+Files inspected:
+- `crates/engine/src/cmd/smart_cmds/filters.rs`
+- `smart_cmds/rendering.rs`
+- `crates/algo/src/denoise.rs`
+- `noise.rs`, `distort.rs`, `distort2.rs`
+- `crates/compose/src/effects.rs` and `effects/tests.rs`
+- `crates/engine/src/cmd/render_cmds.rs`
+
+Findings:
+- Smart filter commands append filters to Smart Objects, preserve selection as a filter mask when appropriate, and rerender through cancellation-aware job contexts. Editing a filter stack is routed through a job path so lengthy rerenders can expose progress/cancellation instead of requiring the dialog to synchronously recompute the full stack.
+- Smart filter blending accounts for alpha-coverage changes in non-Normal modes; the renderer distinguishes alpha-preserving filters from filters that change coverage, such as blur. The source includes caching for source images and filter-stack stages.
+- Algorithm modules include edge-preserving Reduce Noise, noise generation, geometric distortions and remapping operations. The inspected distortion source includes bounded wave-generator settings and displacement-map sampling; algorithm behavior still needs execution and visual comparison against reference images.
+- Layer effects have a documented compositing order and include shadows, glows, bevel/emboss, overlays, satin and strokes. Geometry helpers include distance fields and exact outer stroke distance handling; tests cover Euclidean distance transforms, blur mass preservation, gradient geometry, effect gradient sampling and chamfer behavior.
+- Procedural render commands include Flame, Picture Frame and Tree, with normalized parameters and bounded/typed input conversion. The full registry of all filter IDs and their UI/menu reachability was not exhaustively enumerated in this slice.
+
+### Navigator, Zoom, and Rotate View
+Files inspected:
+- `crates/ui-egui/src/panels/navigator.rs`
+- `crates/ui-egui/src/canvas/navigator.rs`
+- `crates/ui-egui/src/canvas/rotate_view.rs` and tests
+- `crates/ui-egui/src/menus/view_cmds.rs` and tests
+- `crates/ui-egui/src/tools/zoom_tool.rs` and tests
+
+Findings:
+- Navigator renders a document overview, supports click/drag to reposition the viewport, and command-drag to zoom to a selected rectangle. Wheel/pinch zoom is handled separately from canvas wheel behavior. Its preview can use the GPU canvas texture; the CPU thumbnail is used as fallback, and stale/dragging/adjustment previews have explicit cache/settling behavior.
+- Zoom supports pointer-anchored scrubby zoom and rectangle zoom, with zoom levels clamped to document bounds. The inspected tests cover continuous monotonic zoom, anchoring, click stepping, animated-zoom preferences, and no document-history mutation for view-only zoom.
+- Rotate View changes the camera rather than document pixels. It supports pointer drag, 15-degree Shift snapping, reset, flipped-view direction correction, trackpad rotation, and preference-gated touch twist. Tests cover hostile/non-finite angle handling, snapping, command parameter validation, trackpad event handling and touch-gesture preference behavior.
+- View menu state includes show/hide overlays, snap targets, extras, horizontal flip, pixel aspect correction, screen modes and document arrangement. The inspected tests cover malformed toggle input rejection and platform-dependent command enablement.
+- Source-level tests exist but were not run; this pass does not establish GPU behavior or touch-device ergonomics in practice.
+
+### Remaining checks
+- Enumerate every registered `filter.*` command and reconcile it against dialog generation, preview support, menu placement and engine registration; verify unsupported parameter shapes are surfaced rather than silently omitted.
+- Run filter dialog/parser/worker, smart filter, algorithm and effect-compositor suites. Compare previews with committed full-resolution results for representative blur, sharpen, denoise, noise, distort, render and layer-style cases.
+- Measure proxy/texture/stack-cache memory and cancellation responsiveness on large manga documents and low-memory Android hardware.
+- Verify Navigator GPU fallback and cache invalidation across edits, masks, channels, adjustment previews, document switches and GPU loss; validate touch drag targets.
+- Trace Hand/Pan and canvas navigation gestures, including spacebar handoff, pinch, rotate, scroll, rulers and zoom, through the actual phone layout.
+- Full menu-command parity and remaining file/document tool audits are still outstanding. No behavioral code change was justified by this source-only review; no tests/build/CI/APK/device checks were performed.
