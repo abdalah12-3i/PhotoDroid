@@ -64,3 +64,49 @@ Scope: source inspection and test-inventory review only. No tests, CI, build, AP
 - **Device verified** means the behavior was exercised on a real target device.
 
 No item in this continuation should be marked test-run or device-verified.
+
+
+## File paths, save identity, and export continuation — 2026-12-21
+
+### Files inspected
+
+- crates/engine/src/cmd/file_cmds/paths.rs
+- crates/engine/src/cmd/file_cmds/save.rs
+- crates/engine/src/cmd/file_cmds/export.rs
+- crates/ui-egui/src/dialogs/export_dialog.rs
+- crates/ui-egui/src/dialogs/export_dialog/tests.rs
+- crates/ui-egui/src/save_identity_tests.rs
+
+### Path and filesystem behavior found
+
+- Native reads use bounded format readers; limited reads preserve underlying I/O errors so callers can distinguish size/memory limits from ordinary read failures.
+- Writes use atomic temp-file, fsync, and rename behavior to avoid destroying an existing file after a failed save.
+- Folder enumeration propagates directory-entry and metadata errors rather than silently treating incomplete listings as complete; removed/broken entries are skipped.
+- Batch openable extensions are explicit and include only selected document/vector formats and raw formats actually decoded by this build.
+- Save identity distinguishes layered formats from flat formats. PSD, PSB, PhotoCraft, and lossless OpenRaster are in-place candidates; flat formats are copies, and OpenRaster is only considered lossless when its loss report is empty.
+- Destination collision handling resolves existing symlinks and parent components, checks hard links on supported platforms, and probes case sensitivity on macOS/Windows.
+- Filename sanitization replaces unsafe characters and protects Windows device names.
+
+### Save and export behavior found
+
+- Save options validate format-specific parameters before encoding, including JPEG, TIFF, TGA/DPX, DDS, PSD compatibility, and PhotoCraft composite settings.
+- Layers-to-Files validates format and boolean options, sanitizes filename components, preserves top-to-bottom numbering, reports hidden/adjustment layers as skipped, and treats encode/write failures as errors.
+- Export As includes remembered settings, validation before remembering, format-specific options, sizing/resampling, previews and estimates, profile-aware export, and quick-export handling.
+- Save identity tests cover successful Save/Save As adoption, failed encode/write preserving prior identity and dirty state, Save Copy/export not changing editable identity, flat Save As, background save snapshots, and file-handling preferences.
+- Export dialog tests cover malformed settings, replayed exports, scaling/rounding, exact pixels, JPEG sampling/edges, WebP/TGA options, profile tagging, previews, estimates, and preset restoration. Tests are defined but were not run.
+
+### Remaining risks / checks
+
+- No real filesystem failure injection was run, and atomic replacement semantics were not verified on Android SAF or Windows providers.
+- Android SAF and desktop picker request/reply parity remain platform checks; engine path correctness does not prove that every UI picker can return selected URI/bytes to its requesting command.
+- Large-document save/export responsiveness remains deferred. Preview/estimate workers exist, but every actual save/export route still needs workload tracing and device measurement.
+- Continue checking overwrite prompts, same-file aliases, case-insensitive collisions, symlink races, permission errors, disk-full behavior, cancellation, and relaunch/reopen behavior.
+- No code defect was confirmed in this limited source pass, so no speculative code change was made. This is not a declaration that save/export is complete.
+
+### Updated next actions
+
+1. Complete shape and type option-to-command tracing.
+2. Audit remaining non-File tool families and every File export/save submenu invocation path.
+3. Trace synchronous heavy work and move confirmed UI-blocking operations into bounded background jobs where safe.
+4. Run focused tests and then full CI only after source audit coverage is complete.
+5. Build APKs and perform phone/device verification last; none of these stages has been run.
