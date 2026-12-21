@@ -297,6 +297,9 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &V
 }
 
 fn flag_param(p: &Value, cur: bool) -> Result<bool, String> {
+    if !p.is_null() && !p.is_object() {
+        return Err("params must be an object".into());
+    }
     match p.get("on") {
         None | Some(Value::Null) => Ok(!cur),
         Some(Value::Bool(value)) => Ok(*value),
