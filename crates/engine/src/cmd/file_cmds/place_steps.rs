@@ -167,6 +167,24 @@ impl PlaceSteps {
             None if self.input.fit && (w > cw || h > ch) => (cw / w).min(ch / h),
             None => 1.0,
         };
+        let (scaled_w, scaled_h) = (w * scale, h * scale);
+        if !scaled_w.is_finite() || !scaled_h.is_finite() || scaled_w > 300_000.0 || scaled_h > 300_000.0 {
+            return Err(EngineError::BadParams {
+                cmd: self.input.command().to_string(),
+                msg: "scaled placement dimensions must be finite and no larger than 300000 pixels per side".into(),
+            });
+        }
+        if self.input.frame.is_none() {
+            let pixels = (scaled_w.round().max(1.0) as u64).checked_mul(scaled_h.round().max(1.0) as u64).unwrap_or(u64::MAX);
+            let required = pixels.checked_mul(self.input.fmt.bytes_per_pixel()).unwrap_or(u64::MAX);
+            let budget = if cfg!(target_os = "android") { 256 << 20 } else { super::super::image_cmds::MAX_RESAMPLE_BYTES };
+            if required > budget {
+                return Err(EngineError::BadParams {
+                    cmd: self.input.command().to_string(),
+                    msg: format!("scaled placement requires {required} bytes, exceeding the {budget}-byte output budget; reduce the scale"),
+                });
+            }
+        }
         let center = match p.get("center").and_then(Value::as_array) {
             Some(c) if c.len() == 2 => (c[0].as_f64().unwrap_or(cw / 2.0), c[1].as_f64().unwrap_or(ch / 2.0)),
             _ => (cw / 2.0, ch / 2.0),
