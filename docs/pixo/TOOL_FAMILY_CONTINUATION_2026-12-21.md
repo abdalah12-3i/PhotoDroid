@@ -605,3 +605,41 @@ Findings:
 - Validate round-trip fidelity for PSD/PSB and native documents involving smart objects, linked masks, type/shape layers, channels, sampler points and transformed frames.
 - Exercise cancellation and stale-document behavior under rapid document switching, undo/redo, background jobs and tool switching.
 - Remaining tool families and full menu-command parity audit are still outstanding. No build, CI, APK or physical-device verification was performed in this pass.
+
+
+## Type, typography and font workflow continuation — 2026-12-21
+
+### UI sources inspected
+
+- `crates/ui-egui/src/tools/type_tool.rs`
+- Type submodules: `editing.rs`, `layout.rs`, `pointer.rs`, `keys.rs`, `defaults.rs`, `fonts.rs`, `options_bar.rs`, `panel.rs`, `insertion_style.rs`, `ime.rs`, `ime_edit.rs`, `overlay.rs`
+- Type UI tests: canvas, commit, font commit, font picker, IME, locked-layer alert, mask replacement, vertical alignment, tooltips and general type tests.
+
+### Engine sources inspected
+
+- `crates/engine/src/cmd/type_cmds.rs`
+- `type_area_cmds.rs`, `type_caret_cmds.rs`, `type_extra_cmds.rs`, `type_mask_cmds.rs`, `type_spell_cmds.rs`, `type_styles_cmds.rs`
+- `font_library_cmds.rs` and its tests
+- Type command, type-area and type-style test modules.
+
+### Findings
+
+- Type tool supports point and paragraph text, inline editing, caret/selection management, text-on-path targeting, vertical orientation and type-mask editing. The UI keeps editing state associated with the active document/layer and has explicit commit/cancel/end-if-left handling.
+- Font discovery includes bundled, system and served fonts; installed-font scanning is asynchronous, and the menu has a loading state rather than blocking the UI. Family/style resolution includes variable-font axes and localized family labels, while preserving the raw family/style keys for engine use.
+- Options bar exposes family/style, size, orientation, paragraph alignment/direction and related character/paragraph controls. The engine models character and paragraph runs separately and applies style changes to the selected range or insertion point.
+- Engine validation covers finite/ranged metrics including tracking, leading, baseline shift and horizontal/vertical scaling. Font resolution supports family and PostScript-name lookup and retains missing-font behavior rather than silently substituting an unrelated face.
+- Type extras include anti-aliasing, horizontal/vertical orientation, point/paragraph conversion, Create Work Path, conversion to shape, attach/detach text on path, Warp Text, OpenType features, Paste Lorem Ipsum, Update All Text Layers and missing-font replacement.
+- Character and Paragraph Styles support create/duplicate/delete/rename/set/apply/redefine/clear override/list operations. Style definitions are resolved into runs while local overrides remain distinct.
+- IME handling tracks context owner/generation, document and layer identity, composition/preedit state and bounded surrounding-text snapshots. Dedicated UI tests cover composition, edits, caret/selection and stale context transitions.
+- Font favorites have an explicit bounded maximum (1,000) and are stored in preferences; recently used fonts are handled by the shell.
+- The source includes RTL paragraph direction in the document model and style validation. This source audit does not by itself prove correct Arabic shaping, mixed-direction punctuation, Kashida/justification, fallback glyph coverage or export parity for every font.
+- No confirmed implementation defect was established in this pass, so no behavioral code was changed. Test files were inspected but not executed.
+
+### Open verification items
+
+- Run the complete type/font/IME test groups and capture actual results.
+- Test Arabic shaping and bidi with Arabic + Latin + Japanese mixed runs, punctuation, numerals, parentheses, vertical text, line wrapping, justification and text-on-path.
+- Verify missing-font fallback and substitution across Windows and Android, variable fonts, OpenType features, emoji/color glyphs and fonts with large CJK coverage.
+- Check text rendering and editing on low-memory Android hardware, especially font-scan startup, large multi-run layers and documents with many text layers.
+- Verify save/reopen and PSD/PSB round trips for text styles, paragraph direction, vertical text, path text, Warp Text, font variations and missing-font replacement.
+- No tests, CI, build, APK or physical-device checks were performed in this pass.
