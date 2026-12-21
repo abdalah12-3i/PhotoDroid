@@ -281,7 +281,7 @@ fn wraps(id: &str) -> bool {
 }
 
 pub(super) fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 /// Run a View/Window/Type shell command, or front an engine command with its dialog. `None` when
