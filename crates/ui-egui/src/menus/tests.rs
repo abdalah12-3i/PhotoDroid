@@ -30,6 +30,25 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
 }
 
 #[test]
+fn file_and_filter_dialog_frontends_reject_non_object_parameters() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.print",
+        "file.export.saveForWebLegacy",
+        "file.openAs",
+        "file.openAsSmartObject",
+        "file.openExrParts",
+        "filter.liquify",
+        "filter.adaptiveWideAngle",
+    ] {
+        let result = invoke(&mut app, &ctx, id, json!("bad"));
+        assert!(result.is_err(), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a dialog for malformed input");
+    }
+}
+
+#[test]
 fn place_embedded_and_linked_menu_items_open_a_single_file_picker() {
     for id in ["file.placeEmbedded", "file.placeLinked"] {
         let mut session = photocraft_engine::Session::new();
