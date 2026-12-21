@@ -1371,3 +1371,15 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Source test only; not run.
 
 **Verification boundary:** these are source changes and test definitions. No tests, CI, builds, APK builds, or device checks were run.
+
+
+## View and Window panel interaction follow-up (2026-12-21)
+
+- Reconciled Window panel menu ownership across panel docking, analysis UI, type panels, preset panels, the shell workspace UI, and the legacy panel aliases. The catalog entries are distributed across these owners; they are not all routed by the central View dispatcher.
+- View toggles now reject malformed on values instead of treating them as a toggle request. Added source coverage for Show, Snap To, Extras, flip, pixel-aspect correction, pattern/pixel-art preview, and the Middle Eastern composer toggle.
+- Modifier Keys validates show, shift, command, and alt before changing any state. Workspace Lock validates on. New Workspace validates its optional keyboard-shortcut/menu/toolbar booleans. Show Extras Options rejects non-object input and malformed checkbox values without partially changing the flags.
+- Preset, Analysis (Measurement Log / Notes), and Type (Character Styles / Paragraph Styles / Glyphs) panel visibility now validates show; Type Style Options rejects non-integer/out-of-range style IDs.
+- Added source regression tests for malformed toggle inputs and state preservation across these UI owners. The tests are not run.
+- Panel Docking's own show/on parsing was already strict; it was left unchanged.
+
+**Verification boundary:** this remains source-level review. No tests, CI, builds, APK builds, or device checks were run.
