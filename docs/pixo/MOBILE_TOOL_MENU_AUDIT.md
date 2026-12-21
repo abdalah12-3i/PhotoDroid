@@ -1407,3 +1407,16 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Print uses a background job for actual printer spooling; dry-run and file-output rendering remain synchronous.
 - The remaining source-level synchronous risks from this pass are Merge to HDR Pro, Lens Correction batch, Contact Sheet II, Image Processor, Statistics, Crop and Straighten Photos, immediate/on-save Image Assets generation, Video Frames to Layers, and the Save / Export paths. Their command implementations do not register a background job in the inspected files.
 - This is an implementation-path inventory, not a runtime benchmark. Whether a particular operation visibly stalls depends on input size, device, and the platform's scheduling.
+
+
+## Notes tool and File › Import › Notes — source review (2026-12-21)
+
+Reviewed `crates/engine/src/cmd/notes_cmds.rs`, `crates/ui-egui/src/tools/notes_import_tests.rs`, and the File-menu picker route in `crates/ui-egui/src/dialogs/file_ui.rs`.
+
+- Notes are document annotations with add/edit/move/delete/list commands and history-backed mutations. Import appends notes from PSD, PSB, or PhotoCraft documents and adjusts positions to the destination canvas.
+- The UI import path uses a filtered single-file picker and restores the requesting document after the asynchronous picker response; a source test covers the picker extensions and Notes panel opening.
+- Fixed permissive parameter handling: malformed author/text/open fields on add/edit and malformed open/all/index/path values no longer silently fall back. Note indices are checked before conversion to the platform index type.
+- Added a coordinate safety bound for note geometry so extreme finite values cannot create pathological annotation positions. Invalid operations are rejected before document mutation.
+- Added source regression cases for malformed add/edit/delete fields and preservation of note data/history on rejection.
+- **Verification:** source reviewed and tests added; tests have not been run. File picker/provider behavior has not been exercised on Android or Windows.
+
