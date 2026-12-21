@@ -561,3 +561,47 @@ Findings:
 - Verify Magic Wand, Color Range, Quick Selection, Object Selection, Lasso, Magnetic Lasso and both Marquees through complete toolbar → gesture → command → saved/reopened document paths.
 - Continue with the remaining tool families and reconcile submenu commands against actual command registration/invocation.
 - No tests, CI, build, APK or physical-device checks were run in this pass. Do not mark these items as test-run or device-verified.
+
+
+## Crop, transform and geometric-distortion continuation — 2026-12-21
+
+### UI and interaction sources inspected
+
+- `crates/ui-egui/src/tools/crop_ui.rs` and `crop_ui/tests.rs`
+- Crop support modules: `crop_mode.rs`, `crop_overlay.rs`, `crop_presets.rs`, `crop_size.rs`, `crop_straighten.rs`, `crop_task_bar.rs`, `crop_shield.rs`
+- `crates/ui-egui/src/tools/perspective_crop_ui.rs`
+- `crates/ui-egui/src/tools/transform_tool.rs` and its `begin.rs`, `commit.rs`, `pointer.rs`, `preview.rs`, `options_bar.rs`, `drag_modes.rs`, `warp.rs`, `draw.rs`, `cylinder.rs` modules
+- `crates/ui-egui/src/tools/transform_tool/tests.rs`
+- `crates/ui-egui/src/tools/puppet_ui.rs` and its tests
+- `crates/ui-egui/src/tools/perspective_ui.rs`
+- `crates/ui-egui/src/tools/zoom_tool.rs`
+
+### Engine and algorithm sources inspected
+
+- `crates/engine/src/cmd/image_cmds.rs` and `image_cmds/tests.rs`
+- `crates/engine/src/cmd/perspective_crop_cmds.rs` and `perspective_crop_size_tests.rs`
+- `crates/engine/src/cmd/transform_cmds.rs`, `transform_cmds/tests.rs`, `transform_cmds/multi_tests.rs`
+- `crates/engine/src/cmd/distort_cmds.rs` and `distort_cmds/tests.rs`
+- `crates/engine/src/cmd/warp_cmds.rs` and `warp_cmds/tests.rs`
+
+### Findings
+
+- Crop has a distinct pending-frame state, rotated-frame hit testing, resize/move/turn operations, ratio and fixed-size fitting, straighten support, and its own frame Undo/Redo while a crop is pending. The crop frame is tied to its originating document and stale state is cancelled. Commit/cancel/reset and leaving the tool have explicit paths.
+- Crop UI tests cover default and selection-derived frames, ratio changes, frame undo/redo, rotated crop geometry, commit fill behavior, no-op/default handling, and keeping document history separate from crop-box history.
+- Perspective Crop uses a four-corner convex quadrilateral, has explicit pending/dragging/cancel/commit paths and touch-sized commit/cancel controls. Its engine validates finite bounded coordinates, output dimensions, resolution and interpolation, then applies the homography across layers, masks and channels in one compound history operation. Tests cover rectification, dimensions and sampler movement.
+- Free Transform is a session with a document-specific preview, revision tracking and damage tracking. It supports selection/path/layer/frame targets, multiple transform modes, keyboard nudges, pivot handling, warp and cylinder editing, and a separate session history. Commit failures can restore the editable session rather than discarding the user's work; large commits may run as background jobs with explicit completion/cancellation handling.
+- Transform UI tests are extensive (4,079 lines in the inspected module) and include toolbar layout, cancel/commit, transform modes, history, background commit behavior, and warp interactions. This is inventory evidence only; tests were not executed.
+- Warp editing supports moving anchors/handles, pulling the surface, preset-to-custom conversion, grid splitting and cylinder-specific behavior. Engine tests cover type-layer Warp Text semantics, cylinder parameter validation, identity/no-op cases, smart-object source-space storage, and undo.
+- Puppet Warp keeps editable pins, per-session undo/redo, pin removal and commit/cancel controls. Its engine validates finite pin coordinates and bounded expansion, caps stored mesh vertex counts, moves linked masks consistently, respects selections, and refuses excessively stretched content. Tests cover identity, translation, masks, extreme pin displacement, empty meshes, multi-pin bending and smart-filter persistence.
+- Perspective Warp uses editable planes and a mesh preview, with commit/cancel and retained session state on refused commits. Engine parameter validation rejects non-finite or invalid plane geometry and handles selection-limited pixel/mask deformation.
+- Zoom tool implements pointer-anchored zoom and drag/scrub zoom. Source inspection found no confirmed issue in the reviewed paths.
+- No behavioral source changes were made because this inspection did not prove a defect. All listed tests were inspected, not run.
+
+### Open verification items
+
+- Run crop, perspective crop, transform, warp and distortion test suites and record actual outcomes.
+- Verify mobile finger target sizes and precision for crop handles, transform handles, warp anchors, puppet pins and perspective planes at realistic zoom levels.
+- Measure preview texture memory and transform commit peak memory on large documents and low-memory Android devices. Source-side pixel limits and background jobs do not establish safe device behavior by themselves.
+- Validate round-trip fidelity for PSD/PSB and native documents involving smart objects, linked masks, type/shape layers, channels, sampler points and transformed frames.
+- Exercise cancellation and stale-document behavior under rapid document switching, undo/redo, background jobs and tool switching.
+- Remaining tool families and full menu-command parity audit are still outstanding. No build, CI, APK or physical-device verification was performed in this pass.
