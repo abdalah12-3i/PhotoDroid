@@ -1391,3 +1391,10 @@ Rechecked the 71 File-catalog rows (including separators) against the menu dispa
 - Timeline, Preset, Analysis, Type, Panel Docking, Workspace, and View toggle owners now reject non-object command parameters instead of silently toggling. Timeline also accepts an explicit boolean show value.
 - Check Spelling validates its optional UI and all-layers flags. The regression tests include non-object inputs as well as wrong-typed boolean values.
 - These changes are source-only; the expanded UI tests have not been executed.
+
+
+### Remaining View/File dialog edge cases
+
+- Rulers, Grid, Guides, Snap, and Lock Guides now accept an explicit boolean on value or toggle when omitted; malformed or non-object payloads are rejected before state or ruler preferences change.
+- The shared View dialog front end, File dialog front end, Liquify/Filter Gallery dialog front end, and Adaptive Wide Angle dialog front end now distinguish null/empty-object requests from malformed non-object payloads. This prevents invalid payloads from being mistaken for a request to open a dialog or toggle a setting.
+- Added a File/Filter dialog regression test and View overlay toggle regression coverage. Tests remain unexecuted.
