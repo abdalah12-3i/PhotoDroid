@@ -276,7 +276,7 @@ pub fn display_doc(app: &PhotocraftApp, idx: usize) -> Option<(Arc<Document>, u6
 
 /// Menu / control routing. `Some` when this module handles the invocation.
 pub fn menu(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
-    let empty = params.as_object().is_none_or(|o| o.is_empty());
+    let empty = params.is_null() || params.as_object().is_some_and(|o| o.is_empty());
     let ui = params.get("ui");
     match id {
         "filter.filterGallery" if empty => Some(crate::gallery_ui::open(app).map(|_| json!({"gallery": app.distort.describe()["gallery"]}))),
