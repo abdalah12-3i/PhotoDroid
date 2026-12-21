@@ -162,3 +162,147 @@ No item in this continuation should be marked test-run or device-verified.
 2. Inspect Gradient, Fill, Eyedropper, Paint Bucket, and color/profile interactions.
 3. Inspect vector/pen/direct-selection and shape stroke/gradient options end-to-end.
 4. Continue mapping every toolbar and menu command to its implementation and tests, then execute focused tests and CI before any final completion claim.
+
+
+## Brush, Pencil, Eraser, symmetry, gradients, fill, eyedropper, and colour management — 2026-12-21
+
+Branch: `pixo-dev`  
+Inspected tree head: `3720eca5d5b367ea88b87cbb93114a9c77ef2283`  
+Scope: source and test-inventory inspection. No test command, build, CI run, APK install, stylus session, or physical-device session was executed in this pass.
+
+### Brush / Pencil / stroke model
+
+Files inspected:
+- `crates/paint/src/brush.rs`
+- `crates/paint/src/symmetry.rs`
+- `crates/engine/src/cmd/brush_cmds.rs`
+- `crates/engine/src/cmd/brush_preset_cmds.rs`
+- `crates/ui-egui/src/canvas/paint_mouse.rs`
+- `crates/ui-egui/src/panels/brush_panel.rs`
+- `crates/ui-egui/src/panels/brush_sections.rs`
+- `crates/ui-egui/src/panels/brushes_tab.rs`
+- `crates/ui-egui/src/dialogs/brush_preset_dialog.rs`
+- `crates/ui-egui/src/brush_options_tooltips_tests.rs`
+- `crates/ui-egui/src/pencil_tests.rs`
+- `crates/engine/src/brush_pressure_size_default_tests.rs`
+- `crates/engine/tests/it/brush_smoothing.rs`
+- `crates/paint/src/brush_tests.rs`
+
+Findings:
+- Brush settings are a structured serializable model with round and sampled/stored tips, dynamics, pressure/tilt/wheel/rotation controls, jitter, scattering, texture and other Photoshop-style sections. The engine validates stroke point count and finite coordinate/stylus ranges before rendering.
+- Stroke rendering is deterministic for replay through an explicit or points-derived seed. The engine exposes brush/pencil/mixer/color-replacement commands and preset organisation commands.
+- The UI keeps per-tool brush settings; a first-use tool gets the documented initial smoothing and tool-specific defaults rather than blindly sharing later edits. The canvas routes actual paint gestures into the live-stroke path.
+- Brush options include preset selection, blend mode, opacity, flow, smoothing, pressure-for-size/opacity, and symmetry. Brush panels and preset dialogs are separate modules with dedicated tests.
+- Pencil has a separate aliased live-stroke path, Auto Erase, pixel-grid cursor, Shift-click line support, resize shortcuts, and a dedicated UI test suite. The source tests assert one history step per stroke and pixel-alpha behavior.
+- Existing test files cover brush rendering/dynamics, smoothing, pressure defaults, pencil, preset picker/panel interactions, and options-bar accessibility. They are source-present only; not run here.
+
+Remaining checks:
+- Trace every brush settings subsection and preset action to its exact command and confirm import/export/duplicate/delete/reorder persistence end-to-end.
+- Run pressure curves and tilt/rotation/wheel on real supported styluses; mouse/touch harness input does not prove hardware pressure delivery.
+- Measure dab count, memory use, and frame pacing on large manga canvases and low-memory Android devices; confirm long-stroke cancellation and live-preview/commit pixel parity.
+- Verify stabilizer modes and spacing visually under slow/fast strokes and touch sampling rates. Source contains smoothing and brush spacing fields, but this pass does not claim physical-device validation.
+
+### Eraser family
+
+Files inspected:
+- `crates/engine/src/cmd/eraser_cmds.rs`
+- `crates/ui-egui/src/tools/eraser_ui.rs`
+- `crates/ui-egui/src/eraser_block_right_click_tests.rs`
+- `crates/ui-egui/src/eraser_range_alert_tests.rs`
+- `crates/ui-egui/src/background_eraser_*.rs`
+- `crates/engine/src/cmd/eraser_cmds/tests.rs`
+- `crates/engine/src/cmd/eraser_cmds/magic_eraser_tolerance_tests.rs`
+- `crates/engine/tests/it/eraser_locked.rs`
+
+Findings:
+- The eraser command family includes normal erase, background erase, and magic erase paths; the engine checks target layer/content and bounded work sizes.
+- Magic Eraser supports tolerance, anti-alias, contiguous mode, sample-all-layers, opacity, and channel/lock-aware behavior. Background Eraser uses sampled colour and live-dab preview/commit logic.
+- The options UI exposes sample-all, opacity where applicable, sampling controls, angle, and pressure-for-size with touch-height controls.
+- Engine and UI test files cover locked layers, transparency lock interactions, tolerance, option ranges, popup state, and input edge cases. Tests were not run.
+
+Remaining checks: real alpha/channel/mask combinations, edge quality on manga line art, large-area responsiveness, and parity between live preview and committed erase on device.
+
+### Painting symmetry
+
+Files inspected:
+- `crates/paint/src/symmetry.rs`
+- `crates/engine/src/cmd/symmetry_cmds.rs`
+- `crates/ui-egui/src/tools/symmetry_ui.rs`
+- `crates/ui-egui/src/tools/symmetry_ui/tests.rs`
+- `crates/engine/src/cmd/symmetry_cmds/preset_tests.rs`
+- `crates/engine/examples/bench_symmetry.rs`
+
+Findings:
+- Preset symmetry supports vertical, horizontal, dual-axis, and diagonal modes, rotated axes, bounded finite centres, reflected stroke passes, and clipping guide segments to document bounds.
+- Engine symmetry is document-scoped and also supports sampled Bézier-path symmetry. It maps symmetry when canvas geometry changes and validates path complexity/coordinates.
+- UI transform is an isolated preview with explicit commit/cancel controls sized for touch. The source tests cover preset transforms and path behavior.
+- No confirmed source defect was found in the inspected symmetry paths; tests were not executed.
+
+Remaining checks: confirm every painting command that should honour symmetry actually consumes the reflected passes (including retouch/mixer/pencil where intended), and test multi-axis performance and guide manipulation on touch hardware.
+
+### Gradient and fill
+
+Files inspected:
+- `crates/ui-egui/src/tools/gradient_ui.rs`
+- `crates/ui-egui/src/tools/gradient_ui/tests.rs`
+- `crates/ui-egui/src/tools/gradient_ui/editor_tests.rs`
+- `crates/ui-egui/src/tools/gradient_ui/properties_panel.rs`
+- `crates/engine/src/cmd/gradient_fill_cmds.rs`
+- `crates/engine/src/cmd/gradient_fill_cmds/tests.rs`
+- `crates/compose/src/gradient_fill.rs`
+- `crates/engine/src/presets/gradients.rs`
+- `crates/ui-egui/tests/it/paint_bucket_all_layers.rs)
+
+Findings:
+- Gradient UI supports live, non-destructive Gradient Fill layers and classic destructive gradient painting. Live editing uses preview state and commits one command on release; selected gradient layers expose on-canvas handles and a properties/editor path.
+- Engine gradient fill supports linear, radial, angle, reflected, and diamond styles, colour/transparency stops, midpoints, presets, and editable geometry. The source documents parity between live Gradient Fill rendering and equivalent painted gradients.
+- Paint Bucket has an integration test for all-layer sampling. Gradient engine and UI have dedicated tests for editor stops, interactions, and command behavior.
+- The inspected code separates live gradient creation/editing from classic gradient painting; no definite defect was established in this pass.
+
+Remaining checks: trace Paint Bucket UI options and every fill mode/selection boundary, test contiguous vs non-contiguous and all-layer sampling on real documents, inspect tolerance/anti-alias/opacity/foreground-background behavior, and verify gradient PSD round-trip and preview/commit parity. Test files were not run.
+
+### Eyedropper
+
+Files inspected:
+- `crates/ui-egui/src/tools/eyedropper_ui.rs`
+- `crates/ui-egui/src/eyedropper_context_menu_tests.rs`
+- `crates/ui-egui/src/eyedropper_mask_sample_tests.rs`
+- `crates/ui-egui/tests/it/eyedropper_ring.rs`
+
+Findings:
+- Options expose point sample and square average sample sizes, source-layer policy, and sampling ring.
+- The same sample-size setting is shared with modifier-click eyedropper, dialog colour pickers, and the Info panel.
+- Source tests cover average sampling, modifier-click reuse, source selection, mask targeting, and ring behavior. Not executed.
+
+Remaining checks: verify sampling in RGB/CMYK/Gray/Lab documents, hidden/adjustment layers, masks and GPU/CPU canvas paths, plus touch sampling-ring placement and latency.
+
+### Colour management
+
+Files inspected:
+- `crates/engine/src/cmd/color_cmds.rs`
+- `crates/engine/src/cmd/color_cmds/profile_dither.rs`
+- `crates/cms/src/profile.rs`
+- `crates/cms/src/transform.rs`
+- `crates/cms/src/pipeline.rs`
+- `crates/cms/src/builtin.rs`
+- `crates/ui-egui/tests/it/color_managed_canvas.rs`
+- `crates/cms/profiles/photocraft-coated-cmyk.icc`
+
+Findings:
+- The colour-management layer parses ICC v2/v4 profiles, preserves original profile bytes for embedding, supports profile equality checks, and builds transforms through a CMS pipeline.
+- Engine commands cover Assign Profile, Convert to Profile, document mode conversion, soft proofing, gamut checks, working profiles, and monitor-profile selection. Untagged documents have a documented assumed working space.
+- The canvas has a GPU/CPU integration test for Display P3 conversion and native save/reopen colour consistency; that test can skip on adapters without the required float render-target support.
+- Important limitation is documented in the implementation: compositing is currently performed in sRGB after per-layer conversion for some paths, so documents tagged with non-sRGB RGB/CMYK profiles may display approximately until compositing is mode-native. This is a known fidelity limitation to track, not something this audit silently labels fixed.
+- No colour-management tests were executed in this pass.
+
+Remaining checks:
+- Verify import/export ICC preservation for PSD/PSB, PNG, JPEG, TIFF and native format.
+- Exercise Assign vs Convert semantics, rendering intent, black-point compensation, proof paper simulation, gamut warning, monitor profile auto-detection and invalid-profile handling.
+- Validate CMYK/Lab/Gray compositing, adjustment layers, GPU/CPU parity, and profile round-trip with reference fixtures. Track the documented sRGB-compositing limitation as a release gate for professional colour-critical use.
+
+### Audit result and status
+
+- Source coverage was expanded across Brush/Pencil/Eraser, brush presets and dynamics, symmetry, Gradient, Paint Bucket integration, Eyedropper, and ICC colour management.
+- No confirmed defect justified a speculative code edit in this source-only pass. Therefore no application logic was changed; this is intentional, not a claim that all tools are complete.
+- Test definitions exist in the named files, but **zero tests were run in this pass**. No build, CI, APK, Android stylus/touch, low-memory performance, or device verification was performed.
+- The next stage is command/menu-to-widget coverage for the remaining toolbar families, then execute focused suites and resolve any reproducible failures before full CI/build/device validation.
