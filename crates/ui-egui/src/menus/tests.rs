@@ -8,6 +8,19 @@ fn data_set_files_must_be_valid_utf8() {
 }
 
 #[test]
+fn zoom_menu_commands_reject_unexpected_parameters_without_changing_zoom() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    app.run("file.new", json!({"width": 300, "height": 200})).unwrap();
+    let ctx = egui::Context::default();
+    let before = app.ui.views[0].zoom;
+    for id in ["view.zoomIn", "view.zoomOut", "view.fitOnScreen", "view.actualPixels"] {
+        let result = invoke(&mut app, &ctx, id, json!({"steps": 4}));
+        assert!(result.is_err(), "{id}: {result:?}");
+        assert_eq!(app.ui.views[0].zoom, before, "{id} changed zoom after invalid parameters");
+    }
+}
+
+#[test]
 fn menu_entry_rejects_non_object_params_before_running_any_command() {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
     let ctx = egui::Context::default();
