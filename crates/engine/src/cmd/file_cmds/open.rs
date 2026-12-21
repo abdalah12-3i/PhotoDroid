@@ -413,10 +413,10 @@ impl PlaceInput {
         }
         match p.get("center") {
             None | Some(Value::Null) => {}
-            Some(Value::Array(center)) if center.len() == 2 && center.iter().all(|value| value.as_f64().is_some_and(|coordinate| coordinate.is_finite())) => {}
+            Some(Value::Array(center)) if center.len() == 2 && center.iter().all(|value| value.as_f64().is_some_and(|coordinate| coordinate.is_finite() && coordinate.abs() <= 300_000.0)) => {}
             Some(_) => return Err(EngineError::BadParams {
                 cmd: command.into(),
-                msg: "`center` must contain exactly two finite coordinates".into(),
+                msg: "`center` must contain exactly two finite coordinates within ±300000".into(),
             }),
         }
         let fit = match p.get("fit") {
