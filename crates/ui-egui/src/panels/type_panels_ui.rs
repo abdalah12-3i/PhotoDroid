@@ -1008,6 +1008,19 @@ mod tests {
     }
 
     #[test]
+    fn type_panel_toggles_reject_malformed_options_without_changing_state() {
+        let mut app = app_with_text("Hi");
+        for id in ["window.panel.characterStyles", "window.panel.paragraphStyles", "window.panel.glyphs"] {
+            let before = checked(&app, id);
+            assert!(menu(&mut app, id, &json!({"show": "yes"})).unwrap().is_err(), "{id}");
+            assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
+        }
+        let before = app.ui.type_panels.clone();
+        assert!(menu(&mut app, "window.panel.characterStyles", &json!({"options": "bad"})).unwrap().is_err());
+        assert_eq!(app.ui.type_panels, before);
+    }
+
+    #[test]
     /// Single-layer Change All edits the listed text layer even after the host selects another layer.
     fn change_all_keeps_the_listed_layer_after_a_session_selection_change() {
         for all_layers in [false, true] {
