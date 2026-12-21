@@ -306,3 +306,116 @@ Remaining checks:
 - No confirmed defect justified a speculative code edit in this source-only pass. Therefore no application logic was changed; this is intentional, not a claim that all tools are complete.
 - Test definitions exist in the named files, but **zero tests were run in this pass**. No build, CI, APK, Android stylus/touch, low-memory performance, or device verification was performed.
 - The next stage is command/menu-to-widget coverage for the remaining toolbar families, then execute focused suites and resolve any reproducible failures before full CI/build/device validation.
+
+
+## Vector paths, Direct Selection, Pen family, shape styling, toolbar and menu invocation — continuation
+
+Branch: `pixo-dev`  
+Inspected source head: `c5f3fb201e98d76365e952b60eea177f258b076a`  
+Scope: source and existing test inventory. No tests/build/CI/device session was run.
+
+### Vector and path editing
+
+Files inspected:
+- `crates/ui-egui/src/tools/vector_ui.rs`
+- `crates/ui-egui/src/tools/vector_ui/pen.rs`
+- `crates/ui-egui/src/tools/vector_ui/curvature.rs`
+- `crates/ui-egui/src/tools/vector_ui/path_ops.rs`
+- `crates/ui-egui/src/tools/vector_ui/overlay.rs`
+- `crates/ui-egui/src/tools/vector_ui/options.rs`
+- `crates/ui-egui/src/tools/vector_ui/paths_panel.rs`
+- `crates/ui-egui/src/tools/direct_select.rs`
+- `crates/ui-egui/src/tools/direct_select/tests.rs`
+- `crates/ui-egui/src/tools/vector_ui/pen_draw_tests.rs`
+- `crates/ui-egui/src/tools/vector_ui/pen_path_ops_tests.rs`
+- `crates/ui-egui/src/tools/vector_ui/path_selection_tests.rs`
+- `crates/ui-egui/src/tools/vector_ui/path_drag_preview_tests.rs`
+- `crates/ui-egui/src/tools/path_components/tests.rs`
+- `crates/engine/src/cmd/vector_cmds.rs` and its `params.rs`, `paths.rs`, `shape.rs`, and `tests.rs` modules.
+
+Findings:
+- The vector tool family has Pen, Freeform Pen, Curvature Pen, Path Selection, Direct Selection, anchor-point operations, path overlays, and a Paths panel. UI edits route through engine `shape.*` and `path.*` commands.
+- Pen state is explicitly document-owned and guarded against stale ownership. It supports closing a path at its first anchor, continuing open paths from endpoints, editing the draft while drawing, undoing the last anchor, and retaining a draft when a commit fails rather than silently discarding it.
+- Curvature Pen recomputes handles from anchors/corner points and has explicit behavior for carried-on open paths and double-click corner/smooth conversion.
+- Direct Selection targets work paths, saved paths, shape paths, vector masks, type paths, and the active Pen draft. Anchor hit reach expands for touch without relaxing desktop precision. Drag previews use vector edits and commit through engine commands such as `path.moveAnchors`, `path.moveHandle`, `path.bendSegment`, and `path.convertPoint`; the documented interaction is one history step per drag.
+- Path Selection supports component selection, multi-selection modifiers, moving selected components, changing boolean operations, and applying an operation to subsequent Pen components. Existing tests cover stale selections and history behavior.
+- Engine vector commands define path parsing, shape creation/editing, vector masks, selection-to-path/path-to-selection, path fill/stroke, clipping paths, shape rasterization, component operations, and shape fill/stroke copy/paste.
+- Existing tests cover anchor hit-testing on touch reach, drag preview/commit parity, undo, handle editing, Pen path creation/continuation, path selection and component operations. Test definitions are present but were not run.
+
+Remaining checks:
+- Exercise freeform path sampling on real touch hardware at varied speeds; inspect smoothing and point-count bounds on high-resolution pages.
+- Verify every anchor/handle interaction at narrow viewport and high zoom, including multi-touch interruption and accidental canvas pan.
+- Verify path and vector-mask serialization in native, PSD and PSB round trips, including type paths and saved paths.
+- Confirm all vector menu actions use the intended target when multiple paths, masks, or shape layers coexist.
+
+### Shape fill, stroke, geometry and options
+
+Files inspected:
+- `crates/ui-egui/src/tools/shape_paint_ui.rs`
+- `crates/ui-egui/src/tools/shape_gradient_ui.rs`
+- `crates/ui-egui/src/tools/shape_stroke_ui.rs`
+- `crates/ui-egui/src/tools/shape_stroke_ui/editor.rs`
+- `crates/ui-egui/src/tools/shape_stroke_ui/tests.rs`
+- `crates/ui-egui/src/tools/shape_stroke_ui/shortcut_tests.rs`
+- `crates/ui-egui/src/dialogs/shape_fill_ui.rs`
+- `crates/ui-egui/src/dialogs/shape_fill_ui/tests.rs`
+- `crates/ui-egui/src/dialogs/shape_dialog/tests.rs`
+- `crates/ui-egui/src/tools/shape_bounds_box_tests.rs`
+- `crates/engine/src/cmd/vector_cmds/shape.rs`
+
+Findings:
+- Fill and stroke swatches are shared by the toolbar options and Properties panel. Solid and gradient paint are represented in the engine's fill model; gradient editing preserves colour model and the other gradient parameters when one property changes.
+- The shape stroke editor models alignment, caps, joins, dash arrays/offset, width, and paint. It stages validated options and previews through the committed vector rasterizer.
+- Stroke editor tests cover line samples, child dropdown lifetime, Escape ownership, click-outside dismissal, focus, shortcuts, undo invalidation, and avoiding accidental Pen commit while editing style.
+- Engine shape commands validate shape path/stroke data, support copy/paste fill and complete stroke, shape transforms, rasterization, component merges, and cache refresh.
+- Shape fill/gradient dialogs and shape bounds have dedicated tests in source. None were run.
+
+Remaining checks:
+- Verify custom shape preset loading and parameter persistence for every shape type.
+- Confirm dash arrays, alignment, caps/joins, gradient fills and multi-instance effects survive PSD/PSB round-trip.
+- Validate stroke preview and final render parity at fractional zoom and non-integer scale factors.
+- Touch-check all fill/stroke popovers and nested dropdowns on narrow phone screens.
+
+### Toolbar and menu routing
+
+Files inspected:
+- `crates/ui-egui/src/panels/toolbar.rs`
+- `crates/ui-egui/src/menus.rs`
+- `crates/ui-egui/src/menus/bar.rs`
+- `crates/ui-egui/src/menus/items.rs`
+- `crates/ui-egui/src/menus/invoke.rs`
+- `crates/ui-egui/src/menus/enable_rules.rs`
+- `crates/ui-egui/src/menus/parity.rs`
+- `crates/ui-egui/src/menus/state.rs`
+- `crates/ui-egui/src/menus/menu_nav.rs`
+- `crates/ui-egui/src/menus/native_menu.rs`
+- `crates/ui-egui/src/menus/search.rs`
+- `crates/ui-egui/src/menu_catalog.rs`
+- `crates/ui-egui/src/toolbar_group_order_tests.rs`
+- `crates/ui-egui/src/toolbar_more_slot_flyout_tests.rs`
+- `crates/ui-egui/src/menus/tests.rs`
+- `crates/ui-egui/src/menus/menu_nav/tests.rs`
+- `crates/ui-egui/src/menus/native_menu/tests.rs`
+- `crates/ui-egui/src/menus/menu_keys/harness_tests.rs`
+
+Findings:
+- Toolbar source has grouped flyouts for related tools; drag-open and release-on-row behavior is implemented rather than requiring hover-only selection. The inventory remains 71 declared tools across five sections per the current audit docs.
+- The Photoshop-style menu catalogue has ten top-level menus: File, Edit, Image, Layer, Type, Select, Filter, View, Window, Help. The recorded catalogue inventory is 805 rows including separators/repeated IDs, 666 non-separator rows, and 665 unique command IDs. These are catalogue counts, not counts of implemented features.
+- Menu items are considered live through the engine command registry, tool shortcut registry, or shell/UI command registry. Menu enablement is separately evaluated against document/layer/selection/modal state; presence in the catalogue is not evidence of a working action.
+- The shared invocation dispatcher has explicit routing for tool shortcuts, crop commit, panel docking, analysis/workspace/preset/type/timeline/plugin handlers, dialogs and shell commands, then engine commands. This is a useful central choke point for auditing actions, but it does not alone prove every menu entry reaches the correct target.
+- The parity module can generate per-menu live/missing reports from the catalogue and command registry via the repository's parity task. That generated report was not run during this pass.
+- Existing tests cover menu navigation, keyboard handling, native menus, item labels, toolbar group order and flyout interaction. Tests were not run.
+
+Menu/toolbar risks still open:
+- The 10 top-level menu titles are laid out in one horizontal menu bar. Source inspection cannot prove all remain reachable on narrow Android screens or that nested menus are touch-comfortable.
+- The catalogue intentionally includes disabled/not-yet-live entries. Each must be reconciled against the generated parity report and product scope; do not call the entire Photoshop catalogue implemented based on the menu tree being visible.
+- Need a command-by-command parity export and a route audit for each top-level menu and submenu, including disabled reasons, missing platform providers, and UI-only handlers.
+- Need Android checks for scrollable nested menus, submenu opening without hover, RTL placement, touch target size, menu switching, keyboard/physical shortcuts, and canvas height impact.
+- Toolbar flyouts need a device pass for all groups, not just source tests.
+
+### Status and next stage
+
+- This pass confirms substantial vector/path/shape/menu infrastructure and multiple UI/engine test suites in source.
+- No confirmed reproducible source bug was established, so no speculative behavior change was made.
+- No tests, parity task, build, CI, APK or physical-device checks were executed. The menu catalogue counts are source inventory only.
+- Next: run the generated command/menu parity task and focused vector/shape/menu tests in the repository environment; triage actual failures, then continue remaining toolbar families and all menu subtrees. Device validation remains a separate gate.
