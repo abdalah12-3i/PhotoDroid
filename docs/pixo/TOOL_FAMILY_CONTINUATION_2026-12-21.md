@@ -419,3 +419,80 @@ Menu/toolbar risks still open:
 - No confirmed reproducible source bug was established, so no speculative behavior change was made.
 - No tests, parity task, build, CI, APK or physical-device checks were executed. The menu catalogue counts are source inventory only.
 - Next: run the generated command/menu parity task and focused vector/shape/menu tests in the repository environment; triage actual failures, then continue remaining toolbar families and all menu subtrees. Device validation remains a separate gate.
+
+
+## Artboards, Frames, Slices, Object Finder, and analysis tools — source continuation
+
+Branch: `pixo-dev`  
+Inspected source head: `5705018321890cf4e99fdb1d631cccaa70a11c57`  
+Scope: source/test inventory only; no tests or device checks executed.
+
+### Artboard
+
+Files inspected:
+- `crates/ui-egui/src/tools/artboard_tool.rs`
+- `crates/ui-egui/src/tools/artboard_tool/add_mode.rs`
+- `crates/ui-egui/src/tools/artboard_tool/bar.rs`
+
+Findings:
+- Artboard supports drawing, selecting, moving with contents, resizing edges/corners, add-beside actions, and an Add New Artboard placement mode.
+- Options include presets, width/height, portrait/landscape, background choices, and alignment controls.
+- Gestures are routed through engine commands such as `layer.new.artboard`, `layer.artboard.set`, and `layer.artboard.addBeside`; the module documents one undoable command per gesture.
+- The source pass did not inspect every engine artboard command or run the associated suites.
+
+Remaining checks: selection of multiple boards, constraints and flipping while resizing, background persistence, alignment/distribution, and export of artboards to files/PDF; verify all controls fit a phone options bar.
+
+### Frame Tool
+
+Files inspected:
+- `crates/ui-egui/src/tools/frame_tool.rs`
+- `crates/ui-egui/src/tools/frame_tool/tests.rs`
+
+Findings:
+- Frames are persistent placeholders with separate frame/content targeting and independent selection/geometry.
+- UI state tracks document identity/revision and original/proposed transforms during a drag, helping prevent stale commits.
+- Existing tests cover rectangular and elliptical creation, one-step undo, marker persistence after release, and resizing without accidentally creating another frame.
+- Tests are present but not run.
+
+Remaining checks: image placement/replacement within frames, nested frame groups, content-vs-frame transform semantics, clipping, empty-frame deletion, and PSD/native save/reopen.
+
+### Slice and Slice Select
+
+Files inspected:
+- `crates/ui-egui/src/tools/slice_ui.rs`
+- `crates/ui-egui/src/tools/slice_ui/tests.rs`
+
+Findings:
+- Slice tools support drawing, selecting, moving, resizing, hiding auto slices, promoting auto slices, dividing and deleting through engine commands.
+- Stored slices take precedence over auto-slice hits. The tests cover draw/select/move, auto-slice promotion and locked-slice behavior.
+- Tests are source-present only.
+
+Remaining checks: export each slice, overlapping slice priority, lock/hide interaction, keyboard options and phone overlay/touch accuracy.
+
+### Object Selection / Object Finder
+
+Files inspected:
+- `crates/ui-egui/src/tools/object_finder.rs`
+- `crates/ui-egui/src/tools/analysis_ui.rs`
+- `crates/ui-egui/src/tools/analysis_ui/tests.rs`
+- `crates/ui-egui/src/tools/analysis_ui/sampler_drag_tests.rs`
+- `crates/ui-egui/src/tools/analysis_ui/sampler_menu_tests.rs`
+
+Findings:
+- Object Finder previews a hover candidate after a delay, caches found objects by document pixels, and reuses the cached object on click. Cache/preview invalidation considers document revision, sampled layer, Sample All Layers, pointer departure, tool change, and pointer press.
+- The source explicitly separates finder UI wiring from object-finding quality. The quality of segmentation must be evaluated independently; the existence of a preview is not evidence that the selected object is correct.
+- Ruler, Count, Note, and Color Sampler share the analysis UI shell. Their state changes route through engine commands, while sampler points live in document state so multiple front ends share them.
+- Analysis tests cover pointer dragging, sampler menu behavior, and analysis tools; not executed.
+
+Remaining checks:
+- Benchmark object detection latency and memory on large manga pages; inspect cache invalidation after undo, layer visibility changes and compositing changes.
+- Compare segmentation quality across line art, screentones, speech bubbles and complex backgrounds.
+- Validate Ruler units/scale, Count marker persistence, Note placement/deletion, Color Sampler saved points and measurement-log output across save/reopen.
+- Check touch target sizes and hover-only affordances: a phone has no hover, so every preview must have an equivalent tap/drag path.
+
+### Status
+
+- These source paths show substantial implementation and dedicated test coverage for Artboard, Frame, Slice, Object Finder, and analysis tools.
+- No reproducible defect was confirmed in this source-only pass; no speculative code changes were made.
+- No tests, build, CI, APK, export workflow, or device interaction was executed.
+- Next audit target: remaining paint/filter tools and their engine commands, then finish command/menu parity and execute the focused test matrix.
