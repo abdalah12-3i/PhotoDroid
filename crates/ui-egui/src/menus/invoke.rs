@@ -416,13 +416,13 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
             };
             crate::smart_filter_dialog::open(app, layer, index).map(|id| json!({"dialog": id}))
         }
-        "layer.layerStyle.blendingOptions" if no_params(params) => {
+        "layer.layerStyle.blendingOptions" if no_params(&params) => {
             crate::layer_style::open(app, Some(crate::layer_style::BLENDING)).map(|d| json!({"dialog": d})).ok_or_else(|| "no active layer".to_string())
         }
         // Only interactive creation opens the Color Picker; it creates the layer on OK,
         // so Cancel leaves neither an orphan layer nor an undo/redo history entry.
         // Explicit parameters continue straight to the engine.
-        "layer.newFillLayer.solidColor" if no_params(params) => {
+        "layer.newFillLayer.solidColor" if no_params(&params) => {
             let dialog = crate::solid_fill_ui::open_new(app).ok_or("no document is open")?;
             Ok(json!({"dialog": dialog}))
         }
@@ -442,7 +442,7 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         }
         // Edit › Stroke…: open its full options dialog when called from menus/context
         // menus. Explicit params from Actions, CLI, MCP and control channel execute directly.
-        crate::stroke_ui::COMMAND if no_params(params) => {
+        crate::stroke_ui::COMMAND if no_params(&params) => {
             if let Some(Err(why)) = photocraft_engine::commands::find(id).map(|c| (c.enabled)(&app.session)) {
                 return Err(why);
             }
@@ -451,7 +451,7 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         // Layer › New › Group… / Group from Layers… (and the Layers panel's menu, ⌥-click on its
         // New Group button): Photoshop's New Group dialog. Explicit params run the engine directly,
         // and Group Layers (⌘G) never asks.
-        _ if crate::new_group_ui::fronts(id) && no_params(params) => {
+        _ if crate::new_group_ui::fronts(id) && no_params(&params) => {
             if let Some(Err(why)) = photocraft_engine::commands::find(id).map(|c| (c.enabled)(&app.session)) {
                 return Err(why);
             }
@@ -461,7 +461,7 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         // channel (also in Quick Mask mode, where its row is the selected one), Quick Mask Options
         // in Quick Mask otherwise, or Layer Mask Display Options on a targeted layer mask (with
         // params: the engine directly).
-        crate::channel_options_ui::COMMAND if no_params(params) => {
+        crate::channel_options_ui::COMMAND if no_params(&params) => {
             let mask = app.layer_mask_targeted();
             let st = app.session.active().ok_or("no document is open")?;
             let channel = match st.channel_view.target {
@@ -475,13 +475,13 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         }
         // Channels › New Channel… without params: its dialog (with params: the engine). The
         // panel's New button makes one at once, as Photoshop's does.
-        crate::channel_options_ui::NEW_CHANNEL if no_params(params) => {
+        crate::channel_options_ui::NEW_CHANNEL if no_params(&params) => {
             let dialog = crate::channel_options_ui::open_new_channel(app).ok_or("no document is open")?;
             Ok(json!({"dialog": dialog}))
         }
         // Channels › Merge Channels… without params: its dialog, which picks the mode and the
         // documents (with params: the engine).
-        crate::dialogs::merge_channels_ui::COMMAND if no_params(params) => {
+        crate::dialogs::merge_channels_ui::COMMAND if no_params(&params) => {
             if let Some(Err(why)) = photocraft_engine::commands::find(id).map(|c| (c.enabled)(&app.session)) {
                 return Err(why);
             }
@@ -489,7 +489,7 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
             Ok(json!({"dialog": dialog}))
         }
         // Channels › New Spot Channel… without params: its dialog (with params: the engine).
-        crate::channel_options_ui::NEW_SPOT if no_params(params) => {
+        crate::channel_options_ui::NEW_SPOT if no_params(&params) => {
             let dialog = crate::channel_options_ui::open_new_spot(app).ok_or("no document is open")?;
             Ok(json!({"dialog": dialog}))
         }
@@ -497,14 +497,14 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         "select.findLayers" => crate::layer_filter_ui::find::invoke(app, ctx, params),
         // Photoshop's "Select and Mask…" is the engine's select.refineEdge.
         // Select › Color Range… from the menu: the dialog (with params: the engine directly).
-        "select.colorRange" if no_params(params) => Ok(json!({"dialog": crate::color_range_ui::open(app)})),
+        "select.colorRange" if no_params(&params) => Ok(json!({"dialog": crate::color_range_ui::open(app)})),
         // Layer › New Fill Layer › Pattern… from the menu: the Pattern Fill dialog (with params:
         // the engine directly).
-        photocraft_engine::pattern_fill_cmds::CREATE if no_params(params) => {
+        photocraft_engine::pattern_fill_cmds::CREATE if no_params(&params) => {
             Ok(json!({"dialog": crate::pattern_fill_ui::open_new(app)?}))
         }
         // Edit › Fill… from the menu or its shortcuts: the Fill dialog (with params: the engine).
-        crate::fill_ui::COMMAND if no_params(params) => {
+        crate::fill_ui::COMMAND if no_params(&params) => {
             if let Some(Err(why)) = photocraft_engine::commands::find(id).map(|c| (c.enabled)(&app.session)) {
                 return Err(why);
             }
@@ -513,10 +513,10 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
         // Photoshop's workspace (select_mask_ui); `distort_ui::menu` routes it first.
         "select.selectAndMask" => crate::select_mask_ui::open(app).map(|_| json!({"selectAndMask": app.distort.describe()["selectAndMask"]})),
         // Select › Transform Selection from the menu: the interactive box (with params: the engine).
-        "select.transformSelection" if no_params(params) => {
+        "select.transformSelection" if no_params(&params) => {
             crate::transform_tool::begin_selection(app, ctx).map(|_| json!({"transform": app.ui.transform}))
         }
-        "edit.paste" if no_params(params) => {
+        "edit.paste" if no_params(&params) => {
             // Photoshop: paste in place when the copied area is visible, else centred in the view;
             // images from other apps are always centred.
             app.import_os_clipboard()?;
@@ -538,9 +538,9 @@ pub(crate) fn invoke_unguarded(app: &mut PhotocraftApp, ctx: &egui::Context, id:
             app.run("edit.paste", p)
         }
         // Layer › New › Layer… (⇧⌘N) asks first, as in Photoshop; with params it runs as is.
-        crate::new_layer_ui::COMMAND if no_params(params) => Ok(json!({"dialog": crate::new_layer_ui::open(app)?})),
+        crate::new_layer_ui::COMMAND if no_params(&params) => Ok(json!({"dialog": crate::new_layer_ui::open(app)?})),
         // Layer › Layer Style › <effect>… opens the Layer Style dialog on that effect.
-        ls if no_params(params)
+        ls if no_params(&params)
             && ls.strip_prefix("layer.layerStyle.").is_some_and(|k| crate::layer_style::KINDS.iter().any(|(kind, _)| *kind == k)) =>
         {
             let kind = &ls["layer.layerStyle.".len()..];
