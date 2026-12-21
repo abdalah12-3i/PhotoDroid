@@ -47,7 +47,8 @@ fn colours(d: &Document) -> std::collections::HashSet<[u8; 3]> {
 fn rotate_arbitrary_grows_canvas_and_keeps_background() {
     for depth in [8, 16, 32] {
         let mut s = session(40, 20, depth, "rgb");
-        s.execute("layer.new.layer", json!({})).unwrap();
+        let active_layer = s.active().unwrap().active_layer.unwrap();
+    s.execute("layer.renameLayer", json!({"layer": active_layer.0, "name": "After rejected rotation"})).unwrap();
         paint(&mut s, |x, y| if (15..25).contains(&x) && (5..15).contains(&y) { [1.0, 0.0, 0.0, 1.0] } else { [0.0; 4] });
         s.execute("tools.setColors", json!({"background": "#00ff00"})).unwrap();
         let r = s.execute("image.rotation.arbitrary", json!({"angle": 90, "direction": "cw"})).unwrap();
