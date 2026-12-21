@@ -593,6 +593,9 @@ fn play_owned(app: &mut PhotocraftApp, params: &Value, suspended: Option<Value>,
 /// Execute the actual menu command, not a synthetic keystroke. Fit is deferred
 /// until canvas layout, so it uses the dimensions after all preceding action steps.
 pub(crate) fn run_view(app: &mut PhotocraftApp, id: &str, params: Value) -> Result<Value, String> {
+    if params.as_object().is_some_and(|object| !object.is_empty()) {
+        return Err(format!("{id} does not accept parameters"));
+    }
     app.sync_views();
     let i = app.session.active_index().ok_or("no document")?;
     let v = app.ui.views.get_mut(i).ok_or("no document view")?;
