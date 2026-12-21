@@ -87,10 +87,10 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 /// Window/Type › panel toggles, and Edit › Check Spelling… (opens the dialog when run without an
 /// `action`). `params.show` forces a panel open or closed.
 pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
-    if !params.is_null() && !params.is_object() {
-        return Some(Err("params must be an object".into()));
-    }
     if id == "edit.checkSpelling" && params.get("action").is_none() {
+        if !params.is_null() && !params.is_object() {
+            return Some(Err("params must be an object".into()));
+        }
         let show_ui = match params.get("ui") {
             None | Some(Value::Null) => true,
             Some(Value::Bool(value)) => *value,
