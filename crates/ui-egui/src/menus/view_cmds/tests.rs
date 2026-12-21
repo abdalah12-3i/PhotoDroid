@@ -110,7 +110,7 @@ fn view_toggle_commands_reject_malformed_on_values_without_changing_state() {
     ] {
         let before = checked(&app, id);
         for value in [json!("bad"), json!("yes"), json!(1), json!([])] {
-            assert!(menu(&mut app, &ctx, id, json!({"on": value})).is_err(), "{id}: {value}");
+            assert!(menu(&mut app, &ctx, id, json!({"on": value.clone()})).is_err(), "{id}: {value}");
             assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
         }
     }
