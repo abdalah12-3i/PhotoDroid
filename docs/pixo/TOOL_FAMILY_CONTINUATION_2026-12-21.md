@@ -110,3 +110,55 @@ No item in this continuation should be marked test-run or device-verified.
 3. Trace synchronous heavy work and move confirmed UI-blocking operations into bounded background jobs where safe.
 4. Run focused tests and then full CI only after source audit coverage is complete.
 5. Build APKs and perform phone/device verification last; none of these stages has been run.
+
+
+## Crop, selection, magnetic lasso, and retouching audit — 2026-12-21
+
+### Files inspected
+
+- crates/ui-egui/src/tools/crop_ui.rs
+- crates/ui-egui/src/tools/crop_mode.rs
+- crates/ui-egui/src/tools/crop_mode/tests.rs
+- crates/ui-egui/src/tools/perspective_crop_ui.rs
+- crates/ui-egui/src/tools/lasso_ui.rs
+- crates/ui-egui/src/tools/lasso_ui/tests.rs
+- crates/ui-egui/src/tools/magnetic_lasso_ui.rs
+- crates/ui-egui/src/tools/magnetic_lasso_ui/tests.rs
+- crates/ui-egui/src/tools/retouch_ui.rs
+- crates/ui-egui/src/tools/retouch_ui/tests.rs
+
+### Crop and Perspective Crop
+
+- Crop supports default and Classic modes, frame drawing/movement/resize/rotation, ratio constraints, straighten, keyboard nudges, frame history, and document-scoped pending state.
+- Default mode maps gestures into view/image movement while keeping the crop frame upright; Classic mode moves/rotates the frame. Crop hit-testing and geometry reject non-finite/degenerate input in the inspected paths.
+- Perspective Crop supports a four-corner quadrilateral, convexity validation, edge/corner editing, grid overlay, W/H sizing, commit/cancel, and document-switch cleanup.
+- Existing crop-mode tests exercise camera/frame synchronization, snapping, undo/redo, keyboard behavior, mode switching, straighten, zoom/pan during resize, document switching, and degenerate input. Perspective Crop tests cover drawing, moving corners, commit sizing, options-bar W/H swap, scrolling at canvas edges, temporary zoom, and document switching.
+
+### Lasso and Magnetic Lasso
+
+- Lasso supports freehand and polygonal segments, modifier-driven add/subtract intent, vertex undo, close/cancel, selection dragging, Freeform Pen handoff, and document-owned drafts.
+- Phone behavior intentionally keeps an outline open across finger lifts; a floating 44px action bar provides close, undo-last-piece, and cancel. Pinch/pan can leave the outline open without accidentally closing it.
+- Magnetic Lasso traces the visible composite where applicable, supports fastening frequency/width, stylus pressure when enabled, freehand/straight segments, close/cancel, and batched pointer movement with bounded stepping.
+- Existing UI tests exercise actual canvas pointer flow, phone finger-lift behavior, pinch, close/cancel, keyboard undo, edge snapping, modifier segments, pressure settings, tool/document switching, and hostile input.
+
+### Retouch and smart-selection tools
+
+- The retouch module routes brush-like strokes through engine commands and handles clone/healing source offsets, pattern-stamp phase, paint targets, and error reporting.
+- Remove-after-each-stroke queues preserve each stroke's brush settings and original document/layer/channel/paint target; pending work is cancelled if the tool/target changes, and failed commits keep the queued strokes available for retry.
+- Patch and Content-Aware Move bind their drag to the document pressed on, hide/restore selection previews only when appropriate, constrain Shift drags, and clamp offsets to the canvas.
+- Options bars include touch-height sizing, Mixer Brush controls, Remove queue actions, Patch modes, sample-layer settings, clone/healing settings, and Content-Aware Move transform controls.
+- Existing tests cover Clone/Healing/Pattern Stamp, brush opacity/flow, layer masks, sample-all behavior, object selection fallbacks, Mixer Brush, Patch and Content-Aware Move, Remove queue lifetime/retry, Red Eye, Art History, and History Brush.
+
+### Findings and unresolved verification
+
+- No definite source defect was established in the inspected paths, so no behavior change was made merely to create a code diff.
+- These files contain substantial UI-harness tests, but this pass did not execute them. No Android touch device, stylus, low-memory device, or full CI run was available in this pass.
+- Still required: verify touch target geometry on narrow phone layouts; test crop/perspective crop with long drags and multitouch transitions; test Magnetic Lasso edge tracing on high-resolution and noisy manga pages; measure retouch operations on large layers and low-memory devices; validate smart-selection engine result quality separately from UI wiring.
+- A GitHub Actions lookup for the documentation commit returned no push workflow runs. This does not constitute a test pass.
+
+### Next audit slice
+
+1. Inspect Brush/Pencil/Eraser and shared stroke sampling, pressure, spacing, stabilizer, symmetry, and brush preset wiring.
+2. Inspect Gradient, Fill, Eyedropper, Paint Bucket, and color/profile interactions.
+3. Inspect vector/pen/direct-selection and shape stroke/gradient options end-to-end.
+4. Continue mapping every toolbar and menu command to its implementation and tests, then execute focused tests and CI before any final completion claim.
