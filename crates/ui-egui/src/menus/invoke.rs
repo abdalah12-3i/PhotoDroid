@@ -669,6 +669,9 @@ fn invoke_view_command(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p
             Some(crate::guide_select::delete_selected(app).and_then(|done| if done { Ok(Value::Null) } else { Err("No guide is selected".to_string()) }))
         }
         "view.rulers" | "view.show.grid" | "view.show.guides" | "view.snap" | "view.lockGuides" => {
+            if !params.is_null() && !params.is_object() {
+                return Some(Err("params must be an object".into()));
+            }
             let extras = &mut app.ui.extras;
             let slot = match id {
                 "view.rulers" => &mut extras.rulers,
@@ -677,7 +680,12 @@ fn invoke_view_command(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p
                 "view.snap" => &mut extras.snap,
                 _ => &mut extras.lock_guides,
             };
-            *slot = !*slot;
+            let next = match params.get("on") {
+                None | Some(Value::Null) => !*slot,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Some(Err("on must be a boolean".into())),
+            };
+            *slot = next;
             let enabled = *slot;
             if id == "view.show.grid" && enabled {
                 app.ui.view.extras = true;
