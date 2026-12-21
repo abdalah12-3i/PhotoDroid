@@ -105,7 +105,7 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 }
 
 fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 fn fields(v: Value) -> Map<String, Value> {
@@ -118,6 +118,9 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     let a = &mut app.ui.analysis;
     match id {
         "window.panel.measurementLog" | "window.panel.notes" => {
+            if !params.is_null() && !params.is_object() {
+                return Some(Err("params must be an object".into()));
+            }
             let slot = if id.ends_with("measurementLog") { &mut a.measurement_log } else { &mut a.notes };
             *slot = match params.get("show") {
                 None | Some(Value::Null) => !*slot,
