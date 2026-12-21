@@ -117,10 +117,13 @@ pub fn sticky_mods(app: &PhotocraftApp, mut m: egui::Modifiers) -> egui::Modifie
 }
 
 fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 fn optional_bool(p: &Value, key: &str) -> Result<Option<bool>, String> {
+    if !p.is_null() && !p.is_object() {
+        return Err("params must be an object".into());
+    }
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
