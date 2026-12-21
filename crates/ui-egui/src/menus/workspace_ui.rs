@@ -750,6 +750,7 @@ mod tests {
         let (mut app, ctx) = app();
         let before_shell = app.ui.shell.clone();
         for params in [
+            json!("bad"),
             json!({"show": "yes"}),
             json!({"alt": 1}),
             json!({"shift": []}),
