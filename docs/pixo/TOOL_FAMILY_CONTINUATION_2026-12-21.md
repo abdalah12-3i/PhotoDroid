@@ -765,3 +765,49 @@ Findings:
 - Verify Navigator GPU fallback and cache invalidation across edits, masks, channels, adjustment previews, document switches and GPU loss; validate touch drag targets.
 - Trace Hand/Pan and canvas navigation gestures, including spacebar handoff, pinch, rotate, scroll, rulers and zoom, through the actual phone layout.
 - Full menu-command parity and remaining file/document tool audits are still outstanding. No behavioral code change was justified by this source-only review; no tests/build/CI/APK/device checks were performed.
+
+
+## File I/O, document open/save/export, clipboard and drag-and-drop — 2026-12-21
+
+Branch: `pixo-dev`. This pass inspected source and existing test inventory; it did not execute tests, builds, CI, APK installation or device checks.
+
+### Open/import and document lifecycle
+Inspected:
+- `crates/engine/src/cmd/file_cmds.rs`
+- `crates/engine/src/cmd/file_cmds/open.rs`
+- `crates/engine/src/cmd/file_cmds/save.rs`
+- `crates/engine/src/cmd/file_cmds/export.rs`
+- `crates/engine/src/cmd/file_cmds/paths.rs`
+- `crates/ui-egui/src/app/files.rs`
+- `crates/ui-egui/src/file_open.rs`
+- `crates/ui-egui/src/file_dialog.rs`
+
+Findings:
+- File command routing covers Open/Open As, Revert, Close All/Others, Save a Copy, Place Embedded/Linked, File Info, batch/automation, Load Files into Stack, and layer exports. Native filesystem commands are explicitly unavailable on wasm; byte-based open/place paths remain available.
+- The shared import path performs an allocation checkpoint, delegates format dispatch to `photocraft_io::import_for_open`, maps I/O errors, and refuses preview-only imports outside the interactive Open warning path. PSD/PSB recovery warnings and source-read-only provenance are explicitly tracked.
+- Revert reloads the saved source and replaces document content as a history edit while preserving document identity and tab name; saved revision is updated after reload.
+- Open Recent is preference-backed, de-duplicated, capped to 100, and invalidates thumbnail-cache entries on add/remove/eviction/clear.
+- File dialogs are asynchronous and non-blocking, with one pending dialog at a time and distinct desktop path, web byte-content, save-target and unavailable replies.
+- File reads are bounded through the format crate. Writes use atomic temp-file/fsync/rename semantics so a failed save does not overwrite the prior file.
+
+### Save/export and supported formats
+- Save options explicitly model JPEG quality/format, TIFF layers/compression/transparency/pyramid, Targa/DPX depth, DDS compression/mipmaps, PSD previews/merged compatibility image, and optional full-size .pcraft composite.
+- Layer export writes one top-level layer per file, reports skipped layers with reasons, and shares its byte-writing implementation with automation to avoid divergent output behavior.
+- The IO crate documents PSD/PSB import/export with retained unmodelled tagged blocks, layered TIFF, ORA import/export, PDN import, KRA/KRZ import, XCF read-only import, Affinity import (including preview-only fallback), camera RAW development, and codec-backed flat formats. Flat exports necessarily lose document structures and should be treated differently from layered formats.
+- Export As UI exposes PNG, JPG, WebP, TIFF, TGA, ICO and JPEG XL in the inspected dialog source, with validated remembered settings. This is a UI inventory, not proof every encoder is available on every target or every format round-trips losslessly.
+
+### Clipboard and drag/drop
+- OS SVG clipboard import retains original SVG bytes plus a raster mirror; failed reads/imports leave the previous clipboard intact. SVG clipboard paste supports explicit pixel/path/shape modes with validation of destination type, channel/mask targeting, coordinates, size and editable-path constraints.
+- Window file drops distinguish canvas (place as layer), tab strip (open tabs) and elsewhere (normal open). Canvas drops retain the destination document identity and queue pending placements; browser byte drops have explicit queue-count and total-byte bounds.
+- Place operations support background jobs. Existing tests cover equivalence between background and inline placement at multiple bit depths, linked-source retention, byte-based dropped files, cancellation without document mutation, and refusal/discard behavior when the destination changes while a job runs.
+- The inspected clipboard and drop paths contain explicit guards for stale state and memory pressure; practical OS clipboard interoperability and multi-file touch workflows still require runtime checks.
+
+### Remaining verification
+- Inspect the complete save/open UI callback paths and platform-specific picker implementations, including Android SAF/content URI behavior and Android activity intent delivery.
+- Run file command, save identity, PSD open/recovery, export dialog, clipboard, file dialog, drop queue and place-job tests.
+- Exercise save/reopen and round trips for PSD/PSB, layered TIFF, ORA, .pcraft, PNG/JPEG/WebP/JXL, and document features that may be flattened or retained only as tagged blocks.
+- Validate linked Smart Object relinking/missing-source behavior, overwrite/collision handling, atomic-write failure recovery, large-file memory admission, and export cancellation/progress.
+- Verify Android file picker, share/open intents, content URI permissions, external storage access, clipboard and drag/drop on real devices; source inspection alone does not establish Android runtime support.
+- Hand/Pan and remaining canvas gesture routing plus exhaustive menu-command parity remain outstanding.
+
+No reproducible defect was established in this source-only pass, so no behavioral code change was made. Tests and runtime checks remain unexecuted; the full audit is still in progress.
