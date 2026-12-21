@@ -643,3 +643,65 @@ Findings:
 - Check text rendering and editing on low-memory Android hardware, especially font-scan startup, large multi-run layers and documents with many text layers.
 - Verify save/reopen and PSD/PSB round trips for text styles, paragraph direction, vertical text, path text, Warp Text, font variations and missing-font replacement.
 - No tests, CI, build, APK or physical-device checks were performed in this pass.
+
+
+## Layers, masks, smart objects, adjustments, channels, and history — 2026-12-21
+
+Branch: `pixo-dev`
+Scope: source and test-inventory inspection only. No test, build, CI, APK, or device execution was performed.
+
+### UI sources inspected
+- `crates/ui-egui/src/panels/layers.rs`
+- `layer_tree_ui.rs` and `layer_tree_ui/tests.rs`
+- `layer_props_ui.rs`
+- `mask_props_ui.rs`
+- `mask_thumbs_ui/tests.rs`
+- `layer_filter_ui.rs`, `attribute.rs`, `effect.rs`, `group.rs`, `find.rs` and their test modules
+- `channels_panel.rs` and `channels_panel/tests.rs`
+- `history.rs`
+- `adjust_ui.rs`
+
+### Engine and compositor sources inspected
+- `crates/engine/src/cmd/layer_mask_props_cmds.rs`
+- `layer_multi_cmds.rs` and its align/moves/selection/structure modules
+- `smart_cmds.rs` and `smart_cmds/tests.rs`
+- `adjust_cmds.rs` and `adjust_cmds/tests.rs`
+- `channel_cmds.rs` and `channel_cmds/tests.rs`
+- `crates/compose/src/masks.rs`
+- `crates/compose/src/adjust.rs`
+
+### Findings — Layers and masks
+- Layers panel exposes blend mode, opacity, Fill, lock controls and multi-layer targeting. The simple lock toggle converts Background to a normal layer; otherwise it clears existing locks or applies Lock All. Multi-selection excludes Background from changes in the inspected path.
+- Layer tree rows are generated top-to-bottom with nested group children. Closed groups hide descendants unless a filter mode explicitly requests showing matches; group disclosure state is stored on the group and is documented as a view change without a history step.
+- Layer Properties includes content-bound transform fields, alignment/distribution and kind-specific sections. Pixel-mask Properties expose density, feather and enabled state through engine commands; vector-mask targeting is distinct from pixel-mask targeting.
+- Mask compositor builds an effective mask from pixel and vector masks, applies feathering and caches results. Cache retention is bounded by entry count and accounted pixel bytes; in-flight work can be shared for identical cold masks.
+- Existing UI tests cover group tree pointer interactions, mask thumbnails, link chains, red-X state, layer mask channel representation and channel thumbnail aspect ratio. These tests were inspected, not run.
+
+### Findings — Layer filters and structural operations
+- Layers filter criteria include Kind, Name, Effect, Mode, Attribute, Color, Smart Object, Artboard and Group. Criteria are stored in UI state; smart-object missing-link filtering consults session link state.
+- Filtered tree behavior is explicit: most active filters reveal matching descendants in closed groups, while Group filtering preserves group open/closed state.
+- Engine multi-layer commands cover selection, alignment/distribution, link, merge, group, reverse, lock, rename, duplicate, delete and visibility. Structural changes are documented as history operations; selection itself is UI/document-state selection and does not create a history step.
+- Layer drag/drop, transfer and effect-row support exist as separate UI modules in the repository tree; full pointer-by-pointer audit of every drop target remains outstanding.
+
+### Findings — Smart Objects and Smart Filters
+- Smart Objects preserve embedded source bytes or linked source paths, transforms and a stack of smart filters. The engine owns rerendering and caches source, placed and intermediate filter stages to reuse common stack prefixes.
+- Filter output is blended using filter blend mode/opacity and a filter mask. Tests include alpha preservation and interpolation across sample depths, filter-mask painting, selection behavior, source flattening, SVG profile handling and stack-cache behavior.
+- The source comments describe PSD placed-layer preservation and export mapping for embedded sources, smart filters and filter masks. This is implementation documentation, not a verified round-trip result in this pass.
+- Linked-file availability, missing-link relink flows, nested smart-object editing and large-stack performance still require runtime and file round-trip validation.
+
+### Findings — Adjustments
+- Adjustment layers are evaluated by the compositor; the adjustment module covers tone, channels and colour operations. The engine also exposes destructive adjustments including Shadows/Highlights, Replace Color, Match Color and HDR Toning.
+- The inspected adjustment tests cover multiple colour modes and sample depths, parameter validation, no-pixel enablement, adjustment-layer creation, adjustment-brush masks, one-step undo/redo, and selective-colour properties.
+- Adjustment Brush creates or reuses an adjustment layer with a mask and preserves the user's selection in the inspected tests. First brush stroke and layer creation are expected to form one undo step.
+- The adjustment UI includes Color Lookup LUT selection; file input is decoded as UTF-8 before being passed to the engine. LUT parsing/error behavior and platform picker completion still need execution and platform checks.
+
+### Findings — Channels and History
+- Channels panel represents composite, colour, alpha/spot and Quick Mask rows, with a temporary selected-layer mask row. It routes channel operations through engine commands and supports drag-to-footer actions for duplicate, delete and load-as-selection.
+- Channel engine tests cover save/load selection with replace/add/subtract/intersect, inversion, transparency/composite/colour/mask sources, channel creation/duplication/rename/reorder/delete, visibility/target state and depth handling. Tests also assert that view-only targeting does not add history and that deleting an earlier channel preserves the surviving target.
+- History panel reads undo/redo entries and supports selecting history states, source selection and drag-to-trash behavior. Full history options, snapshot/source semantics and multi-document transitions still need complete command-to-UI tracing.
+
+### Risks and next verification
+- No reproducible defect was established from this source inspection, so no behavioral code change was made.
+- Tests listed above exist in source but were not executed. No claims of passing tests, build, CI, APK install or device verification are made.
+- Remaining checks: run focused layer/mask/smart/adjustment/channel/history suites; exercise layer drag/drop and effect reordering; test mask density/feather and vector-mask composition; validate linked/missing Smart Objects and PSD/PSB round trips; test channel and history behavior through save/reopen; measure cache and adjustment memory use on large canvases and low-memory Android.
+- Next audit slice: filter/effect tool families and their menu invocation paths, remaining document/navigation tools, then command-to-menu parity. Full audit is still in progress.
