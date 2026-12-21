@@ -93,6 +93,9 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     if !handles(id) {
         return None;
     }
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("params must be an object".into()));
+    }
     let want = match params.get("show") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(value)) => Some(*value),
