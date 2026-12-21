@@ -496,3 +496,68 @@ Remaining checks:
 - No reproducible defect was confirmed in this source-only pass; no speculative code changes were made.
 - No tests, build, CI, APK, export workflow, or device interaction was executed.
 - Next audit target: remaining paint/filter tools and their engine commands, then finish command/menu parity and execute the focused test matrix.
+
+
+## Retouching and selection-tool continuation — 2026-12-21
+
+### Retouch family inspected
+
+Files inspected:
+- `crates/ui-egui/src/tools/retouch_ui.rs`
+- `crates/ui-egui/src/tools/retouch_ui/tests.rs`
+- `crates/engine/src/cmd/retouch_cmds.rs`
+- `crates/engine/src/cmd/retouch_cmds/tests.rs`
+- `crates/engine/src/cmd/retouch_cmds/clone.rs`
+- `crates/engine/src/cmd/retouch_cmds/heal.rs`
+- `crates/engine/src/cmd/retouch_cmds/patch.rs`
+- `crates/algo/src/retouch.rs`
+- `crates/paint/src/retouch.rs`
+- `crates/algo/src/blur.rs`
+- `crates/algo/src/blur2.rs`
+- `crates/algo/src/sharpen.rs`
+- `crates/compose/src/effects/blur.rs`
+
+Findings:
+- The options/gesture layer routes Blur, Sharpen, Smudge, Dodge, Burn and Sponge through distinct engine commands. Their shared dab-parameter builder supplies the tool-specific options: strength/sample-all, protect-detail, finger-painting, tonal range/exposure/protect-tones, and sponge mode/vibrance.
+- Alt temporarily swaps Dodge↔Burn and Blur↔Sharpen without changing the selected tool. UI tests explicitly assert both the swap and the command emitted on stroke completion.
+- The engine registers the six commands separately and routes them through the common sequential-dab path. The dab renderer edits a working region sequentially (so later dabs observe earlier dabs), then mixes the result back using stroke opacity and the active selection.
+- Retouch strokes have an explicit maximum coverage budget (67,108,864 pixels), with an early estimate and a second bound based on the rendered dab extent before allocating the dense coverage buffer. This is a meaningful protection against pathological large strokes, not proof that every device memory profile is safe.
+- The paint layer documents and implements selection-weighted mixing and transparency-lock handling. Its tests include sequential dab behavior, selection boundaries, smudge colour movement, transparency-edge behavior and a bit-for-bit smudge reference comparison.
+- Pixel kernels cover Dodge/Burn tonal ranges and tone protection, Sponge saturation/vibrance, local blur and local sharpen. Algorithm tests include variance changes and transparent-colour handling; blur/sharpen also have dedicated algorithm modules and exact/FFT paths.
+- The retouch UI test inventory checks that only Clone Stamp and Healing Brush wrap in Pattern Preview, Alt tool swaps, and brush opacity/flow effects. Additional command and integration tests exist for exact blur/sharpen behavior and retouch command validation.
+- Source review did not establish a concrete defect requiring a behavioral code change. These tests were inspected, not executed.
+
+### Selection family inspected
+
+Files inspected:
+- `crates/ui-egui/src/tools/lasso_ui.rs`
+- `crates/ui-egui/src/tools/lasso_ui/tests.rs`
+- `crates/ui-egui/src/tools/magnetic_lasso_ui.rs`
+- `crates/ui-egui/src/tools/magnetic_lasso_ui/tests.rs`
+- `crates/ui-egui/src/tools/magnetic_lasso_ui/caps_lock_cursor_tests.rs`
+- `crates/ui-egui/src/canvas/selection.rs`
+- `crates/ui-egui/src/marquee_tests.rs`
+- `crates/ui-egui/src/tools/retouch_ui.rs` (Quick Selection and Object Selection routes/options)
+- `crates/engine/src/cmd/selection_cmds.rs`
+- `crates/algo/src/selection.rs`
+- `crates/algo/src/selection/lasso.rs`
+- `crates/algo/src/selection/marquee.rs`
+- selection command test modules: color-range performance/window, Magic Wand parameter and outside-seed, selection-brush mode, polygon-selection mode, lasso input validation, and modify-window tests.
+
+Findings:
+- Freehand Lasso supports mixed freehand and modifier-driven straight segments, captures selection intent at the initial press, and on phone layout keeps an unfinished outline open across finger lifts. The floating controls support finish, undo-last-piece and cancel; pinch gestures are accounted for separately.
+- Magnetic Lasso maintains a document snapshot for edge tracing, snaps/fastens points according to width/contrast/frequency, supports pressure-sensitive width when a stylus sample exists, and exposes freehand segments. Its UI tests exercise edge tracing, closure, straight/freehand segments, point removal and selection result.
+- Rectangular and Elliptical Marquee tests cover modifier capture, square/circle constraints, fixed-size mode, centered drawing, pixel snapping, rotated views, live-preview/commit parity, single-row/column selections, add/subtract/intersect and deselection behavior.
+- The engine selection command module validates explicit combine modes (replace/add/subtract/intersect) rather than silently accepting malformed values in the checked path. Selection masks are grayscale coverage surfaces, with algorithms for anti-aliased lasso, marquee, combining, inverse/modify, morphology and color-range/flood selection.
+- Quick Selection routes brush-like point strokes to `select.quick`; Object Selection supports Object Finder clicks or Quick Selection fallback, and rectangular object selection through `select.object`. Both expose selection-combine modes and Sample All Layers; Select Subject is routed through a shared helper.
+- Canvas selection handling distinguishes moving the outline from moving/floating selected pixels, with separate command paths and visual cursor states.
+- Source and test inventory are substantial, but this pass did not run them. No verified runtime defect was identified, so no speculative behavior changes were made.
+
+### Remaining verification gaps
+
+- Run focused retouch and selection UI/engine/algo tests; record exact commands, results and any failures.
+- Exercise sequential dab tools with stylus pressure, finger input, narrow phone layout, large canvases and low-memory Android constraints. Confirm preview/commit parity and sample-all behavior across adjustment/hidden/locked layers.
+- Verify Quick Selection/Object Selection/Select Subject segmentation quality and responsiveness on representative real images; source presence alone does not establish selection quality.
+- Verify Magic Wand, Color Range, Quick Selection, Object Selection, Lasso, Magnetic Lasso and both Marquees through complete toolbar → gesture → command → saved/reopened document paths.
+- Continue with the remaining tool families and reconcile submenu commands against actual command registration/invocation.
+- No tests, CI, build, APK or physical-device checks were run in this pass. Do not mark these items as test-run or device-verified.
