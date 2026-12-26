@@ -811,3 +811,59 @@ Findings:
 - Hand/Pan and remaining canvas gesture routing plus exhaustive menu-command parity remain outstanding.
 
 No reproducible defect was established in this source-only pass, so no behavioral code change was made. Tests and runtime checks remain unexecuted; the full audit is still in progress.
+
+
+## Hand/Pan, touch navigation and Android picker follow-up — 2026-12-26
+
+Branch: `pixo-dev`. This is a source audit only; no tests, Android build, CI run, APK install or physical-device interaction was performed.
+
+### Hand/Pan and navigation source reviewed
+Inspected:
+- `crates/ui-egui/src/canvas/drag.rs`
+- `crates/ui-egui/src/canvas/gesture.rs`
+- `crates/ui-egui/src/canvas/tool_input.rs`
+- `crates/ui-egui/src/canvas/wheel_nav.rs`
+- `crates/ui-egui/src/canvas/rotate_view.rs`
+- `crates/ui-egui/src/canvas/zoom_hold.rs`
+- `crates/ui-egui/src/canvas/scroll_all_windows.rs`
+- `crates/ui-egui/src/canvas/tool_cursor/hand.rs`
+- `crates/ui-egui/src/canvas/canvas_tool_menu/hand_menu_entries_tests.rs`
+- `crates/ui-egui/src/input/touch_twins.rs`
+
+Findings:
+- Hand tool menu intentionally exposes Fit on Screen, 100%, 200% and Print Size; tests assert the exact menu and that zoom menu remains unchanged, and these view actions do not add document history.
+- Hand cursor has separate open/closed hand shapes; platform-specific cursor mapping is documented.
+- Hand's Scroll All Windows behavior is isolated in `scroll_all_windows.rs`, including Shift override, per-view zoom/rotation preservation, overscroll clamping and glide choice. Extensive unit tests exist for main view, document windows, floating/docked views and dialog overlay cases.
+- Wheel navigation distinguishes pan, continuous zoom and snap zoom; supports trackpad pinch with preference gating, Windows precision touchpad compatibility, animated zoom and finite-input checks.
+- Rotate View is camera-only, handles trackpad Rotate events and optionally touch multi-gesture rotation when gestures are enabled. Zoom hold has frame-rate-independent behavior and pointer anchoring.
+- Gesture state stores document-space points, modifiers, selection movement mode and document ownership; stale vector gestures are cancelled rather than committed against another target.
+- Browser pointer/touch duplicate events are filtered by `touch_twins`; tests cover repeated taps and quick double taps.
+- These tests establish intended source behavior only; Android touch hardware, palm rejection, stylus pressure/tilt, multi-touch interactions, narrow-device hit targets, frame pacing and low-memory performance remain unverified.
+
+### Android open/save and SAF follow-up
+Inspected:
+- `android/app/src/main/java/IA/photodroid/PhotoCraftActivity.java`
+- `android/app/src/main/java/IA/photodroid/PointerInputDispatch.java`
+- `apps/photocraft-android/src/intake.rs`
+- `apps/photocraft-android/src/platform.rs`
+- `apps/photocraft-android/src/protocol.rs`
+- `apps/photocraft-android/src/shell.rs`
+- `android/tests/pointer_input_dispatch_test.sh`
+- `android/tests/user_folders_test.sh`
+
+Findings:
+- Android uses Storage Access Framework `ACTION_OPEN_DOCUMENT`, `ACTION_CREATE_DOCUMENT` and `ACTION_OPEN_DOCUMENT_TREE`; Save As retains a URI grant and returns a document-scoped virtual save target to the Rust exporter.
+- The picker bridge can pass a file descriptor or copy provider content to app cache; the Rust intake reader runs off the UI thread and attempts a bounded up-front allocation from the provider size hint.
+- User folder access is scoped to the PhotoDroid folder through a persisted SAF tree grant; the inspected comments explicitly avoid broad all-files permission.
+- NativeActivity pointer dispatch requests unbuffered pointer events on attached API 30+ decor views. Existing host scripts test the pointer-dispatch policy and user-folder path policy, but are not device simulations.
+- Android shell selects phone layout and applies window insets; this is not proof every panel/dialog is usable on small screens.
+
+### Outstanding items before the checklist can be closed
+- Trace Android incoming share/open intents and lifecycle restoration, not just the in-app picker callbacks.
+- Run the two Android host policy scripts and relevant Rust test suites; record actual results.
+- Inspect complete Hand pointer routing and flick/glide panning implementation, then exercise on a touch device.
+- Run the menu parity generator and reconcile every catalog item against live handlers/engine commands; inventory numbers alone are not completion.
+- Finish remaining unreviewed tool families and filter command registration/preview/commit parity.
+- Run Android build workflow, retrieve APK artifact, install and test on a real device; measure memory/performance on constrained hardware.
+
+No verified behavioral defect was established in this pass, so no runtime behavior was changed. The audit and verification checklist remains open.
