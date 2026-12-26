@@ -25,19 +25,51 @@ fn place_embedded_enablement_does_not_require_native_doc() {
             }
             for native_filesystem in [false, true] {
                 let native_doc = native_filesystem && has_doc;
+                let embedded_enabled = !cfg!(target_os = "android") && has_doc && has_picker;
+                let linked_enabled = !cfg!(target_os = "android") && native_doc;
                 assert_eq!(
                     is_enabled_with_engine(&app, "file.placeEmbedded", || native_doc),
-                    Some(has_doc && has_picker),
+                    Some(embedded_enabled),
                     "Place Embedded: doc={has_doc}, picker={has_picker}, native_doc={native_doc}"
                 );
                 assert_eq!(
                     is_enabled_with_engine(&app, "file.placeLinked", || native_doc),
-                    Some(native_doc),
-                    "Place Linked must retain the engine's native_doc guard"
+                    Some(linked_enabled),
+                    "Place Linked must retain the engine's native_doc guard where the picker supports it"
                 );
             }
         }
     }
+}
+
+#[cfg(target_os = "android")]
+#[test]
+fn android_disables_file_menu_routes_the_saf_adapter_cannot_answer() {
+    let (app, _) = app_with(1);
+    for id in [
+        "file.placeEmbedded",
+        "file.placeLinked",
+        "file.openAs",
+        "file.openAsSmartObject",
+        "file.openExrParts",
+        "file.import.videoFramesToLayers",
+        "file.import.variableDataSets",
+        "file.import.notes",
+        "file.scripts.browse",
+        "file.scripts.loadFilesIntoStack",
+        "file.scripts.statistics",
+    ] {
+        assert_eq!(is_enabled_with_engine(&app, id, || true), Some(false), "{id}");
+    }
+}
+
+#[test]
+fn image_assets_is_live_but_disabled_until_generator_preference_is_enabled() {
+    let (mut app, _) = app_with(1);
+    assert!(is_live("file.generate.imageAssets"), "the engine command is implemented");
+    assert!(!crate::menus::is_enabled(&app, "file.generate.imageAssets"), "Generator is opt-in");
+    app.run("prefs.set", json!({"path": "plugIns.generatorEnabled", "value": true})).unwrap();
+    assert!(crate::menus::is_enabled(&app, "file.generate.imageAssets"));
 }
 
 #[test]
@@ -60,6 +92,27 @@ fn data_sets_as_files_dialog_respects_target_platform() {
         assert!(matches!(res, Some(Err(msg)) if msg.contains("unavailable on the web")));
     } else {
         assert!(matches!(res, Some(Ok(v)) if v.get("dialog").is_some()));
+    }
+}
+
+#[test]
+fn view_toggle_commands_reject_malformed_on_values_without_changing_state() {
+    let (mut app, ctx) = app_with(1);
+    for id in [
+        "view.show.layerEdges",
+        "view.snapTo.grid",
+        "view.extras",
+        "view.flipHorizontal",
+        "view.pixelAspectRatioCorrection",
+        "view.patternPreview",
+        "view.pixelArtPreview",
+        "type.languageOptions.middleEasternAndSouthAsianComposer",
+    ] {
+        let before = checked(&app, id);
+        for value in [json!("bad"), json!("yes"), json!(1), json!([])] {
+            assert!(menu(&mut app, &ctx, id, json!({"on": value.clone()})).is_err(), "{id}: {value}");
+            assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
+        }
     }
 }
 
@@ -1184,6 +1237,43 @@ fn every_arranged_tile_has_rulers() {
         }
     }
     assert!(labels[0] > 0 && labels[1] > 0, "ruler labels per tile: {labels:?}");
+}
+
+#[test]
+fn open_as_uses_a_single_file_picker_and_executes_the_open_as_command() {
+    let dir = std::env::temp_dir().join(format!("photocraft-open-as-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("source.png");
+    let mut source = photocraft_engine::Session::new();
+    source.execute("file.new", json!({"width": 12, "height": 10, "background": "#4080c0"})).unwrap();
+    source.execute("file.saveACopy", json!({"path": path.to_string_lossy()})).unwrap();
+
+    let (show, asked) = crate::file_dialog::fake(vec![Some(crate::file_dialog::FileDialogAnswer::Paths(vec![
+        path.to_string_lossy().into_owned()
+    ]))]);
+    let (mut app, ctx) = app_with(0);
+    app.services.file_dialog = Some(show);
+    assert_eq!(menu(&mut app, &ctx, "file.openAs", json!({})).unwrap()["fileDialog"], "open");
+    app.poll_file_dialog(&ctx, None);
+
+    assert!(matches!(
+        asked.borrow().as_slice(),
+        [crate::file_dialog::FileDialogRequest::Open { multiple: false, .. }]
+    ));
+    assert_eq!(app.session.documents().len(), 1);
+    let opened = app.session.active().unwrap();
+    assert_eq!(opened.doc.name, "source.png");
+    assert_eq!(opened.path.as_deref(), Some(path.to_string_lossy().as_ref()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn file_info_dialog_reports_engine_errors_instead_of_silently_disappearing() {
+    let (mut app, ctx) = app_with(0);
+    assert!(matches!(
+        front(&mut app, &ctx, "file.fileInfo", &json!({})),
+        Some(Err(error)) if !error.is_empty()
+    ));
 }
 
 #[test]

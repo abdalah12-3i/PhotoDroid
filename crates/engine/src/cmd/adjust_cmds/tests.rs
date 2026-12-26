@@ -135,6 +135,97 @@ fn disabled_without_pixels() {
 }
 
 #[test]
+fn adjustment_brush_layer_starts_with_hidden_mask_without_consuming_selection() {
+    let mut s = session(8, "rgb");
+    s.execute("select.rect", json!({"x": 1, "y": 1, "width": 2, "height": 2})).unwrap();
+    let before = doc(&s).selection.clone().unwrap();
+    let result = s.execute("layer.newAdjustmentLayer.invert", json!({"__brushMask": true})).unwrap();
+    let id = photocraft_doc::LayerId(result["layer"].as_u64().unwrap());
+    let layer = doc(&s).layer(id).unwrap();
+    let mask = layer.mask.as_ref().expect("Adjustment Brush layer has a mask");
+    assert_eq!(mask.surface.sample_channel(1, 1, 0), 0.0, "new adjustment mask starts hidden");
+    assert_eq!(doc(&s).selection.as_ref(), Some(&before), "creating the brush layer preserves the user's selection");
+}
+
+#[test]
+fn adjustment_brush_first_stroke_and_layer_creation_are_one_undo_step() {
+    let mut s = session(8, "rgb");
+    let initial_layers = doc(&s).layers.len();
+    s.execute("adjustment.brush", json!({
+        "kind": "brightnessContrast",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0
+    })).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let id = s.active().unwrap().active_layer.unwrap();
+    assert!(doc(&s).layer(id).unwrap().mask.as_ref().unwrap().surface.sample_channel(12, 12, 0) > 0.9);
+
+    // One Undo removes both the newly-created adjustment layer and its first painted dab.
+    assert!(s.undo());
+    assert_eq!(doc(&s).layers.len(), initial_layers);
+    assert!(s.redo());
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let restored = s.active().unwrap().active_layer.unwrap();
+    assert!(doc(&s).layer(restored).unwrap().mask.as_ref().unwrap().surface.sample_channel(12, 12, 0) > 0.9);
+}
+
+#[test]
+fn adjustment_brush_paints_and_reuses_the_active_adjustment_mask() {
+    let mut s = session(8, "rgb");
+    let initial_layers = doc(&s).layers.len();
+    let stroke = json!({
+        "kind": "brightnessContrast",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0
+    });
+    s.execute("adjustment.brush", stroke.clone()).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    let first_id = s.active().unwrap().active_layer.unwrap();
+    let first_mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(first_mask.surface.sample_channel(12, 12, 0) > 0.9);
+
+    // Properties-panel edits must survive subsequent strokes on the same layer.
+    s.execute("layer.setAdjustment", json!({"layer": first_id.0, "brightness": 42, "contrast": 18})).unwrap();
+    let before_adjustment = match &doc(&s).layer(first_id).unwrap().content {
+        LayerContent::Adjustment(adj) => adj.clone(),
+        other => panic!("expected adjustment layer, got {other:?}"),
+    };
+
+    // A second stroke on the same adjustment kind paints the same mask, not a new layer.
+    s.execute("adjustment.brush", json!({
+        "kind": "brightnessContrast",
+        "points": [[28.0, 12.0, 0.65]],
+        "size": 12.0,
+        "hardness": 0.8,
+        "opacity": 1.0
+    })).unwrap();
+    assert_eq!(doc(&s).layers.len(), initial_layers + 1);
+    assert_eq!(s.active().unwrap().active_layer, Some(first_id));
+    let mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(mask.surface.sample_channel(28, 12, 0) > 0.0);
+    match &doc(&s).layer(first_id).unwrap().content {
+        LayerContent::Adjustment(adj) => assert_eq!(adj, &before_adjustment, "brush stroke must preserve Properties edits"),
+        other => panic!("expected adjustment layer, got {other:?}"),
+    }
+
+    // Erase paints black into the mask, hiding the adjustment again.
+    s.execute("adjustment.brush", json!({
+        "kind": "brightnessContrast",
+        "points": [[12.0, 12.0, 1.0]],
+        "size": 12.0,
+        "hardness": 1.0,
+        "opacity": 1.0,
+        "erase": true
+    })).unwrap();
+    let mask = doc(&s).layer(first_id).unwrap().mask.as_ref().unwrap();
+    assert!(mask.surface.sample_channel(12, 12, 0) < 0.1);
+}
+
+#[test]
 fn selective_color_layer_and_destructive() {
     for depth in DEPTHS {
         for mode in ["rgb", "cmyk", "lab"] {
@@ -1061,4 +1152,42 @@ fn folder_luts_lists_lut_files_by_name() {
     assert_eq!(names, want);
     assert!(folder_luts("").is_empty());
     assert!(folder_luts(dir.path().join("missing").to_str().unwrap()).is_empty());
+}
+
+#[test]
+fn destructive_adjustments_reject_malformed_controls_without_editing() {
+    for (cmd, params) in [
+        ("image.adjustments.shadowsHighlights", json!({"shadowAmount": "80"})),
+        ("image.adjustments.replaceColor", json!({"fuzziness": "40"})),
+        ("image.adjustments.replaceColor", json!({"localized": "true"})),
+        ("image.adjustments.replaceColor", json!({"points": [[1, 2], ["bad", 3]]})),
+        ("image.adjustments.matchColor", json!({"neutralize": 1})),
+        ("image.adjustments.matchColor", json!({"source": "second"})),
+        ("image.adjustments.hdrToning", json!({"strength": "2"})),
+        ("image.adjustments.hdrToning", json!({"curve": [[0, 0], ["bad", 255]]})),
+        ("image.adjustments.hdrToning", json!({"curve": [[0, 0, 10]]})),
+    ] {
+        let mut s = session(8, "rgb");
+        let before = pixels(&s);
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(pixels(&s), before, "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}
+
+#[test]
+fn adjustment_brush_rejects_malformed_kind_erase_and_adjustment_payload_before_layer_creation() {
+    for params in [
+        json!({"points": [[4, 4]], "kind": 7}),
+        json!({"points": [[4, 4]], "erase": "yes"}),
+        json!({"points": [[4, 4]], "adjustment": "brightnessContrast"}),
+    ] {
+        let mut s = session(8, "rgb");
+        let layers = s.active().unwrap().doc.layers.len();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("adjustment.brush", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc.layers.len(), layers);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
 }

@@ -32,6 +32,21 @@ use crate::{PhotocraftApp, i18n, icons, menus, notices, panels, virtual_input};
 pub const PHONE_MAX_SIDE: f32 = 600.0;
 /// A touch target: 44 points, the smallest size the platforms recommend.
 const TOUCH: f32 = 44.0;
+/// Radius for a 44-point touch target around canvas handles.
+pub(crate) const PHONE_CANVAS_HANDLE_RADIUS: f64 = 22.0;
+
+/// Screen-space hit radius for small canvas handles.
+/// Keep mouse precision on desktop; give finger-driven controls a practical reach on phones.
+#[inline]
+pub(crate) fn canvas_hit_radius(phone_layout: bool, desktop_points: f64, phone_points: f64) -> f64 {
+    if phone_layout { phone_points } else { desktop_points }
+}
+
+/// A common finger-sized target for controls whose desktop hit box is smaller than a phone row.
+#[inline]
+pub(crate) fn touch_control_size(ctx: &egui::Context, desktop_points: f32) -> f32 {
+    if gestures_on(ctx) { TOUCH } else { desktop_points }
+}
 /// The top bar's height.
 pub(crate) const TOP_BAR: f32 = 48.0;
 /// The options row's height.
@@ -40,12 +55,13 @@ const OPTIONS_ROW: f32 = 44.0;
 const TOOL_STRIP: f32 = 56.0;
 
 /// The panel groups the sheet offers: the group, its icon and its name.
-const SHEET_GROUPS: [(Group, &str, &str); 5] = [
+const SHEET_GROUPS: [(Group, &str, &str); 6] = [
     (Group::Layers, "layers", "Layers"),
     (Group::History, "clock", "History"),
     (Group::Color, "palette", "Color & Swatches"),
     (Group::Properties, "sliders-horizontal", "Properties"),
     (Group::Navigator, "navigation", "Navigator"),
+    (Group::Brushes, "brush", "Brushes"),
 ];
 
 /// Does a window of this size get the phone layout? Its shorter side must be under
@@ -170,6 +186,7 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     menu(app, ui.ctx());
     donate_dialog(app, ui.ctx());
+    all_tools_dialog(app, ui.ctx());
 }
 
 /// Sanitizes raw touch and pointer events on the phone before `egui::Context::begin_pass` runs:
@@ -1164,6 +1181,13 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             ui.set_min_width(min_row_w);
                         }
                         ui.spacing_mut().item_spacing.x = 2.0;
+                        if icons::button(ui, "grid-3x3", TOUCH, is_set(ui.ctx(), all_tools_open_id()), "All Tools").clicked() {
+                            let ctx = ui.ctx().clone();
+                            let open = is_set(&ctx, all_tools_open_id());
+                            set_flag(&ctx, all_tools_open_id(), !open);
+                            if open { ctx.data_mut(|d| d.remove::<String>(all_tools_query_id())); }
+                            ctx.request_repaint();
+                        }
                         // The same slot keys as the desktop toolbar, so both remember the last tool used.
                         for (si, section) in sections.iter().enumerate() {
                             if si > 0 {
@@ -1375,6 +1399,7 @@ fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .exact_size(OPTIONS_ROW)
         .frame(Frame::NONE.fill(t.chrome).inner_margin(Margin::symmetric(6, 0)))
         .show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = TOUCH;
             // The desktop bar's separators: the strip is drawn between two rules.
             let r = ui.max_rect();
             if downward_strip_swipe(ui, r) {
@@ -1414,6 +1439,120 @@ fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 scroll_out.state.unclamped_offset().x,
             );
         });
+}
+
+
+fn all_tools_open_id() -> egui::Id {
+    egui::Id::unique("phone-all-tools-open")
+}
+
+fn all_tools_query_id() -> egui::Id {
+    egui::Id::unique("phone-all-tools-query")
+}
+
+/// Searchable catalogue of all visible tools on a phone; flyout long-press remains optional.
+fn all_tools_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    if !is_set(ctx, all_tools_open_id()) {
+        return;
+    }
+    // Use almost the whole phone display: tools flow across every available column,
+    // then continue vertically in a single scroll area.
+    let screen = ctx.content_rect();
+    let t = Tokens::get(ctx);
+    let mut query = ctx.data(|d| d.get_temp::<String>(all_tools_query_id())).unwrap_or_default();
+    let mut picked = None;
+    let mut close = false;
+    let margin = 6.0;
+    let panel_size = (screen.size() - vec2(margin * 2.0, margin * 2.0)).max(vec2(260.0, 280.0));
+    egui::Area::new(egui::Id::unique("phone-all-tools-dialog"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min + vec2(margin, margin))
+        .show(ctx, |ui| {
+            Frame::popup(ui.style())
+                .fill(t.dock)
+                .stroke(Stroke::new(1.0, t.separator))
+                .inner_margin(Margin::same(8))
+                .show(ui, |ui| {
+                    ui.set_min_size(panel_size);
+                    ui.set_max_size(panel_size);
+                    ui.horizontal(|ui| {
+                        ui.heading("All Tools");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            close = icons::button(ui, "x", TOUCH, false, "Close").clicked();
+                        });
+                    });
+                    let search_width = ui.available_width();
+                    ui.add_sized(
+                        vec2(search_width, TOUCH),
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text("Search tools…")
+                            .desired_width(search_width),
+                    );
+                    ui.add_space(4.0);
+
+                    let query_lower = query.trim().to_lowercase();
+                    let matching_tool_count = crate::state::Tool::ALL
+                        .iter()
+                         .filter(|tool| all_tools_search_matches(**tool, &query_lower))
+                        .count();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("{matching_tool_count} tools")).small().color(t.text_faint));
+                    });
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("phone-all-tools-scroll")
+                        .max_height((panel_size.y - 112.0).max(150.0))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // Ignore the toolbar's hidden list here: All Tools means every
+                            // supported editor tool, even when the compact strip is customized.
+                            let all_tools: &[String] = &[];
+                            let available_width = ui.available_width().max(200.0);
+                            let columns = all_tools_columns(available_width);
+                            for (section_index, section) in panels::visible_sections(all_tools).iter().enumerate() {
+                                let tools: Vec<crate::state::Tool> = section.iter()
+                                    .flat_map(|(_, slot)| slot.iter().copied())
+                                    .filter(|tool| query_lower.is_empty()
+                                        || all_tools_search_matches(*tool, &query_lower))
+                                    .collect();
+                                if tools.is_empty() { continue; }
+                                if section_index > 0 { ui.separator(); }
+                                ui.label(RichText::new(match section_index {
+                                    0 => "Navigation",
+                                    1 => "Selection & Crop",
+                                    2 => "Retouch & Paint",
+                                    3 => "Vector & Type",
+                                    _ => "View",
+                                }).strong().color(t.text_faint));
+                                ui.add_space(3.0);
+                                ui.columns(columns, |column_uis| {
+                                    for (index, tool) in tools.iter().copied().enumerate() {
+                                        let column = &mut column_uis[index % columns];
+                                        let label = tool.label();
+                                        let selected = app.ui.tool == tool;
+                                        let response = column.add_sized(
+                                            [column.available_width(), 48.0],
+                                            egui::Button::new(RichText::new(label).size(12.0))
+                                                .selected(selected),
+                                        );
+                                        if response.clicked() { picked = Some(tool); }
+                                    }
+                                });
+                            }
+                        });
+                });
+        });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    ctx.data_mut(|d| d.insert_temp(all_tools_query_id(), query));
+    if close || picked.is_some() {
+        set_flag(ctx, all_tools_open_id(), false);
+    }
+    if let Some(tool) = picked {
+        crate::tool_memory::select(app, tool);
+        ctx.request_repaint();
+    }
 }
 
 /// The panels sheet: one dock group at a time, chosen with the icons along its top.
@@ -1465,7 +1604,41 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
                     }
                 });
             });
-            let tab = *group.tab_mut(&mut app.ui.dock_tabs.clone());
+            if group == Group::Brushes {
+                if ui.button("Brush Settings").clicked() {
+                    app.ui.panels.brush_settings = true;
+                    ctx.request_repaint();
+                }
+                ui.add_space(4.0);
+            }
+            // The desktop dock exposes each group's tabs above its body. The phone sheet used
+            // to read the selected tab but never rendered a way to change it, leaving Channels,
+            // Paths, Actions, Adjustments and the other sibling panels unreachable on touch.
+            let lang = i18n::current();
+            let pro = Tokens::get(ui.ctx()).pro;
+            let tab_names = group.tabs(pro);
+            if tab_names.len() > 1 {
+                let selected = *group.tab_mut(&mut app.ui.dock_tabs);
+                egui::ScrollArea::horizontal()
+                    .id_salt(("phone-panel-tabs", group.key()))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (index, name) in tab_names.iter().enumerate() {
+                                let label = i18n::tr(lang, name);
+                                let response = ui.add_sized(
+                                    vec2(96.0, TOUCH),
+                                    egui::Button::new(label).selected(selected == index),
+                                );
+                                if response.clicked() {
+                                    *group.tab_mut(&mut app.ui.dock_tabs) = index;
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+            let tab = *group.tab_mut(&mut app.ui.dock_tabs);
             // As in the desktop dock, only wrap bodies that do not already own a scroller.
             // In particular, type Properties can be much taller than this phone sheet.
             if group.scrolls_itself(tab) {
@@ -1517,6 +1690,93 @@ fn sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui, tools_hidden: bool) {
     if let Some(g) = pick {
         ctx.data_mut(|d| d.insert_temp(sheet_group_id(), g));
     }
+}
+
+/// Match the phone's All Tools search against the visible name and common English aliases.
+/// Keep aliases additive: the actual tool label remains the canonical UI name.
+fn all_tools_search_matches(tool: crate::state::Tool, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() || tool.label().to_lowercase().contains(&query) {
+        return true;
+    }
+    let aliases: &[&str] = match tool {
+        crate::state::Tool::CloneStamp => &["clone", "copy brush", "stamp"],
+        crate::state::Tool::PatternStamp => &["pattern", "texture stamp"],
+        crate::state::Tool::Healing => &["healing brush", "repair brush"],
+        crate::state::Tool::SpotHealing => &["spot heal", "spot repair"],
+        crate::state::Tool::Patch => &["patch selection", "repair selection"],
+        crate::state::Tool::Remove => &["object removal", "content aware remove"],
+        crate::state::Tool::MagicWand => &["wand", "color selection", "colour selection"],
+        crate::state::Tool::QuickSelection => &["quick select"],
+        crate::state::Tool::ObjectSelection => &["object select", "subject select"],
+        crate::state::Tool::RectMarquee | crate::state::Tool::EllipseMarquee
+        | crate::state::Tool::SingleRowMarquee | crate::state::Tool::SingleColumnMarquee => {
+            &["marquee", "selection", "select", "horizontal pixel selection", "one pixel row", "vertical pixel selection", "one pixel column"]
+        }
+        crate::state::Tool::Lasso | crate::state::Tool::PolygonLasso
+        | crate::state::Tool::MagneticLasso => &["lasso", "freehand selection"],
+        crate::state::Tool::Eyedropper => &["eye dropper", "color picker", "colour picker", "sample color"],
+        crate::state::Tool::PaintBucket => &["bucket", "fill", "flood fill"],
+        crate::state::Tool::Gradient => &["gradient fill"],
+        crate::state::Tool::Eraser | crate::state::Tool::BackgroundEraser
+        | crate::state::Tool::MagicEraser => &["erase", "delete pixels", "remove background color", "background removal brush", "magic delete", "contiguous color erase"],
+        crate::state::Tool::Pen | crate::state::Tool::FreeformPen
+        | crate::state::Tool::CurvaturePen => &["path", "bezier", "bezier curve"],
+        crate::state::Tool::Type | crate::state::Tool::VerticalType
+        | crate::state::Tool::HorizontalTypeMask | crate::state::Tool::VerticalTypeMask => {
+            &["text", "font", "typography", "lettering", "text selection", "type selection", "glyph selection"]
+        }
+        crate::state::Tool::Move => &["move layer", "pointer"],
+        crate::state::Tool::Crop | crate::state::Tool::PerspectiveCrop => &["trim", "cut canvas"],
+        crate::state::Tool::Zoom => &["magnify", "magnifier"],
+        crate::state::Tool::Hand => &["pan", "pan canvas"],
+        crate::state::Tool::Blur => &["soften"],
+        crate::state::Tool::Sharpen => &["detail"],
+        crate::state::Tool::Smudge => &["finger paint", "blend pixels"],
+        crate::state::Tool::Dodge => &["lighten"],
+        crate::state::Tool::Burn => &["darken"],
+        crate::state::Tool::Sponge => &["saturation", "desaturate"],
+        crate::state::Tool::Artboard => &["art board", "canvas group", "layout board"],
+        crate::state::Tool::ColorSampler => &["color sample", "colour sample", "sample point", "color readout"],
+        crate::state::Tool::Ruler => &["measure", "measurement", "distance", "angle"],
+        crate::state::Tool::Note => &["annotation", "comment", "canvas note"],
+        crate::state::Tool::Count => &["count objects", "counter", "object count"],
+        crate::state::Tool::ColorReplacement => &["replace color", "replace colour", "color swap", "colour swap"],
+        crate::state::Tool::MixerBrush => &["wet brush", "mix paint", "paint mixer"],
+        crate::state::Tool::Pencil => &["hard brush", "pixel pencil", "pixel art"],
+        crate::state::Tool::RedEye => &["red eye removal", "eye correction"],
+        crate::state::Tool::ContentAwareMove => &["move object", "content aware move", "reposition object"],
+        crate::state::Tool::HistoryBrush => &["history paint", "restore from history"],
+        crate::state::Tool::ArtHistoryBrush => &["artistic history", "painterly history"],
+        crate::state::Tool::AddAnchorPoint => &["add point", "add node", "insert anchor"],
+        crate::state::Tool::DeleteAnchorPoint => &["remove point", "delete node", "remove anchor"],
+        crate::state::Tool::ConvertPoint => &["convert anchor", "corner smooth point", "change node"],
+        crate::state::Tool::DirectSelection => &["select anchors", "edit path points", "node selection"],
+        crate::state::Tool::PathSelection => &["select path", "move path", "path object"],
+        crate::state::Tool::Rectangle => &["rectangle shape", "box shape"],
+        crate::state::Tool::EllipseShape => &["circle shape", "oval shape"],
+        crate::state::Tool::Triangle => &["triangle shape"],
+        crate::state::Tool::Polygon => &["polygon shape", "multi sided shape"],
+        crate::state::Tool::Star => &["star shape"],
+        crate::state::Tool::Line => &["line shape", "straight line"],
+        crate::state::Tool::CustomShape => &["shape library", "custom vector shape"],
+        crate::state::Tool::Slice => &["web slice", "export slice", "slice regions"],
+        crate::state::Tool::SliceSelect => &["select slice", "edit slice", "slice selector"],
+        crate::state::Tool::Frame => &["image frame", "placeholder frame", "frame mask"],
+        crate::state::Tool::RotateView => &["rotate canvas view", "canvas rotation"],
+        _ => &[],
+    };
+    // Keep one-character searches useful without letting a single letter inside a long alias
+    // make unrelated tools appear. Canonical labels still support one-character substring search.
+    query.chars().count() >= 2 && aliases.iter().any(|alias| alias.contains(&query) || query.contains(alias))
+}
+
+/// Number of columns in the phone's All Tools grid, sized for readable touch targets.
+fn all_tools_columns(available_width: f32) -> usize {
+    if !available_width.is_finite() {
+        return 2;
+    }
+    (((available_width.max(200.0) + 8.0) / 112.0).floor() as usize).clamp(2, 6)
 }
 
 /// Does the panels sheet go beside the picture? It does on a phone held sideways: there a sheet above
@@ -2574,6 +2834,44 @@ mod tests {
         assert_eq!(typed, ["q"]);
     }
 
+    #[test]
+    fn all_tools_search_finds_common_tool_aliases() {
+        use crate::state::Tool;
+        assert!(all_tools_search_matches(Tool::CloneStamp, "clone"));
+        assert!(all_tools_search_matches(Tool::CloneStamp, "copy brush"));
+        assert!(all_tools_search_matches(Tool::MagicWand, "wand"));
+        // Selection Brush is a separate Photoshop tool, not an alias for Quick Selection.
+        assert!(!all_tools_search_matches(Tool::QuickSelection, "selection brush"));
+        assert!(all_tools_search_matches(Tool::RectMarquee, "selection"));
+        assert!(all_tools_search_matches(Tool::Eyedropper, "color picker"));
+        assert!(all_tools_search_matches(Tool::Type, "typography"));
+        assert!(all_tools_search_matches(Tool::MixerBrush, "wet brush"));
+        assert!(all_tools_search_matches(Tool::ColorSampler, "sample point"));
+        assert!(all_tools_search_matches(Tool::AddAnchorPoint, "insert anchor"));
+        assert!(all_tools_search_matches(Tool::SliceSelect, "select slice"));
+        assert!(all_tools_search_matches(Tool::Frame, "placeholder frame"));
+        assert!(!all_tools_search_matches(Tool::Brush, "clone"));
+        // A single letter inside an alias must not make an unrelated tool match.
+        assert!(!all_tools_search_matches(Tool::MixerBrush, "a"));
+        assert!(all_tools_search_matches(Tool::Brush, ""));
+    }
+
+    #[test]
+    fn canvas_handle_hit_radius_matches_a_44_point_touch_target() {
+        assert_eq!(PHONE_CANVAS_HANDLE_RADIUS * 2.0, 44.0);
+        assert_eq!(canvas_hit_radius(true, 7.0, PHONE_CANVAS_HANDLE_RADIUS), 22.0);
+        assert_eq!(canvas_hit_radius(false, 7.0, PHONE_CANVAS_HANDLE_RADIUS), 7.0);
+    }
+
+    #[test]
+    fn all_tools_grid_adapts_to_phone_width_without_tiny_targets() {
+        assert_eq!(all_tools_columns(280.0), 2);
+        assert_eq!(all_tools_columns(360.0), 3);
+        assert_eq!(all_tools_columns(620.0), 5);
+        assert_eq!(all_tools_columns(1200.0), 6);
+        assert_eq!(all_tools_columns(f32::NAN), 2);
+    }
+
     /// Held sideways the panels go beside the picture; upright, and on a square screen, under it.
     #[test]
     fn the_panels_sheet_goes_beside_the_picture_only_when_the_phone_is_sideways() {
@@ -3009,5 +3307,13 @@ mod tests {
         sanitize_touch_events(&ctx, &mut cancel_input);
         frame(&ctx, true, cancel_input, |_| {});
         assert!(!ctx.input(|i| i.pointer.primary_down()), "TouchPhase::Cancel releases the primary button");
+    }
+
+    #[test]
+    fn canvas_hit_radius_uses_phone_reach_only_in_phone_layout() {
+        assert_eq!(canvas_hit_radius(false, 6.0, 20.0), 6.0);
+        assert_eq!(canvas_hit_radius(true, 6.0, 20.0), 20.0);
+        assert_eq!(canvas_hit_radius(false, 12.0, 22.0), 12.0);
+        assert_eq!(canvas_hit_radius(true, 12.0, 22.0), 22.0);
     }
 }

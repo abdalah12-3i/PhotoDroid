@@ -210,7 +210,7 @@ fn zoom(app: &PhotocraftApp) -> f64 {
 /// into `targets`) and its corner, the nearest when several are close.
 fn hit(app: &PhotocraftApp, targets: &[Target], p: [f64; 2]) -> Option<(usize, usize)> {
     let z = zoom(app);
-    let tol = 7.0 / z;
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 7.0, 20.0) / z;
     targets
         .iter()
         .enumerate()

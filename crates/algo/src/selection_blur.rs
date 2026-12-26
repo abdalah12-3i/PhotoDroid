@@ -17,6 +17,8 @@
 //! lying entirely in a constant run (inside or outside the selection) are written without
 //! arithmetic.
 
+use photocraft_raster::{Cancelled, Interrupt};
+
 use crate::photo_util::{par_map, par_rows};
 
 /// Cosine terms in the wide-kernel series (5 gives ≈ 0.1/255 per pass; see the module docs).
@@ -51,15 +53,25 @@ impl Win {
 }
 
 /// Bounding box of the non-zero samples (NaN counts as non-zero), or `None` when all are 0.
-fn nonzero_bounds(m: &[f32], w: usize, h: usize) -> Option<Win> {
+fn nonzero_bounds(m: &[f32], w: usize, h: usize, interrupt: &Interrupt) -> Result<Option<Win>, Cancelled> {
+    interrupt.check()?;
     let rows: Vec<Option<(usize, usize)>> = par_map(h, |y| {
+        if interrupt.cancelled() { return None; }
         let row = m.get(y * w..(y + 1) * w)?;
-        let first = row.iter().position(|v| *v != 0.0)?;
-        let last = row.iter().rposition(|v| *v != 0.0)?;
-        Some((first, last + 1))
+        let (mut first, mut last) = (None, None);
+        for (x, value) in row.iter().enumerate() {
+            if x & 4095 == 0 && interrupt.cancelled() { return None; }
+            if *value != 0.0 {
+                first.get_or_insert(x);
+                last = Some(x);
+            }
+        }
+        Some((first?, last? + 1))
     });
+    interrupt.check()?;
     let mut b: Option<Win> = None;
     for (y, r) in rows.into_iter().enumerate() {
+        if y & 4095 == 0 { interrupt.check()?; }
         if let Some((a, z)) = r {
             b = Some(match b {
                 None => Win { x0: a, x1: z, y0: y, y1: y + 1 },
@@ -67,7 +79,7 @@ fn nonzero_bounds(m: &[f32], w: usize, h: usize) -> Option<Win> {
             });
         }
     }
-    b
+    Ok(b)
 }
 
 /// `b` grown by `g` on every side, clamped to `w × h`.
@@ -103,15 +115,26 @@ fn strips(gw: usize, f: impl Fn(usize, usize) -> Vec<f32> + Sync + Send) -> Vec<
 }
 
 /// Writes the strips into a fresh `w × h` mask through `f`; outside the window it is `outside`.
-fn assemble(strips: &[Vec<f32>], win: Win, w: usize, h: usize, outside: f32, f: impl Fn(f32) -> f32 + Sync + Send) -> Vec<f32> {
+fn assemble(
+    strips: &[Vec<f32>],
+    win: Win,
+    w: usize,
+    h: usize,
+    outside: f32,
+    f: impl Fn(f32) -> f32 + Sync + Send,
+    interrupt: &Interrupt,
+) -> Vec<f32> {
     let mut out = vec![outside; w * h];
     par_rows(&mut out, w, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let Some(yy) = y.checked_sub(win.y0).filter(|_| y < win.y1) else { return };
         for (s, strip) in strips.iter().enumerate() {
+            if s & 63 == 0 && interrupt.cancelled() { return; }
             let c0 = s * STRIP;
             let sw = STRIP.min(win.w().saturating_sub(c0));
             if let (Some(src), Some(dst)) = (strip.get(yy * sw..(yy + 1) * sw), row.get_mut(win.x0 + c0..win.x0 + c0 + sw)) {
-                for (d, v) in dst.iter_mut().zip(src) {
+                for (index, (d, v)) in dst.iter_mut().zip(src).enumerate() {
+                    if index & 4095 == 0 && interrupt.cancelled() { return; }
                     *d = f(*v);
                 }
             }
@@ -135,20 +158,29 @@ fn add_row(acc: &mut [f64], rows: &Rows, yy: usize, c0: usize, k: f64) {
 // ---- Smooth: box average, edges replicated -------------------------------------------------
 
 /// Running-sum box average of one line (radius `r`, edges replicated) into `dst`.
-fn box_line(src: &[f32], dst: &mut [f32], r: usize) {
+fn box_line(src: &[f32], dst: &mut [f32], r: usize, interrupt: &Interrupt) {
     let n = src.len().min(dst.len());
     let (Some(&first), Some(&last)) = (src.first(), src.get(n.wrapping_sub(1))) else { return };
     if r == 0 {
-        dst[..n].copy_from_slice(&src[..n]);
+        for (destination, source) in dst[..n].chunks_mut(4096).zip(src[..n].chunks(4096)) {
+            if interrupt.cancelled() { break; }
+            destination.copy_from_slice(source);
+        }
         return;
     }
     let at = |i: i64| -> f64 { f64::from(src.get(i.clamp(0, n as i64 - 1) as usize).copied().unwrap_or(0.0)) };
     // Window at x = 0: r copies of the first sample, then src[0..=r], then copies of the last.
     let inside = r.min(n - 1);
-    let mut acc = r as f64 * f64::from(first) + src[..=inside].iter().map(|v| f64::from(*v)).sum::<f64>() + (r - inside) as f64 * f64::from(last);
+    let mut initial = 0.0f64;
+    for (index, value) in src[..=inside].iter().enumerate() {
+        if index & 4095 == 0 && interrupt.cancelled() { return; }
+        initial += f64::from(*value);
+    }
+    let mut acc = r as f64 * f64::from(first) + initial + (r - inside) as f64 * f64::from(last);
     let norm = 1.0 / (2 * r + 1) as f64;
     let ri = r as i64;
     for (x, d) in dst[..n].iter_mut().enumerate() {
+        if x & 4095 == 0 && interrupt.cancelled() { break; }
         *d = (acc * norm) as f32;
         let x = x as i64;
         acc += at(x + ri + 1) - at(x - ri);
@@ -160,11 +192,23 @@ fn box_line(src: &[f32], dst: &mut [f32], r: usize) {
 /// off and specks drop (measured on Photoshop 27.11, Smooth 8 on a 32 px square: every sampled
 /// pixel 0 or 255, corner cut where the 17×17 average crosses ½). The contrast curve
 /// `(v − ½)·4 + ½` used before left grey, half-selected pixels along every edge.
+#[cfg(test)]
 pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
+    smooth_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+
+pub(crate) fn smooth_with_interrupt(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    r: f32,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let curve = |v: f32| if v >= 0.5 { 1.0 } else { 0.0 };
     let n = w.saturating_mul(h);
     if m.len() != n || n == 0 {
-        return m.iter().map(|v| curve(*v)).collect();
+        return Ok(m.iter().map(|v| curve(*v)).collect());
     }
     let r = if r.is_finite() {
         (r.max(0.0).round() as usize).min(MAX_BOX_R)
@@ -173,30 +217,33 @@ pub(crate) fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
     } else {
         0
     };
-    let Some(b) = nonzero_bounds(m, w, h) else {
-        return vec![curve(0.0); n];
+    let Some(b) = nonzero_bounds(m, w, h, interrupt)? else {
+        return Ok(vec![curve(0.0); n]);
     };
-    // Grown one past the radius, so a window edge inside the canvas sits on zeros and edge
-    // replication there equals the zeros beyond it.
     let win = grow(b, r.saturating_add(1), w, h);
     let (gw, gh) = (win.w(), win.h());
-    // Rows: only the bounding box's rows are non-zero.
     let mut tmp = vec![0.0f32; b.h() * gw];
     par_rows(&mut tmp, gw, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let o = (b.y0 + y) * w + win.x0;
         if let Some(s) = m.get(o..o + gw) {
-            box_line(s, row, r);
+            box_line(s, row, r, interrupt);
         }
     });
-    // Columns: a running sum of rows per strip of columns.
+    interrupt.check()?;
+    interrupt.progress(0.35);
     let rows = Rows { tmp: &tmp, gw, bh: b.h(), off: b.y0 - win.y0, gh };
-    let res = strips(gw, |c0, sw| box_strip(&rows, c0, sw, r));
+    let res = strips(gw, |c0, sw| box_strip(&rows, c0, sw, r, interrupt));
+    interrupt.check()?;
     drop(tmp);
-    assemble(&res, win, w, h, curve(0.0), curve)
+    let output = assemble(&res, win, w, h, curve(0.0), curve, interrupt);
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(output)
 }
 
 /// The vertical box pass over columns `c0..c0 + sw` (edges replicated).
-fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize) -> Vec<f32> {
+fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize, interrupt: &Interrupt) -> Vec<f32> {
     let gh = rows.gh;
     let mut out = vec![0.0f32; gh * sw];
     if gh == 0 || sw == 0 {
@@ -212,6 +259,7 @@ fn box_strip(rows: &Rows, c0: usize, sw: usize, r: usize) -> Vec<f32> {
     add_row(&mut acc, rows, gh - 1, c0, (r - inside) as f64);
     let norm = 1.0 / (2 * r + 1) as f64;
     for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+        if interrupt.cancelled() { break; }
         for (d, a) in dst.iter_mut().zip(&acc) {
             *d = (a * norm) as f32;
         }
@@ -325,30 +373,36 @@ impl Kernel {
     }
 
     /// Convolves one line (zero outside it) into `dst`.
-    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>) {
+    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>, interrupt: &Interrupt) {
         let n = src.len().min(dst.len());
         match self {
             Kernel::Direct(taps) => {
                 let r = taps.len() / 2;
-                dst[..n].fill(0.0);
+                for chunk in dst[..n].chunks_mut(4096) {
+                    if interrupt.cancelled() { return; }
+                    chunk.fill(0.0);
+                }
                 for (i, k) in taps.iter().enumerate() {
+                    if interrupt.cancelled() { break; }
                     // Output x reads src[x + i - r].
                     let (d0, s0) = if i >= r { (0, i - r) } else { (r - i, 0) };
                     if d0 >= n || s0 >= n {
                         continue;
                     }
                     let len = (n - d0).min(n - s0);
-                    for (d, s) in dst[d0..d0 + len].iter_mut().zip(&src[s0..s0 + len]) {
+                    for (index, (d, s)) in dst[d0..d0 + len].iter_mut().zip(&src[s0..s0 + len]).enumerate() {
+                        if index & 4095 == 0 && interrupt.cancelled() { break; }
                         *d += k * s;
                     }
+                    if interrupt.cancelled() { break; }
                 }
             }
-            Kernel::Cos(k) => k.line(&src[..n], &mut dst[..n], runs),
+            Kernel::Cos(k) => k.line(&src[..n], &mut dst[..n], runs, interrupt),
         }
     }
 
     /// The vertical pass over columns `c0..c0 + sw` (zero outside the window).
-    fn strip(&self, rows: &Rows, c0: usize, sw: usize) -> Vec<f32> {
+    fn strip(&self, rows: &Rows, c0: usize, sw: usize, interrupt: &Interrupt) -> Vec<f32> {
         match self {
             Kernel::Direct(taps) => {
                 let r = taps.len() / 2;
@@ -357,29 +411,33 @@ impl Kernel {
                     return out;
                 }
                 for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+                    if interrupt.cancelled() { break; }
                     for (i, k) in taps.iter().enumerate() {
+                        if i & 31 == 0 && interrupt.cancelled() { break; }
                         let Some(src) = (yy + i).checked_sub(r).and_then(|y| rows.get(y, c0, sw)) else { continue };
-                        for (d, s) in dst.iter_mut().zip(src) {
+                        for (index, (d, s)) in dst.iter_mut().zip(src).enumerate() {
+                            if index & 4095 == 0 && interrupt.cancelled() { break; }
                             *d += k * s;
                         }
                     }
                 }
                 out
             }
-            Kernel::Cos(k) => k.strip(rows, c0, sw),
+            Kernel::Cos(k) => k.strip(rows, c0, sw, interrupt),
         }
     }
 }
 
 impl CosKernel {
     #[allow(clippy::needless_range_loop)] // `x` and `k` index several arrays in lockstep
-    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>) {
+    fn line(&self, src: &[f32], dst: &mut [f32], runs: &mut Vec<usize>, interrupt: &Interrupt) {
         let n = src.len();
         let r = self.r;
         // runs[i]: end (exclusive) of the constant run containing i.
         runs.clear();
         runs.resize(n, n);
         for i in (0..n.saturating_sub(1)).rev() {
+            if i & 4095 == 0 && interrupt.cancelled() { return; }
             runs[i] = if src[i] == src[i + 1] { runs[i + 1] } else { i + 1 };
         }
         let at = |i: usize| f64::from(src.get(i).copied().unwrap_or(0.0));
@@ -388,6 +446,7 @@ impl CosKernel {
         let mut sb = 0.0f64;
         let mut s = [(0.0f64, 0.0f64); TERMS];
         for x in 0..n {
+            if x & 4095 == 0 && interrupt.cancelled() { break; }
             let lo = x.saturating_sub(r);
             let hi = (x + r + 1).min(n);
             let c = src[lo];
@@ -417,6 +476,7 @@ impl CosKernel {
                 sb = 0.0;
                 s = [(0.0, 0.0); TERMS];
                 for (i, v) in src.iter().enumerate().take(hi).skip(lo) {
+                    if i & 4095 == 0 && interrupt.cancelled() { break; }
                     let v = f64::from(*v);
                     if v == 0.0 {
                         continue;
@@ -439,7 +499,7 @@ impl CosKernel {
 impl CosKernel {
     /// [`CosKernel::line`] down columns `c0..c0 + sw`, all columns of a row at once.
     #[allow(clippy::needless_range_loop)] // `k` indexes several term arrays in lockstep
-    fn strip(&self, rows: &Rows, c0: usize, sw: usize) -> Vec<f32> {
+    fn strip(&self, rows: &Rows, c0: usize, sw: usize, interrupt: &Interrupt) -> Vec<f32> {
         let gh = rows.gh;
         let r = self.r;
         let mut out = vec![0.0f32; gh * sw];
@@ -448,16 +508,20 @@ impl CosKernel {
         }
         // Rows whose strip segment is one value, and the runs of equal such rows.
         let flag: Vec<Option<f32>> = (0..gh)
-            .map(|yy| match rows.get(yy, c0, sw) {
+            .map(|yy| {
+                if interrupt.cancelled() { return None; }
+                match rows.get(yy, c0, sw) {
                 None => Some(0.0),
                 Some(s) => {
                     let c = s.first().copied().unwrap_or(0.0);
                     s.iter().all(|v| *v == c).then_some(c)
                 }
+                }
             })
             .collect();
         let mut runs = vec![gh; gh];
         for i in (0..gh.saturating_sub(1)).rev() {
+            if i & 4095 == 0 && interrupt.cancelled() { break; }
             runs[i] = match (flag[i], flag[i + 1]) {
                 (Some(a), Some(b)) if a == b => runs[i + 1],
                 _ => i + 1,
@@ -470,6 +534,7 @@ impl CosKernel {
         let mut acc = vec![0.0f64; sw];
         let mut have = false;
         for (yy, dst) in out.chunks_exact_mut(sw).enumerate() {
+            if interrupt.cancelled() { break; }
             let lo = yy.saturating_sub(r);
             let hi = (yy + r + 1).min(gh);
             // The whole window is one value (zero rows may run off the window; others may not).
@@ -513,6 +578,7 @@ impl CosKernel {
                     im[k].fill(0.0);
                 }
                 for i in lo..hi {
+                    if i & 4095 == 0 && interrupt.cancelled() { break; }
                     let Some(row) = rows.get(i, c0, sw) else { continue };
                     let j = i as f64 - yy as f64;
                     add_row(&mut sb, rows, i, c0, 1.0);
@@ -567,37 +633,51 @@ pub(crate) fn feather_reach(radius: f32) -> usize {
 /// σ (measured on Photoshop 27.11; the same mapping the mask feather uses, fitted on the
 /// psd-tools corpus in `photocraft_compose::masks::feather_sigma`). It was `radius / 2`: half
 /// as wide as Photoshop's.
+#[cfg(test)]
 pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    feather_with_interrupt(m, w, h, radius, &Interrupt::NONE).unwrap_or_default()
+}
+
+pub(crate) fn feather_with_interrupt(
+    m: &[f32],
+    w: usize,
+    h: usize,
+    radius: f32,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let n = w.saturating_mul(h);
     let sigma = feather_sigma(radius);
     if sigma < 0.1 || m.len() != n || n == 0 {
-        return m.to_vec();
+        return Ok(m.to_vec());
     }
     let r = feather_reach(radius);
-    let Some(b) = nonzero_bounds(m, w, h) else {
-        return m.to_vec();
+    let Some(b) = nonzero_bounds(m, w, h, interrupt)? else {
+        return Ok(m.to_vec());
     };
     let win = grow(b, r, w, h);
     let (gw, gh) = (win.w(), win.h());
     let s = f64::from(sigma);
     let (kh, kv) = (Kernel::new(s, r, gw), Kernel::new(s, r, gh));
-    // Rows: only the bounding box's rows are non-zero.
-    // The run table is scratch: one buffer per worker thread, reused across rows instead of
-    // one allocation per row (thousands of 8-byte-per-sample Vecs on a 24 MP mask).
     thread_local! { static RUNS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) } }
     let mut tmp = vec![0.0f32; b.h() * gw];
     par_rows(&mut tmp, gw, 1, |y, row| {
+        if interrupt.cancelled() { return; }
         let o = (b.y0 + y) * w + win.x0;
-        if let Some(s) = m.get(o..o + gw) {
-            RUNS.with(|runs| kh.line(s, row, &mut runs.borrow_mut()));
+        if let Some(source) = m.get(o..o + gw) {
+            RUNS.with(|runs| kh.line(source, row, &mut runs.borrow_mut(), interrupt));
         }
     });
-    // Columns, a strip of columns at a time.
+    interrupt.check()?;
+    interrupt.progress(0.35);
     let rows = Rows { tmp: &tmp, gw, bh: b.h(), off: b.y0 - win.y0, gh };
-    let res = strips(gw, |c0, sw| kv.strip(&rows, c0, sw));
+    let res = strips(gw, |c0, sw| kv.strip(&rows, c0, sw, interrupt));
+    interrupt.check()?;
     drop(tmp);
-    // Rounding residue of the sliding sums is not coverage.
-    assemble(&res, win, w, h, 0.0, |v| if v.abs() < 1e-7 { 0.0 } else { v })
+    let output = assemble(&res, win, w, h, 0.0, |v| if v.abs() < 1e-7 { 0.0 } else { v }, interrupt);
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -847,4 +927,39 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn smooth_and_feather_stop_when_the_worker_requests_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use photocraft_raster::{Cancelled, Interrupt};
+
+        let cancelled = AtomicBool::new(false);
+        let cancel = || cancelled.load(Ordering::Relaxed);
+        let progress = |fraction: f32| {
+            if fraction >= 0.35 {
+                cancelled.store(true, Ordering::Relaxed);
+            }
+        };
+        let interrupt = Interrupt::new(&cancel, &progress);
+        let (w, h) = (256, 192);
+        let mask: Vec<f32> = (0..w * h)
+            .map(|i| if (40..216).contains(&(i % w)) && (32..160).contains(&(i / w)) { 1.0 } else { 0.0 })
+            .collect();
+        assert!(matches!(smooth_with_interrupt(&mask, w, h, 8.0, &interrupt), Err(Cancelled)));
+
+        cancelled.store(false, Ordering::Relaxed);
+        let interrupt = Interrupt::new(&cancel, &progress);
+        assert!(matches!(feather_with_interrupt(&mask, w, h, 8.0, &interrupt), Err(Cancelled)));
+    }
+
+    #[test]
+    fn pre_cancelled_blurs_do_not_return_partial_masks() {
+        use photocraft_raster::{Cancelled, Interrupt};
+
+        let cancel = || true;
+        let interrupt = Interrupt::cancel_only(&cancel);
+        let mask = vec![1.0; 64 * 64];
+        assert!(matches!(smooth_with_interrupt(&mask, 64, 64, 4.0, &interrupt), Err(Cancelled)));
+        assert!(matches!(feather_with_interrupt(&mask, 64, 64, 4.0, &interrupt), Err(Cancelled)));
+    }
+
 }

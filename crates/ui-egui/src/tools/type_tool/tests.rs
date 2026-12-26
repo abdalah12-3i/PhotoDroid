@@ -585,3 +585,16 @@ fn closed_path_aligned_selection_highlights_every_visible_cluster() {
         assert_eq!(highlights, visible, "{align}: every visible selected cluster needs its highlight");
     }
 }
+
+/// A failed Type-layer creation must be reported instead of silently leaving the canvas inert.
+#[test]
+fn type_creation_failure_is_reported_to_the_status_bar() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.ui.tool = crate::state::Tool::Type;
+
+    pointer_up(&mut app, [40.0, 40.0], [40.0, 40.0]);
+
+    assert!(app.ui.text_edit.is_none(), "a failed command must not start a text edit");
+    assert!(app.ui.status_error, "the failure must be visible as an error");
+    assert!(!app.ui.status.trim().is_empty(), "the engine error must be preserved");
+}

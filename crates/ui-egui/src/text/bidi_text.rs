@@ -58,3 +58,16 @@ mod tests {
         assert!(is_rtl_paragraph("12 نص") && !is_rtl_paragraph("Layer نص") && !is_rtl_paragraph("123"));
     }
 }
+
+#[cfg(test)]
+mod mixed_script_tests {
+    use super::is_rtl_paragraph;
+
+    #[test]
+    fn arabic_text_keeps_rtl_paragraph_direction_with_mixed_content() {
+        assert!(is_rtl_paragraph("مرحبا PIXO 2026 日本語"));
+        assert!(is_rtl_paragraph("١٢٣ — نص عربي / Latin 45"));
+        assert!(!is_rtl_paragraph("PIXO 2026 — نص عربي 日本語"));
+        assert!(!is_rtl_paragraph("2026 / 日本語 / PIXO"));
+    }
+}

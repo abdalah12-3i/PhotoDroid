@@ -1012,3 +1012,37 @@ fn relative_steps_move_each_character_from_its_own_value() {
     s.execute("type.setStyle", json!({"layer": empty, "range": [0, 0], "leadingBy": -2})).unwrap();
     assert_eq!(text_layer(&s, empty).char_runs()[0].style.leading_pt, Some(10.0));
 }
+
+#[test]
+fn type_create_and_edit_reject_malformed_text_ranges_and_geometry_atomically() {
+    let mut s = session();
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"text": 42}),
+        json!({"text": "hello", "name": ""}),
+        json!({"text": "hello", "box": [0, 0, "bad", 20]}),
+        json!({"text": "hello", "box": [0, 0, 20]}),
+    ] {
+        assert!(s.execute("type.create", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc.layers.len(), 1);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    let id = s.execute("type.create", json!({"text": "hello"})).unwrap()["layer"].as_u64().unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let edit_history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"layer": id, "text": 12}),
+        json!({"layer": id, "replace": {"start": "zero", "text": "x"}}),
+        json!({"layer": id, "replace": {"start": 4, "end": 2, "text": "x"}}),
+        json!({"layer": id, "runs": [{"start": 5, "end": 2}]}),
+        json!({"layer": id, "box": [0, 0, 10, "bad"]}),
+        json!({"layer": id, "point": [0, "bad"]}),
+        json!({"layer": id, "move": [1, 2, 3]}),
+        json!({"layer": id, "transform": [1, 0, 0, 1, 0]}),
+        json!({"layer": id, "antialias": "fantasy"}),
+    ] {
+        assert!(s.execute("type.edit", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before, "{params}");
+        assert_eq!(s.active().unwrap().history.past_len(), edit_history, "{params}");
+    }
+}

@@ -3,7 +3,25 @@ use super::{DialogKind, Map, PhotocraftApp, Value, json};
 
 // ---------- dialogs and pickers in front of engine commands ----------
 
-/// A generic form dialog that runs `command` with its fields on OK (rendered by [`form_body`]).
+/// File › Open As: ask for one file, then invoke the format-aware Open As command (or its
+/// byte-level core on platforms where the picker supplies contents rather than a path).
+fn open_as_picker(app: &mut PhotocraftApp) -> Result<Value, String> {
+    let initial_dir = crate::file_dialog::last_used_dir(&app.ui.recent_files);
+    app.ask_file(crate::file_dialog::FileDialogRequest::Open { multiple: false, initial_dir, extensions: None }, |app, answer| match answer {
+        crate::file_dialog::FileDialogAnswer::Paths(mut paths) if paths.len() == 1 => {
+            let path = crate::file_open::absolute(&paths.remove(0));
+            app.run("file.openAs", json!({"path": path}))
+        }
+        crate::file_dialog::FileDialogAnswer::Contents(name, bytes) => {
+            let result = photocraft_engine::file_cmds::open_bytes_as(&mut app.session, &name, &bytes, None, None).map_err(|e| e.to_string());
+            if result.is_ok() { app.sync_views(); }
+            result
+        }
+        crate::file_dialog::FileDialogAnswer::Paths(paths) => Err(format!("Open As expects exactly one file, but the picker returned {} files", paths.len())),
+        _ => Err("the file picker returned an unexpected answer for Open As".into()),
+    })
+}
+
 /// File › Open EXR Parts…: pick an EXR, then choose the parts and channel groups that become
 /// the layers of one document (a Maya/Arnold render writes one part per AOV). The dialog is
 /// a plain command form, so the control channel can drive the same selection headlessly.
@@ -311,6 +329,9 @@ fn default_dir(app: &PhotocraftApp) -> String {
 
 /// Handle menu commands that need a shell action or a parameter dialog before execution.
 pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("dialog parameters must be an object".into()));
+    }
     if id == "file.closeAll" || id == "file.closeOthers" {
         // Keep the remaining document's view (views are index-aligned with documents).
         let keep = app.session.active_index().and_then(|i| app.ui.views.get(i).cloned());
@@ -344,7 +365,7 @@ pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, para
     let label = photocraft_engine::commands::find(id).map_or(id, |c| c.label);
     let dialog = |app: &mut PhotocraftApp, fields: Value, choices: Value| Some(Ok(json!({"dialog": form(app, id, label, fields, choices)})));
     match id {
-        "file.openAs" => Some(app.open_dialog_file()),
+        "file.openAs" => Some(open_as_picker(app)),
         "file.openAsSmartObject" => Some(app.open_dialog_as_smart_object()),
         "file.openExrParts" => open_exr_parts_dialog(app),
         "file.saveACopy" => Some(save_a_copy(app)),
@@ -431,7 +452,10 @@ pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, para
             dialog(app, json!({"fps": fps}), json!({}))
         }
         "file.fileInfo" => {
-            let info = app.session.execute("file.fileInfo", json!({})).ok()?;
+            let info = match app.session.execute("file.fileInfo", json!({})) {
+                Ok(info) => info,
+                Err(error) => return Some(Err(error.to_string())),
+            };
             let kw = info["keywords"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")).unwrap_or_default();
             dialog(
                 app,

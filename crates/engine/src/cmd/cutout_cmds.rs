@@ -15,6 +15,11 @@ use crate::{EngineError, Result, Session};
 
 const CMD: &str = "layer.removeBackground";
 
+fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
+    EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
+}
+
+
 /// Edge refinement after Select Subject: a narrow smart radius and a little smoothing, so soft
 /// edges and hair get partial coverage instead of a hard cut.
 const REFINE: RefineParams = RefineParams { radius: 2.0, smart_radius: true, smooth: 10.0, feather: 0.5, contrast: 10.0, shift_edge: 0.0 };
@@ -52,8 +57,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let layer = doc.layer(id).ok_or(EngineError::NoLayer(id))?;
     check(doc, layer).map_err(EngineError::Other)?;
-    let sample_all = p.get("sampleAllLayers").and_then(Value::as_bool).unwrap_or(false);
-    let refine = p.get("refine").and_then(Value::as_bool).unwrap_or(true);
+    let sample_all = match p.get("sampleAllLayers") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`sampleAllLayers` must be a boolean")),
+    };
+    let refine = match p.get("refine") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`refine` must be a boolean")),
+    };
     let area = subject_area(layer, doc.bounds(), sample_all);
     crate::jobs::edit_job(
         s,
@@ -270,8 +283,12 @@ mod tests {
         // A `layer` string names a layer; one that isn't there is an error, not the active layer.
         assert!(s.execute(CMD, json!({"layer": "x"})).is_err());
         assert_eq!(s.active().unwrap().revision, before);
-        // Wrong types for the options fall back to the defaults (layer-only sampling, refined).
-        assert!(s.execute(CMD, json!({"sampleAllLayers": 3, "refine": "no"})).is_ok());
+        // Wrong types are rejected before the background-removal job can start.
+        for params in [json!({"sampleAllLayers": 3}), json!({"refine": "no"})] {
+            assert!(s.execute(CMD, params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().revision, before);
+        }
+        assert!(s.execute(CMD, json!({"sampleAllLayers": false, "refine": true})).is_ok());
         assert!(s.active().unwrap().revision > before);
     }
 

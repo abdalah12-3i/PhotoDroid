@@ -38,6 +38,51 @@ fn flag(p: &Value, k: &str, d: bool) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(d)
 }
 
+fn validate_lens_params(cmd: &str, p: &Value) -> Result<()> {
+    for key in ["correctDistortion", "correctVignette", "correctCA", "autoScale"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
+        }
+    }
+    for (key, min, max) in [
+        ("distortion", -100.0, 100.0), ("redCyan", -100.0, 100.0), ("blueYellow", -100.0, 100.0),
+        ("vignetteAmount", -100.0, 100.0), ("vignetteMidpoint", 0.0, 100.0),
+        ("vertical", -100.0, 100.0), ("horizontal", -100.0, 100.0),
+        ("angle", -180.0, 180.0), ("scale", 50.0, 150.0), ("focalLength", 0.0, 10_000.0),
+    ] {
+        if let Some(value) = p.get(key) {
+            if !value.as_f64().is_some_and(|number| number.is_finite() && (min..=max).contains(&number)) {
+                return Err(bad(cmd, format!("`{key}` must be a finite number from {min} to {max}")));
+            }
+        }
+    }
+    match p.get("profile") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if ["none", "", "auto", "generic"].contains(&value.as_str()) => {}
+        Some(_) => return Err(bad(cmd, "`profile` must be none, auto or generic")),
+    }
+    match p.get("edge") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if ["transparency", "edgeExtension", "extension", "black", "white", "background", "color"].contains(&value.as_str()) => {}
+        Some(_) => return Err(bad(cmd, "`edge` must be transparency, edgeExtension, black, white or color")),
+    }
+    if let Some(value) = p.get("straighten") {
+        let points = value.as_array().filter(|points| points.len() == 2)
+            .ok_or_else(|| bad(cmd, "`straighten` must contain exactly two [x, y] points"))?;
+        for (index, point) in points.iter().enumerate() {
+            let coords = point.as_array().filter(|coords| coords.len() == 2)
+                .ok_or_else(|| bad(cmd, format!("straighten[{index}] must be [x, y]")))?;
+            if coords.iter().any(|coord| !coord.as_f64().is_some_and(f64::is_finite)) {
+                return Err(bad(cmd, format!("straighten[{index}] coordinates must be finite numbers")));
+            }
+        }
+    }
+    if matches!(p.get("edge").and_then(Value::as_str), Some("background" | "color")) {
+        crate::commands::color_param(cmd, p, "edgeColor", [0.0, 0.0, 0.0, 1.0])?;
+    }
+    Ok(())
+}
+
 // ---------- params ----------
 
 /// Lens Correction settings from params; `exif` resolves `"profile":"auto"`.
@@ -325,6 +370,7 @@ fn run_filter(s: &mut Session, cmd: &str, label: &str, p: &Value, stored: Value,
 }
 
 fn lens_correction(s: &mut Session, p: &Value) -> Result<Value> {
+    validate_lens_params(LENS, p)?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let frame = st.doc.bounds();
     let info = camera_info(&st.doc);
@@ -341,6 +387,12 @@ fn adaptive_wide_angle(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = st.doc.bounds();
     let info = camera_info(&st.doc);
     let wa = wide_params(WIDE, p, info.as_ref())?;
+    let interpolation = match p.get("interpolation") {
+        None | Some(Value::Null) => "bicubic",
+        Some(Value::String(value)) if ["nearest", "nearestNeighbor", "bilinear", "bicubic"].contains(&value.as_str()) => value.as_str(),
+        Some(_) => return Err(bad(WIDE, "`interpolation` must be nearest, bilinear or bicubic")),
+    };
+    let interp = Interp::parse(interpolation);
     let t0 = Stopwatch::start();
     let mesh = wideangle::solve(&wa, frame);
     let cam = wideangle::Camera::new(&wa, frame);
@@ -348,7 +400,6 @@ fn adaptive_wide_angle(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(l) = p.get("layer") {
         stored["layer"] = l.clone();
     }
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bicubic"));
     let id = run_filter(s, WIDE, "Adaptive Wide Angle", p, stored.clone(), true, &|surf, canvas| {
         let tris = mesh.triangles();
         if canvas == frame {
@@ -423,9 +474,24 @@ fn camera_raw_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn lens_batch(s: &mut Session, p: &Value) -> Result<Value> {
+    validate_lens_params(LENS_BATCH, p)?;
     let inputs = crate::file_cmds::batch_inputs(p, LENS_BATCH)?;
     let output = crate::file_cmds::str_param(p, "output", LENS_BATCH)?.to_string();
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("same").to_string();
+    if output.trim().is_empty() {
+        return Err(bad(LENS_BATCH, "`output` must be a non-empty folder path"));
+    }
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "same".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(bad(LENS_BATCH, "`format` must be a non-empty file format")),
+    };
+    if format.is_empty() {
+        return Err(bad(LENS_BATCH, "`format` must not consist only of extension separators"));
+    }
+    if let Some(value) = p.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| bad(LENS_BATCH, "`quality` must be a finite number from 0 to 12"))?;
+    }
     let mut params = p.clone();
     if let Value::Object(m) = &mut params {
         for k in ["input", "files", "output", "format", "quality"] {
@@ -524,6 +590,33 @@ mod tests {
     fn active_px(s: &Session, x: i32, y: i32) -> [f32; 4] {
         let d = s.active().unwrap();
         d.doc.layer(d.active_layer.unwrap()).unwrap().surface().unwrap().rgba(x, y)
+    }
+
+    #[test]
+    fn lens_correction_rejects_malformed_dialog_options() {
+        validate_lens_params(LENS, &json!({})).unwrap();
+        for params in [
+            json!({"correctDistortion": "yes"}),
+            json!({"correctVignette": 1}),
+            json!({"distortion": "high"}),
+            json!({"angle": 181}),
+            json!({"scale": 20}),
+            json!({"focalLength": -1}),
+            json!({"profile": 7}),
+            json!({"edge": "unknown"}),
+            json!({"straighten": "line"}),
+            json!({"straighten": [[0, 0], [1, 1], [2, 2]]}),
+            json!({"straighten": [[0, 0], [1, "bad"]]}),
+        ] {
+            assert!(validate_lens_params(LENS, &params).is_err(), "{params}");
+        }
+    }
+
+    #[test]
+    fn adaptive_wide_angle_rejects_unknown_interpolation() {
+        let mut s = session(8);
+        let error = s.execute(WIDE, json!({"interpolation": "superSharp"})).unwrap_err().to_string();
+        assert!(error.contains("interpolation"), "{error}");
     }
 
     #[test]

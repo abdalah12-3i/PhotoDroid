@@ -835,3 +835,58 @@ fn layer_bounds_without_channel_data_allocate_nothing() {
     assert!(matches!(&l.content, LayerContent::Raster(s) if s.tile_count() == 0));
     assert!(warnings.iter().any(|w| w.contains("\"huge\"")), "{warnings:?}");
 }
+
+/// Saved Paths (2000+) and the Work Path (1025) retain open/closed Bézier geometry and
+/// component operations across a full PSD import/export cycle.
+#[test]
+fn saved_and_work_paths_roundtrip_with_bezier_handles_and_operations() {
+    use photocraft_doc::vector::{Knot, Path, PathOp, Subpath};
+    use photocraft_geom::Point;
+
+    let mut doc = photocraft_doc::Document::with_background(
+        "paths",
+        photocraft_doc::Size::new(120, 90),
+        photocraft_color::ColorMode::Rgb,
+        photocraft_color::SampleType::U8,
+        photocraft_color::Color::rgba(1.0, 1.0, 1.0, 1.0),
+    );
+    let path = Path::new(vec![
+        Subpath {
+            closed: false,
+            knots: vec![
+                Knot::smooth(Point::new(10.0, 20.0), Point::new(10.0, 20.0), Point::new(25.0, 5.0)),
+                Knot::smooth(Point::new(55.0, 30.0), Point::new(40.0, 45.0), Point::new(55.0, 30.0)),
+            ],
+            op: PathOp::Combine,
+        },
+        Subpath::polygon(&[(70.0, 10.0), (100.0, 10.0), (100.0, 40.0), (70.0, 40.0)]).with_op(PathOp::Subtract),
+    ]);
+    doc.paths.push(photocraft_doc::NamedPath { name: "Bezier Curve".into(), path: path.clone(), psd_raw: None });
+    doc.work_path = Some(path.clone());
+
+    let first = export(&doc, "paths.psd", &ExportOptions::default()).unwrap();
+    let opened = import("paths.psd", &first.bytes).unwrap().document;
+    assert_eq!(opened.paths.len(), 1);
+    assert_eq!(opened.paths[0].name, "Bezier Curve");
+    fn assert_path_close(actual: &photocraft_doc::vector::Path, expected: &photocraft_doc::vector::Path) {
+        assert_eq!((actual.fill_rule, actual.inverted), (expected.fill_rule, expected.inverted));
+        assert_eq!(actual.subpaths.len(), expected.subpaths.len());
+        for (a, e) in actual.subpaths.iter().zip(&expected.subpaths) {
+            assert_eq!((a.closed, a.op, a.knots.len()), (e.closed, e.op, e.knots.len()));
+            for (ak, ek) in a.knots.iter().zip(&e.knots) {
+                for (ap, ep) in [(ak.anchor, ek.anchor), (ak.in_ctrl, ek.in_ctrl), (ak.out_ctrl, ek.out_ctrl)] {
+                    assert!((ap.x - ep.x).abs() < 0.001 && (ap.y - ep.y).abs() < 0.001, "PSD fixed-point drift: {ap:?} vs {ep:?}");
+                }
+                assert_eq!(ak.smooth, ek.smooth);
+            }
+        }
+    }
+    assert_path_close(&opened.paths[0].path, &path);
+    assert_path_close(opened.work_path.as_ref().unwrap(), &path);
+
+    let second = export(&opened, "paths.psd", &ExportOptions::default()).unwrap();
+    let reopened = import("paths.psd", &second.bytes).unwrap().document;
+    assert_path_close(&reopened.paths[0].path, &path);
+    assert_path_close(reopened.work_path.as_ref().unwrap(), &path);
+}
+

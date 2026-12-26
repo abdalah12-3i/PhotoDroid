@@ -56,7 +56,8 @@ pub fn pen_auto(app: &PhotocraftApp, tool: Tool, mods: Modifiers, p: [f64; 2]) -
     if tool != Tool::Pen || !app.ui.tool_options.pen_auto_add_delete || mods.shift || mods.alt || mods.command {
         return None;
     }
-    let tol = 6.0 / f64::from(app.point_zoom().max(0.01));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 6.0, 20.0)
+        / f64::from(app.point_zoom().max(0.01));
     let at = Point::new(p[0], p[1]);
     let (r, path, hit) = match app.ui.pen.as_ref() {
         Some(pen) if pen.dragging || pen.curvature => return None,

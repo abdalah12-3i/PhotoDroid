@@ -204,8 +204,12 @@ pub fn color_lookup_editor(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: Layer
         }
         p["layer"] = json!(id.0);
         // Errors (an unreadable LUT file) land in the status bar.
-        let _ = app.run("layer.setAdjustment", p);
-        app.live_adjust = None;
+        if let Err(error) = app.run("layer.setAdjustment", p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        } else {
+            app.live_adjust = None;
+        }
         ui.ctx().data_mut(|data| data.remove::<f64>(cycle_key));
     }
 }

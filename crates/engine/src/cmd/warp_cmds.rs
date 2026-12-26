@@ -79,9 +79,15 @@ pub fn smart_warp_doc_space(layer: &Layer) -> Option<Warp> {
 /// Parses the warp params: a full `"warp"` object, or `"style"` (+ `"bend"`, `"hDistort"`,
 /// `"vDistort"`, `"vertical"`; `"values"` for a cylinder), `"mesh"` and `"grid"` over `rect`.
 pub fn warp_from_params(cmd: &str, p: &Value, rect: [f64; 4]) -> Result<Warp> {
-    if let Some(w) = p.get("warp") {
-        let mut w: Warp = serde_json::from_value(w.clone()).map_err(|e| bad(cmd, format!("bad `warp`: {e}")))?;
-        // A cylinder is its values: the mesh is rebuilt from them, whatever was passed.
+    if let Some(value) = p.get("warp") {
+        let mut w: Warp = serde_json::from_value(value.clone()).map_err(|e| bad(cmd, format!("bad `warp`: {e}")))?;
+        if w.bounds.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            || w.bounds[0] >= w.bounds[2]
+            || w.bounds[1] >= w.bounds[3]
+            || w.values.iter().any(|v| !v.is_finite())
+        {
+            return Err(bad(cmd, "warp bounds and values must be finite, bounded and non-degenerate"));
+        }
         if w.style == WarpStyle::Cylinder {
             if w.vertical || w.h_distort != 0.0 || w.v_distort != 0.0 {
                 return Err(bad(cmd, CYLINDER_SHAPE));
@@ -93,36 +99,61 @@ pub fn warp_from_params(cmd: &str, p: &Value, rect: [f64; 4]) -> Result<Warp> {
         }
         return Ok(w);
     }
-    let num = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).unwrap_or(d);
-    let style = match p.get("style").and_then(Value::as_str) {
-        Some(st) => WarpStyle::parse(st).ok_or_else(|| bad(cmd, format!("unknown warp style \"{st}\"")))?,
+    let number = |key: &str, default: f64| -> Result<f64> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(value) => value.as_f64().filter(|n| n.is_finite() && n.abs() <= 100.0)
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be finite and within ±100"))),
+        }
+    };
+    let style = match p.get("style") {
+        Some(Value::String(st)) => WarpStyle::parse(st).ok_or_else(|| bad(cmd, format!("unknown warp style \"{st}\"")))?,
+        Some(_) => return Err(bad(cmd, "`style` must be a string")),
         None if p.get("mesh").is_some() || p.get("grid").is_some() => WarpStyle::Custom,
         None => return Err(bad(cmd, "pass `style` (arc, flag, …, custom), `mesh` or `warp`")),
     };
-    let mut w = Warp::preset(style, num("bend", 50.0), rect);
-    w.h_distort = num("hDistort", 0.0);
-    w.v_distort = num("vDistort", 0.0);
-    w.vertical = p.get("vertical").and_then(Value::as_bool).unwrap_or(false);
+    if p.get("values").is_some() && style != WarpStyle::Cylinder {
+        return Err(bad(cmd, "`values` are only used by the cylinder warp"));
+    }
+    let mut w = Warp::preset(style, number("bend", 50.0)?, rect);
+    w.h_distort = number("hDistort", 0.0)?;
+    w.v_distort = number("vDistort", 0.0)?;
+    w.vertical = match p.get("vertical") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`vertical` must be a boolean")),
+    };
     if style == WarpStyle::Cylinder {
         if w.vertical || w.h_distort != 0.0 || w.v_distort != 0.0 {
             return Err(bad(cmd, CYLINDER_SHAPE));
         }
-        let values: Option<Vec<f64>> = p.get("values").and_then(Value::as_array).and_then(|a| a.iter().map(Value::as_f64).collect());
-        return values.and_then(|v| Warp::cylinder(&v, rect)).ok_or_else(|| bad(cmd, CYLINDER_VALUES));
+        let values = p.get("values").and_then(Value::as_array).filter(|a| a.len() == 7).ok_or_else(|| bad(cmd, CYLINDER_VALUES))?;
+        let parsed: Vec<f64> = values.iter().map(|v| v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, CYLINDER_VALUES))).collect::<Result<_>>()?;
+        return Warp::cylinder(&parsed, rect).ok_or_else(|| bad(cmd, CYLINDER_VALUES));
     }
     if style == WarpStyle::Custom {
         let mesh = match p.get("mesh") {
-            Some(m) => {
-                let m: BezierMesh = serde_json::from_value(m.clone()).map_err(|e| bad(cmd, format!("bad `mesh`: {e}")))?;
-                if !m.is_valid() {
+            Some(value) => {
+                if p.get("grid").is_some() {
+                    return Err(bad(cmd, "provide `mesh` or `grid`, not both"));
+                }
+                let mesh: BezierMesh = serde_json::from_value(value.clone()).map_err(|e| bad(cmd, format!("bad `mesh`: {e}")))?;
+                if !mesh.is_valid() {
                     return Err(bad(cmd, "malformed mesh (need (3·cols+1)×(3·rows+1) points and knots 0..1)"));
                 }
-                m
+                mesh
             }
             None => {
-                let g = p.get("grid").and_then(Value::as_array);
-                let at = |i: usize| g.and_then(|a| a.get(i)).and_then(Value::as_u64).unwrap_or(1) as usize;
-                BezierMesh::identity(rect, at(0), at(1))
+                let (cols, rows) = match p.get("grid") {
+                    None | Some(Value::Null) => (1, 1),
+                    Some(value) => {
+                        let a = value.as_array().filter(|a| a.len() == 2).ok_or_else(|| bad(cmd, "`grid` must be [columns, rows]"))?;
+                        let cols = a[0].as_u64().filter(|v| (1..=64).contains(v)).ok_or_else(|| bad(cmd, "grid columns must be an integer from 1 to 64"))? as usize;
+                        let rows = a[1].as_u64().filter(|v| (1..=64).contains(v)).ok_or_else(|| bad(cmd, "grid rows must be an integer from 1 to 64"))? as usize;
+                        (cols, rows)
+                    }
+                };
+                BezierMesh::identity(rect, cols, rows)
             }
         };
         w.mesh = Some(mesh);
@@ -462,7 +493,13 @@ fn apply(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     if p.get("mesh").is_none() && s.active().and_then(|d| d.doc.layer(id)).is_some_and(|l| is_stored_cylinder(l, &w)) {
         return Ok(json!({"layer": id.0, "changed": false}));
     }
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bicubic"));
+    let interpolation = match p.get("interpolation") {
+        None | Some(Value::Null) => "bicubic",
+        Some(Value::String(name)) if matches!(name.as_str(), "bicubic" | "bilinear" | "nearest") => name.as_str(),
+        Some(Value::String(name)) => return Err(bad(cmd, format!("unknown interpolation `{name}` (bicubic|bilinear|nearest)"))),
+        Some(_) => return Err(bad(cmd, "`interpolation` must be a string")),
+    };
+    let interp = Interp::parse(interpolation);
     let content_knots = p.get("mesh").is_some() && p.get("warp").is_none();
     // A background job when started with `Session::start` (as Free Transform, #4218): the warp of
     // a large layer runs on a worker with progress, and can be cancelled.

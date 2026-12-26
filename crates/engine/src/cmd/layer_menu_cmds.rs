@@ -423,7 +423,12 @@ fn reveal_in_finder(s: &mut Session, p: &Value) -> Result<Value> {
     // The path is stored in the document: shown only when it would be followed.
     let file =
         crate::doc_path::resolve_in(path, d.path.as_deref().map(std::path::Path::new)).map_err(|why| crate::doc_path::refusal("the linked file", path, why))?;
-    reveal(&file.to_string_lossy(), p.get("dryRun").and_then(Value::as_bool).unwrap_or(false))
+    let dry_run = match p.get("dryRun") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("layer.smartObjects.revealInFinder", "`dryRun` must be a boolean")),
+    };
+    reveal(&file.to_string_lossy(), dry_run)
 }
 
 /// Show `path` in the platform file manager ([`reveal_command`] + [`spawn`]); `dry_run` answers
@@ -678,7 +683,7 @@ fn blend_if_channel(v: &Value, mode: ColorMode) -> Option<usize> {
     if let Some(i) = v.as_u64() {
         return usize::try_from(i).ok().filter(|i| *i <= n);
     }
-    let name = v.as_str().unwrap_or("gray").to_ascii_lowercase();
+    let name = v.as_str()?.to_ascii_lowercase();
     let names: &[&str] = match mode {
         ColorMode::Rgb | ColorMode::Indexed => &["red", "green", "blue"],
         ColorMode::Cmyk => &["cyan", "magenta", "yellow", "black"],
@@ -747,7 +752,11 @@ fn transfer_effects(s: &mut Session, p: &Value) -> Result<Value> {
     if from == to {
         return Err(bad(CMD, "the effects are already on that layer"));
     }
-    let copy = p.get("copy").and_then(Value::as_bool).unwrap_or(false);
+    let copy = match p.get("copy") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`copy` must be a boolean")),
+    };
     let index = match p.get("effect") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| bad(CMD, "`effect` must be an effect index"))?),

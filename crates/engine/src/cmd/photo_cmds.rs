@@ -50,6 +50,25 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
+fn bool_param(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
+    }
+}
+
+fn finite_param(p: &Value, key: &str, default: f64, min: f64, max: f64, cmd: &str) -> Result<f64> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => {
+            let number = value.as_f64().filter(|number| number.is_finite() && (min..=max).contains(number))
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number from {min} to {max}")))?;
+            Ok(number)
+        }
+    }
+}
+
 // ---------- sources ----------
 
 /// One input image, flattened.
@@ -303,15 +322,20 @@ impl Sources {
 fn load_sources(s: &Session, p: &Value, cmd: &str, budget: Option<usize>) -> Result<Loaded> {
     let mut src = Sources::default();
     let mut load = SourceLoad::new(budget);
-    if p.get("useOpenDocuments").and_then(Value::as_bool).unwrap_or(false) {
+    if bool_param(p, "useOpenDocuments", false, cmd)? {
         for d in s.documents() {
             src.add(&mut load, d.doc.name.clone(), &d.doc, 0, cmd)?;
         }
     }
-    let paths: Vec<String> = match p.get("paths").or_else(|| p.get("input")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        Some(Value::String(dir)) => list_images(dir)?,
-        _ => Vec::new(),
+    let input = p.get("paths").filter(|value| !value.is_null()).or_else(|| p.get("input").filter(|value| !value.is_null()));
+    let paths: Vec<String> = match input {
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("paths[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
+        Some(Value::String(dir)) if !dir.trim().is_empty() => list_images(dir)?,
+        Some(_) => return Err(bad(cmd, "`paths` must be a non-empty folder path or an array of file paths")),
+        None => Vec::new(),
     };
     for path in &paths {
         let (name, doc, encoded) = load.load_file(s, path, cmd)?;
@@ -485,9 +509,17 @@ pub(crate) fn plane_matrix(pl: &Placement, origin: (f64, f64)) -> Option<Homogra
 
 /// Photomerge's working-memory budget in bytes, from [`budget_from`]: the `memoryBudget` param,
 /// else `PHOTOCRAFT_PHOTOMERGE_BUDGET_MB`, else half of the machine's physical memory.
-fn photomerge_memory_budget(p: &Value) -> usize {
+fn photomerge_memory_budget(p: &Value, cmd: &str) -> Result<usize> {
+    let requested = match p.get("memoryBudget") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let bytes = value.as_f64().filter(|bytes| bytes.is_finite() && bytes.fract() == 0.0 && *bytes > 0.0 && *bytes <= u64::MAX as f64)
+                .ok_or_else(|| bad(cmd, "`memoryBudget` must be a positive integer number of bytes"))?;
+            Some(bytes as u64)
+        },
+    };
     let env_mb = std::env::var("PHOTOCRAFT_PHOTOMERGE_BUDGET_MB").ok();
-    budget_from(p.get("memoryBudget").and_then(Value::as_u64), env_mb.as_deref(), crate::memory::physical_memory())
+    Ok(budget_from(requested, env_mb.as_deref(), crate::memory::physical_memory()))
 }
 
 /// The budget: `param` (bytes) wins, then `env_mb` (a budget in MiB), then half of `ram` bytes
@@ -866,21 +898,26 @@ pub(crate) fn seam_order(warped: &[Surface], reference: usize) -> Vec<usize> {
 fn photomerge(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.photomerge";
     let t0 = Stopwatch::start();
-    let layout_s = p.get("layout").and_then(Value::as_str).unwrap_or("auto");
+    let layout_s = match p.get("layout") {
+        None | Some(Value::Null) => "auto",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`layout` must be a non-empty layout name")),
+    };
     let layout =
         Layout::parse(layout_s).ok_or_else(|| bad(cmd, format!("unknown layout `{layout_s}` (auto|perspective|cylindrical|spherical|collage|reposition)")))?;
-    let blend = p.get("blend").and_then(Value::as_bool).unwrap_or(true);
-    let vignette = p.get("vignetteRemoval").and_then(Value::as_bool).unwrap_or(false);
-    let geometric = p.get("geometricCorrection").and_then(Value::as_bool).unwrap_or(false);
-    let fill = p.get("contentAwareFill").and_then(Value::as_bool).unwrap_or(false);
+    let blend = bool_param(p, "blend", true, cmd)?;
+    let vignette = bool_param(p, "vignetteRemoval", false, cmd)?;
+    let geometric = bool_param(p, "geometricCorrection", false, cmd)?;
+    let fill = bool_param(p, "contentAwareFill", false, cmd)?;
+    let focal_param = finite_param(p, "focalLength", 0.0, 0.0, 10_000.0, cmd)?;
+    let focal_param = (focal_param > 0.0).then_some(focal_param);
     // Resolved before loading: the sources are flattened and retained one at a time, so the
     // budget has to bound them before the first surface is allocated, not after they all exist.
-    let budget = photomerge_memory_budget(p);
+    let budget = photomerge_memory_budget(p, cmd)?;
     let (mut srcs, fmt, icc) = load_sources(s, p, cmd, Some(budget))?;
     if srcs.len() < 2 {
         return Err(bad(cmd, "Photomerge needs two or more images"));
     }
-    let focal_param = p.get("focalLength").and_then(Value::as_f64).filter(|f| *f > 0.0);
     let doc_name = format!("Untitled_Panorama{}", s.documents().len() + 1);
     // A background job when started with `Session::start` (#210): alignment, warping and
     // blending run on a worker, checking for cancellation between stages and images.
@@ -1091,9 +1128,58 @@ fn shift_rgba(px: &[[f32; 4]], w: usize, h: usize, dx: i32, dy: i32) -> Vec<[f32
 fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.mergeToHdrPro";
     let t0 = Stopwatch::start();
+    let align = bool_param(p, "align", true, cmd)?;
+    let remove_ghosts = bool_param(p, "removeGhosts", false, cmd)?;
+    let mode = match p.get("mode") {
+        None | Some(Value::Null) => "32".to_string(),
+        Some(Value::String(value)) if ["32", "16", "8"].contains(&value.as_str()) => value.clone(),
+        Some(value) if value.as_f64().is_some_and(|n| n.fract() == 0.0 && [8.0, 16.0, 32.0].contains(&n)) => value.as_f64().unwrap().to_string(),
+        Some(_) => return Err(bad(cmd, "`mode` must be 32, 16 or 8")),
+    };
+    let method = match p.get("method") {
+        None | Some(Value::Null) => "localAdaptation",
+        Some(Value::String(value)) if ["localAdaptation", "exposureGamma", "highlightCompression", "equalizeHistogram"].contains(&value.as_str()) => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`method` must be localAdaptation, exposureGamma, highlightCompression or equalizeHistogram")),
+    };
+    let radius = finite_param(p, "radius", 7.0, 1.0, 500.0, cmd)? as f32;
+    let strength = finite_param(p, "strength", 0.52, 0.1, 4.0, cmd)? as f32;
+    let gamma = finite_param(p, "gamma", 1.0, 0.1, 2.0, cmd)? as f32;
+    let exposure = finite_param(p, "exposure", 0.0, -5.0, 5.0, cmd)? as f32;
+    let detail = finite_param(p, "detail", 30.0, -100.0, 300.0, cmd)? as f32;
+    let shadow = finite_param(p, "shadow", 0.0, -100.0, 100.0, cmd)? as f32;
+    let highlight = finite_param(p, "highlight", 0.0, -100.0, 100.0, cmd)? as f32;
+    let vibrance = finite_param(p, "vibrance", 0.0, -100.0, 100.0, cmd)? as f32;
+    let saturation = finite_param(p, "saturation", 20.0, -100.0, 100.0, cmd)? as f32;
+    let explicit_exposures = match p.get("exposures") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(values)) => Some(values.iter().enumerate().map(|(index, value)| {
+            let ev = value.as_f64().filter(|ev| ev.is_finite())
+                .ok_or_else(|| bad(cmd, format!("exposures[{index}] must be a finite EV number")))?;
+            let factor = 2.0f64.powf(ev);
+            if !factor.is_finite() || factor <= 0.0 {
+                return Err(bad(cmd, format!("exposures[{index}] is outside the representable exposure range")));
+            }
+            Ok(factor)
+        }).collect::<Result<Vec<_>>>()?),
+        Some(_) => return Err(bad(cmd, "`exposures` must be an array of EV values")),
+    };
+    let ghost_base = match p.get("ghostBase") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let index = value.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= usize::MAX as f64)
+                .ok_or_else(|| bad(cmd, "`ghostBase` must be a non-negative image index"))? as usize;
+            Some(index)
+        }
+    };
     let (srcs, _fmt, icc) = load_sources(s, p, cmd, None)?;
     if srcs.len() < 2 {
         return Err(bad(cmd, "Merge to HDR Pro needs two or more exposures"));
+    }
+    if explicit_exposures.as_ref().is_some_and(|values| values.len() != srcs.len()) {
+        return Err(bad(cmd, "`exposures` needs one EV value per image"));
+    }
+    if ghost_base.is_some_and(|index| index >= srcs.len()) {
+        return Err(bad(cmd, "`ghostBase` is an image index"));
     }
     let (w, h) = (srcs[0].w, srcs[0].h);
     if srcs.iter().any(|s| s.w != w || s.h != h) {
@@ -1109,11 +1195,10 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     // Exposures: explicit EV, EXIF, or estimated.
-    let (exposures, source): (Vec<f64>, &str) = match p.get("exposures").and_then(Value::as_array) {
-        Some(a) if a.len() == srcs.len() => (a.iter().map(|v| 2f64.powf(v.as_f64().unwrap_or(0.0))).collect(), "params"),
-        Some(_) => return Err(bad(cmd, "`exposures` needs one EV value per image")),
+    let (exposures, source): (Vec<f64>, &str) = match explicit_exposures {
+        Some(values) => (values, "params"),
         None => match srcs.iter().map(|s| s.exif.exposure_factor()).collect::<Option<Vec<f64>>>() {
-            Some(e) => (e, "exif"),
+            Some(values) => (values, "exif"),
             None => {
                 let refs: Vec<&[[f32; 4]]> = imgs.iter().map(Vec::as_slice).collect();
                 (hdr::estimate_exposures(&refs), "estimated")
@@ -1128,7 +1213,7 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
     order.sort_by(|&a, &b| exposures[a].total_cmp(&exposures[b]));
     let mid = order[order.len() / 2];
     let mut offsets = vec![(0, 0); srcs.len()];
-    if p.get("align").and_then(Value::as_bool).unwrap_or(true) {
+    if align {
         let k = w.max(h).div_ceil(1536).max(1);
         let grey = |im: &[[f32; 4]]| -> (usize, usize, Vec<f32>) {
             let (sw, sh) = (w.div_ceil(k), h.div_ceil(k));
@@ -1154,10 +1239,6 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    let ghost_base = p.get("ghostBase").and_then(Value::as_u64).map(|v| v as usize);
-    if ghost_base.is_some_and(|g| g >= srcs.len()) {
-        return Err(bad(cmd, "`ghostBase` is an image index"));
-    }
     let refs: Vec<&[[f32; 4]]> = imgs.iter().map(Vec::as_slice).collect();
     let merged = hdr::merge(
         w,
@@ -1165,31 +1246,28 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
         &refs,
         &MergeOptions {
             exposures: exposures.clone(),
-            remove_ghosts: p.get("removeGhosts").and_then(Value::as_bool).unwrap_or(false),
+            remove_ghosts,
             ghost_base,
             response: None,
         },
     );
-    let mode = p.get("mode").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))).unwrap_or_else(|| "32".into());
     let (depth, mut px) = match mode.as_str() {
         "32" => (SampleType::F32, merged.px.clone()),
         "16" | "8" => {
-            let method = p.get("method").and_then(Value::as_str).unwrap_or("localAdaptation");
-            let f = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
             let tm = match method {
                 "localAdaptation" => ToneMethod::LocalAdaptation(HdrToning {
-                    radius: f("radius", 7.0).clamp(1.0, 500.0),
-                    strength: f("strength", 0.52).clamp(0.1, 4.0),
-                    gamma: f("gamma", 1.0).clamp(0.1, 2.0),
-                    exposure: f("exposure", 0.0).clamp(-5.0, 5.0),
-                    detail: f("detail", 30.0).clamp(-100.0, 300.0),
-                    shadow: f("shadow", 0.0).clamp(-100.0, 100.0),
-                    highlight: f("highlight", 0.0).clamp(-100.0, 100.0),
-                    vibrance: f("vibrance", 0.0).clamp(-100.0, 100.0),
-                    saturation: f("saturation", 20.0).clamp(-100.0, 100.0),
+                    radius,
+                    strength,
+                    gamma,
+                    exposure,
+                    detail,
+                    shadow,
+                    highlight,
+                    vibrance,
+                    saturation,
                     curve: Vec::new(),
                 }),
-                "exposureGamma" => ToneMethod::ExposureGamma { exposure: f("exposure", 0.0), gamma: f("gamma", 1.0) },
+                "exposureGamma" => ToneMethod::ExposureGamma { exposure, gamma },
                 "highlightCompression" => ToneMethod::HighlightCompression,
                 "equalizeHistogram" => ToneMethod::EqualizeHistogram,
                 other => return Err(bad(cmd, format!("unknown method `{other}` (localAdaptation|exposureGamma|highlightCompression|equalizeHistogram)"))),

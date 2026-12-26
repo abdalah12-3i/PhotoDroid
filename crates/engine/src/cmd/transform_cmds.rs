@@ -817,6 +817,17 @@ fn relative_matrix(p: &Value, rect: [f64; 4]) -> Result<Option<Homography>> {
     if sx.is_none() && sy.is_none() && rot.is_none() && dx.is_none() && dy.is_none() {
         return Ok(None);
     }
+    for (key, value, min, max) in [
+        ("scaleX", sx, -10_000_000.0, 10_000_000.0),
+        ("scaleY", sy, -10_000_000.0, 10_000_000.0),
+        ("rotate", rot, -360_000.0, 360_000.0),
+        ("dx", dx, -1_000_000.0, 1_000_000.0),
+        ("dy", dy, -1_000_000.0, 1_000_000.0),
+    ] {
+        if value.is_some_and(|v| !(min..=max).contains(&v)) {
+            return Err(bad(format!("`{key}` is outside its supported range")));
+        }
+    }
     let (sx, sy) = (sx.unwrap_or(100.0) / 100.0, sy.unwrap_or(100.0) / 100.0);
     if sx.abs() < 1e-6 || sy.abs() < 1e-6 {
         return Err(bad("`scaleX` and `scaleY` must not be 0"));
@@ -830,17 +841,17 @@ fn relative_matrix(p: &Value, rect: [f64; 4]) -> Result<Option<Homography>> {
     Ok(Some(Homography([a, c, e, b, d, f, 0.0, 0.0, 1.0])))
 }
 
-fn quad_param(p: &Value) -> Option<[[f64; 2]; 4]> {
-    let a = p.get("quad")?.as_array()?;
-    if a.len() != 4 {
-        return None;
-    }
+fn quad_param(p: &Value) -> Result<Option<[[f64; 2]; 4]>> {
+    let Some(value) = p.get("quad") else { return Ok(None) };
+    let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(|| bad("`quad` must contain exactly four [x, y] corners"))?;
     let mut q = [[0.0; 2]; 4];
     for (i, v) in a.iter().enumerate() {
-        let c = v.as_array()?;
-        q[i] = [c.first()?.as_f64()?, c.get(1)?.as_f64()?];
+        let c = v.as_array().filter(|c| c.len() == 2).ok_or_else(|| bad(format!("`quad[{i}]` must be [x, y]")))?;
+        let x = c[0].as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| bad(format!("`quad[{i}].x` must be finite and within ±1000000")))?;
+        let y = c[1].as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| bad(format!("`quad[{i}].y` must be finite and within ±1000000")))?;
+        q[i] = [x, y];
     }
-    Some(q)
+    Ok(Some(q))
 }
 
 /// `p`, with the Channels panel's targeted alpha channel or Quick Mask as its `"target"` when it
@@ -907,28 +918,37 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
     if !listed {
         ids = box_targets(&st.doc, &ids);
     }
-    let rect = match p.get("rect").and_then(Value::as_array) {
-        Some(r) if r.len() == 4 => {
-            let v: Vec<f64> = r.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect();
-            [v[0], v[1], v[2], v[3]]
+    let rect = if let Some(value) = p.get("rect") {
+        let r = value.as_array().filter(|r| r.len() == 4).ok_or_else(|| bad("`rect` must be [left, top, right, bottom]"))?;
+        let mut v = [0.0; 4];
+        for (i, item) in r.iter().enumerate() {
+            v[i] = item.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| bad("`rect` coordinates must be finite and within ±1000000"))?;
         }
-        _ => {
-            let b = match lone {
-                Some(surf) => target_bounds(&st.doc, surf),
-                None => transform_bounds_of(&st.doc, &ids),
-            };
-            if b.is_empty() {
-                return Err(EngineError::Other("nothing to transform".into()));
-            }
-            [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
+        if v[0] >= v[2] || v[1] >= v[3] {
+            return Err(bad("`rect` must have positive width and height"));
         }
+        v
+    } else {
+        let b = match lone {
+            Some(surf) => target_bounds(&st.doc, surf),
+            None => transform_bounds_of(&st.doc, &ids),
+        };
+        if b.is_empty() {
+            return Err(EngineError::Other("nothing to transform".into()));
+        }
+        [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
     };
-    let h = if let Some(q) = quad_param(p) {
+    let quad = quad_param(p)?;
+    if quad.is_some() && p.get("matrix").is_some() {
+        return Err(bad("provide either `quad` or `matrix`, not both"));
+    }
+    let h = if let Some(q) = quad {
         Homography::rect_to_quad(rect, q).ok_or_else(|| bad("degenerate quad"))?
-    } else if let Some(m) = p.get("matrix").and_then(Value::as_array) {
-        let v: Vec<f64> = m.iter().filter_map(Value::as_f64).collect();
-        if v.len() != 6 {
-            return Err(bad("matrix must be [a, b, c, d, e, f]"));
+    } else if let Some(value) = p.get("matrix") {
+        let m = value.as_array().filter(|m| m.len() == 6).ok_or_else(|| bad("`matrix` must contain exactly [a, b, c, d, e, f]"))?;
+        let mut v = [0.0; 6];
+        for (i, item) in m.iter().enumerate() {
+            v[i] = item.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| bad("`matrix` values must be finite and within ±1000000"))?;
         }
         // Affine [a b c d e f] maps (x, y) → (a·x + c·y + e, b·x + d·y + f).
         Homography([v[0], v[2], v[4], v[1], v[3], v[5], 0.0, 0.0, 1.0])
@@ -943,7 +963,17 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
     let m = h.0;
     let affine =
         (m[6].abs() < 1e-12 && m[7].abs() < 1e-12).then(|| Affine { m: [m[0] / m[8], m[3] / m[8], m[1] / m[8], m[4] / m[8], m[2] / m[8], m[5] / m[8]] });
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bicubic"));
+    let interpolation = match p.get("interpolation") {
+        None | Some(Value::Null) => "bicubic",
+        Some(Value::String(name)) if matches!(name.as_str(), "nearest" | "bilinear" | "bicubic" | "bicubicSharper" | "bicubicSmoother" | "bicubicAutomatic") => {
+            // Photoshop exposes the three bicubic variants; this renderer currently uses its
+            // Bicubic kernel for all three, as documented by the command contract.
+            if name.starts_with("bicubic") { "bicubic" } else { name.as_str() }
+        }
+        Some(Value::String(name)) => return Err(bad(format!("unknown interpolation `{name}` (nearest|bilinear|bicubic|bicubicSharper|bicubicSmoother|bicubicAutomatic)"))),
+        Some(_) => return Err(bad("`interpolation` must be a string")),
+    };
+    let interp = Interp::parse(interpolation);
     let lone = lone.is_some();
     let layers: Vec<u64> = ids.iter().map(|id| id.0).collect();
     let p = p.clone();

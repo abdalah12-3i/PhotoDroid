@@ -46,6 +46,8 @@ pub(super) fn heal_region(fmt: &PixelFormat, src: &Region, dst: &Region, mask: &
 
 pub(super) fn healing_brush(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "paint.healingBrush";
+    super::checked_bool(p, "aligned", CMD)?;
+    super::checked_bool(p, "wrap", CMD)?;
     let (stroke, id) = parse_brush(s, p, CMD)?;
     reject_huge_stroke(CMD, &stroke)?;
     let which = sample_layers(p, CMD)?;
@@ -240,6 +242,8 @@ fn spot_heal_surface(surf: &mut Surface, pre: &Document, stroke: &Stroke, kind: 
 
 pub(super) fn spot_healing(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "paint.spotHealing";
+    super::checked_string(p, "type", CMD)?;
+    super::checked_bool(p, "sampleAllLayers", CMD)?;
     let (stroke, id) = parse_brush(s, p, CMD)?;
     reject_huge_stroke(CMD, &stroke)?;
     let kind = match string(p, "type", "contentAware") {

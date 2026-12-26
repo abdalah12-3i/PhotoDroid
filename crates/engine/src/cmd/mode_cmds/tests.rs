@@ -47,7 +47,8 @@ fn colours(d: &Document) -> std::collections::HashSet<[u8; 3]> {
 fn rotate_arbitrary_grows_canvas_and_keeps_background() {
     for depth in [8, 16, 32] {
         let mut s = session(40, 20, depth, "rgb");
-        s.execute("layer.new.layer", json!({})).unwrap();
+        let active_layer = s.active().unwrap().active_layer.unwrap();
+    s.execute("layer.renameLayer", json!({"layer": active_layer.0, "name": "After rejected rotation"})).unwrap();
         paint(&mut s, |x, y| if (15..25).contains(&x) && (5..15).contains(&y) { [1.0, 0.0, 0.0, 1.0] } else { [0.0; 4] });
         s.execute("tools.setColors", json!({"background": "#00ff00"})).unwrap();
         let r = s.execute("image.rotation.arbitrary", json!({"angle": 90, "direction": "cw"})).unwrap();
@@ -66,7 +67,21 @@ fn rotate_arbitrary_grows_canvas_and_keeps_background() {
         assert!(corner[1] > 0.9 && corner[0] < 0.1, "{corner:?}");
     }
     let mut s = session(10, 10, 8, "rgb");
+    for params in [
+        json!({"angle": "10"}),
+        json!({"direction": 7}),
+        json!({"interpolation": 7}),
+    ] {
+        assert!(s.execute("image.rotation.arbitrary", params).is_err());
+    }
     assert!(s.execute("image.rotation.arbitrary", json!({"angle": 10, "direction": "up"})).is_err());
+    // A rejected interpolation must not leave a sampler/symmetry map for the next edit.
+    s.execute("view.colorSamplers.add", json!({"x": 5.0, "y": 5.0})).unwrap();
+    let before_sampler = s.execute("view.colorSamplers.list", json!({})).unwrap()["samplers"][0]["position"].clone();
+    assert!(s.execute("image.rotation.arbitrary", json!({"angle": 45, "interpolation": "invalid"})).is_err());
+    s.execute("layer.new.layer", json!({})).unwrap();
+    let after_sampler = s.execute("view.colorSamplers.list", json!({})).unwrap()["samplers"][0]["position"].clone();
+    assert_eq!(after_sampler, before_sampler, "failed rotation must not remap samplers on the next edit");
     let n = s.active().unwrap().history.past_len();
     s.execute("image.rotation.arbitrary", json!({"angle": 360})).unwrap();
     assert_eq!(s.active().unwrap().history.past_len(), n, "a full turn changes nothing");
@@ -223,6 +238,16 @@ fn indexed_color_rejects_invalid_counts_without_editing_the_document() {
         assert!(s.execute("image.mode.indexedColor", json!({"colors": colors})).is_err(), "{colors}");
         assert_eq!(s.active().unwrap().history.past_len(), before);
         assert_eq!((doc(&s).mode, doc(&s).depth), (ColorMode::Rgb, SampleType::U16));
+    }
+    for params in [
+        json!({"palette": 7}),
+        json!({"forced": 7}),
+        json!({"dither": 7}),
+        json!({"amount": "75"}),
+        json!({"transparency": "true"}),
+    ] {
+        assert!(s.execute("image.mode.indexedColor", params).is_err());
+        assert_eq!(s.active().unwrap().history.past_len(), before);
     }
     s.execute("image.mode.indexedColor", json!({"colors": 17.0})).unwrap();
     assert!(doc(&s).color_table.as_ref().unwrap().colors.len() <= 17);
@@ -459,6 +484,9 @@ fn color_table_presets_and_entries() {
     assert_eq!(doc(&s).color_table.as_ref().unwrap().colors.len(), 256);
     s.execute("image.mode.colorTable", json!({"transparent": 0})).unwrap();
     assert!(s.execute("image.mode.colorTable", json!({"table": "nope"})).is_err());
+    assert!(s.execute("image.mode.colorTable", json!({"table": 7})).is_err());
+    assert!(s.execute("image.mode.colorTable", json!({"colors": "not-an-array"})).is_err());
+    assert!(s.execute("image.mode.colorTable", json!({"entries": []})).is_err());
     assert!(s.execute("image.mode.colorTable", json!({"entries": {"999": "#000000"}})).is_err());
 }
 
@@ -848,6 +876,25 @@ fn duotone_inks_and_display() {
     assert!(doc(&s).duotone.is_none());
     assert_eq!(doc(&s).mode, ColorMode::Grayscale);
     assert!(!session(4, 4, 8, "rgb").is_enabled("image.mode.duotone"));
+}
+
+#[test]
+fn duotone_rejects_malformed_ink_fields_instead_of_dropping_them() {
+    let mut s = session(4, 4, 8, "gray");
+    for params in [
+        json!({"type": 7}),
+        json!({"type": "monotone", "inks": [7]}),
+        json!({"type": "monotone", "inks": [{}, {}]}),
+        json!({"type": "monotone", "inks": [{"name": 7}]}),
+        json!({"type": "monotone", "inks": [{"color": 7}]}),
+        json!({"type": "monotone", "inks": [{"curve": "bad"}]}),
+        json!({"type": "monotone", "inks": [{"curve": [[0, 0, 1], [100, 100]]}]}),
+        json!({"type": "monotone", "inks": [{"curve": [[0, 0], [100, 101]]}]}),
+        json!({"type": "monotone", "inks": [{}, {}, {}, {}, {}]}),
+    ] {
+        assert!(s.execute("image.mode.duotone", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s).mode, ColorMode::Grayscale, "{params}");
+    }
 }
 
 #[test]

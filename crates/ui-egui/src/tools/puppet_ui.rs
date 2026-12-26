@@ -236,20 +236,29 @@ pub fn begin(app: &mut PhotocraftApp, ctx: &egui::Context, command: &str) -> Res
     Ok(())
 }
 
-pub fn commit(app: &mut PhotocraftApp) {
-    let Some(s) = app.distort.puppet.take() else { return };
+pub fn commit(app: &mut PhotocraftApp) -> Result<(), String> {
+    let Some(s) = app.distort.puppet.take() else { return Ok(()) };
     if s.warp.is_identity() {
-        return;
+        return Ok(());
     }
     let mut p = serde_json::to_value(&s.warp).unwrap_or_default();
     p["layer"] = json!(s.layer.0);
-    let _ = app.run(&s.command, p);
+    match app.run(&s.command, p) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            // Keep the mesh and pins available so the user can correct the operation or cancel.
+            app.distort.puppet = Some(s);
+            app.ui.status = e.clone();
+            app.ui.status_error = true;
+            Err(e)
+        }
+    }
 }
 
 /// Control channel: `edit.puppetWarp {"ui": {...}}` while the mode is active.
 pub fn control(app: &mut PhotocraftApp, ui: &Value) -> Result<Value, String> {
     if ui.get("commit").and_then(Value::as_bool) == Some(true) {
-        commit(app);
+        commit(app)?;
         return Ok(json!({"committed": true}));
     }
     if ui.get("cancel").and_then(Value::as_bool) == Some(true) {
@@ -396,6 +405,10 @@ pub fn draw(s: &PuppetSession, painter: &egui::Painter, xf: &ViewXform) {
 }
 
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    if phone {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let Some(s) = app.distort.puppet.as_mut() else { return };
     // Pin depth, rotation and Remove All Pins are undoable pin edits too.
     let pins_before = s.warp.pins.clone();
@@ -435,11 +448,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::widgets::vline(ui, 22.0);
     if let Some(i) = s.selected.filter(|i| *i < s.warp.pins.len()) {
         ui.label(tl!("Pin Depth:"));
-        if ui.small_button("+").on_hover_text(tl!("Bring the selected pin forward")).clicked() {
+        if if phone { ui.add_sized(egui::vec2(44.0, 44.0), egui::Button::new("+")) } else { ui.small_button("+") }.on_hover_text(tl!("Bring the selected pin forward")).clicked() {
             s.warp.pins[i].depth += 1;
             resolve = true;
         }
-        if ui.small_button("−").on_hover_text(tl!("Send the selected pin backward")).clicked() {
+        if if phone { ui.add_sized(egui::vec2(44.0, 44.0), egui::Button::new("−")) } else { ui.small_button("−") }.on_hover_text(tl!("Send the selected pin backward")).clicked() {
             s.warp.pins[i].depth -= 1;
             resolve = true;
         }
@@ -475,12 +488,15 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         s.solve();
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if crate::widgets::primary_button(ui, "✓", 32.0)
+        if crate::widgets::primary_button(ui, "✓", if phone { 44.0 } else { 32.0 })
             .on_hover_text(crate::i18n::fmt(tl!("Commit Puppet Warp ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]))
             .clicked()
         {
-            commit(app);
-        } else if crate::widgets::secondary_button(ui, "⊘", 32.0).on_hover_text(tl!("Cancel (Esc)")).clicked() {
+            if let Err(e) = commit(app) {
+                app.ui.status = e;
+                app.ui.status_error = true;
+            }
+        } else if crate::widgets::secondary_button(ui, "⊘", if phone { 44.0 } else { 32.0 }).on_hover_text(tl!("Cancel (Esc)")).clicked() {
             app.distort.puppet = None;
         }
     });

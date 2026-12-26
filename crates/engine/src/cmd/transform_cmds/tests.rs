@@ -218,6 +218,32 @@ fn scale_via_quad_and_undo() {
 }
 
 #[test]
+fn transform_rejects_malformed_frames_matrices_quads_and_interpolation_atomically() {
+    let invalid = [
+        json!({"matrix": [1, 0, 0, 1, "x", 0]}),
+        json!({"matrix": [1, 0, 0, 1, 0]}),
+        json!({"matrix": [1, 0, 0, 1, 0, 0, 1]}),
+        json!({"matrix": [1, 0, 0, 1, 1e300, 0]}),
+        json!({"quad": [[0, 0], [10, 0], ["bad", 10], [0, 10]]}),
+        json!({"quad": [[0, 0], [10, 0], [10, 10]]}),
+        json!({"rect": [0, 0, "bad", 10], "matrix": [1, 0, 0, 1, 0, 0]}),
+        json!({"rect": [10, 0, 0, 10], "matrix": [1, 0, 0, 1, 0, 0]}),
+        json!({"matrix": [1, 0, 0, 1, 0, 0], "interpolation": 4}),
+        json!({"matrix": [1, 0, 0, 1, 0, 0], "interpolation": "magic"}),
+        json!({"scaleX": "200"}),
+        json!({"rotate": 1e300}),
+    ];
+    for params in invalid {
+        let mut s = session();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("edit.transform", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before, "document changed for {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "history changed for {params}");
+    }
+}
+
+#[test]
 fn affine_matrix_and_perspective() {
     let mut s = session();
     // Translate by (40, 50).
@@ -990,4 +1016,20 @@ fn step_name_transform_path_is_the_only_name_taken() {
         assert!(s.execute("edit.transform", wrong).is_err(), "{bad_name}");
     }
     assert_eq!(s.active().unwrap().history.past_len(), steps, "a refused name changes nothing");
+}
+
+#[test]
+fn transform_accepts_documented_bicubic_aliases_and_rejects_unknown_interpolation() {
+    for interpolation in ["bicubicSharper", "bicubicSmoother", "bicubicAutomatic"] {
+        let mut s = session();
+        s.execute("edit.transform", json!({"scaleX": 110, "interpolation": interpolation})).unwrap();
+    }
+    for interpolation in [json!("nearest-neighbor"), json!(42), json!(true)] {
+        let mut s = session();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("edit.transform", json!({"scaleX": 110, "interpolation": interpolation})).is_err());
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
 }

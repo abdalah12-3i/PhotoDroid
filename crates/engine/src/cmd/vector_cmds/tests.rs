@@ -37,6 +37,17 @@ fn stroke_validation_rejects_hostile_values_without_editing_history() {
         json!({"color": {"gradient": {"stops": "red"}}}),
         json!({"color": {"gradient": {"opacityStops": {}}}}),
         json!({"color": {"gradient": {"midpoints": 1}}}),
+        json!({"color": {"gradient": {"stops": [[0.0, "#ff0000"], ["bad", "#000000"]]}}}),
+        json!({"color": {"gradient": {"stops": [[0.0, "#ff0000"], [1.0, [1, 0, "bad"]]]}}}),
+        json!({"color": {"gradient": {"style": 9}}}),
+        json!({"color": {"gradient": {"style": "spiral"}}}),
+        json!({"color": {"gradient": {"reverse": "true"}}}),
+        json!({"color": {"gradient": {"angle": "90"}}}),
+        json!({"color": {"gradient": {"scale": 0}}}),
+        json!({"color": {"gradient": {"opacityStops": [[0.5, "bad"]]}}}),
+        json!({"color": {"gradient": {"midpoints": ["bad"]}}}),
+        json!({"color": {"gradient": {"dither": 1}}}),
+        json!({"color": {"gradient": {"align": "yes"}}}),
     ];
     for stroke in invalid {
         assert!(s.execute("shape.edit", json!({"layer": id, "stroke": stroke})).is_err(), "{stroke}");
@@ -66,14 +77,14 @@ fn gradient_stops_take_a_stored_color_and_keep_its_model() {
     let Fill::Gradient { stops, .. } = &sh.stroke.as_ref().unwrap().paint else { panic!("a gradient stroke") };
     assert_eq!(stops[0], (0.0, cmyk));
     assert_eq!(stops[1], (1.0, Color::WHITE), "hex stops still parse as before");
-    // A stored colour that isn't finite or has alpha past 1 is not a colour: the stop is dropped,
-    // as an unparseable hex stop is.
+    // A stored colour with invalid alpha is rejected atomically instead of silently dropping
+    // that stop and changing the gradient's shape.
     let bad = json!({"mode": "Cmyk", "c": [0.1, 0.2, 0.3, 0.9], "alpha": 2.0});
-    s.execute("shape.edit", json!({"layer": id, "stroke": {"color": {"gradient": {"stops": [[0.0, bad], [1.0, "#000000"]]}}}})).unwrap();
-    let doc = &s.active().unwrap().doc;
-    let LayerContent::Shape(sh) = &doc.layer(LayerId(id)).unwrap().content else { panic!("a shape layer") };
-    let Fill::Gradient { stops, .. } = &sh.stroke.as_ref().unwrap().paint else { panic!("a gradient stroke") };
-    assert_eq!(stops.as_slice(), [(1.0, Color::BLACK)]);
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    assert!(s.execute("shape.edit", json!({"layer": id, "stroke": {"color": {"gradient": {"stops": [[0.0, bad], [1.0, "#000000"]]}}}})).is_err());
+    assert_eq!(s.active().unwrap().doc, before);
+    assert_eq!(s.active().unwrap().history.past_len(), history);
 }
 
 /// A gradient stroke keeps every gradient field through `shape.edit`, and `shape.info` reports
@@ -1005,6 +1016,25 @@ fn vector_mask_edit_rejects_out_of_range_feather() {
 /// #5846: a shape layer's path is its vector mask; `layer.vectorMask.edit` sets its Density and
 /// Feather in one undoable step, re-rendering the fill, which shows beyond the path at 100 −
 /// density %. Hostile values are refused before any edit.
+/// Toggle fields are strict booleans; malformed values must not be silently ignored.
+#[test]
+fn vector_mask_edit_rejects_non_boolean_toggle_values_without_history() {
+    let mut s = session(32, 32, 8);
+    s.execute("layer.new.layer", json!({})).unwrap();
+    let id = s.active().unwrap().active_layer.unwrap();
+    s.execute("layer.vectorMask.revealAll", json!({})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let steps = s.active().unwrap().history.past_len();
+    for key in ["enabled", "linked", "invert"] {
+        for value in [json!(null), json!(0), json!("true"), json!([])] {
+            let params = json!({"layer": id.0, key: value});
+            assert!(s.execute("layer.vectorMask.edit", params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().doc, before, "{params}");
+            assert_eq!(s.active().unwrap().history.past_len(), steps, "{params}");
+        }
+    }
+}
+
 #[test]
 fn shape_density_and_feather_through_vector_mask_edit() {
     for depth in [8, 16, 32] {
@@ -1512,4 +1542,62 @@ fn headless_diagonal_arrow_preserves_geometry_after_nonuniform_scale() {
     let info = s.execute("shape.info", json!({"layer": id})).unwrap();
 
     assert_eq!(info["path"], transformed["path"]);
+}
+
+#[test]
+fn shape_create_and_edit_reject_malformed_control_values_without_mutation() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 100, "height": 100})).unwrap();
+    let id = s.execute("shape.create", json!({"kind": "rect", "rect": [10, 10, 40, 40]})).unwrap()["layer"].as_u64().unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"kind": 7, "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "addTo": "bad", "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "op": 1, "rect": [10, 10, 40, 40]}),
+        json!({"kind": "rect", "name": "", "rect": [10, 10, 40, 40]}),
+    ] {
+        assert!(s.execute("shape.create", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    for params in [
+        json!({"layer": id, "transform": [1, 0, 0, 1, "bad", 0]}),
+        json!({"layer": id, "transform": [1, 0, 0, 1, 0]}),
+        json!({"layer": id, "move": [1, "bad"]}),
+        json!({"layer": id, "op": 2}),
+        json!({"layer": id, "subpath": "zero", "op": "subtract"}),
+        json!({"layer": id, "fillRule": "unknown"}),
+        json!({"layer": id, "name": false}),
+        json!({"layer": id, "kind": 3}),
+    ] {
+        assert!(s.execute("shape.edit", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}
+
+#[test]
+fn live_shape_geometry_and_parameters_reject_malformed_values_atomically() {
+    for params in [
+        json!({"kind": "rect", "rect": [0, 0, "bad", 20]}),
+        json!({"kind": "rect", "rect": [0, 0, 20]}),
+        json!({"kind": "rect", "rect": [0, 0, 20, 20, 1]}),
+        json!({"kind": "roundedRect", "rect": [0, 0, 20, 20], "radii": [1, 2, "bad", 4]}),
+        json!({"kind": "roundedRect", "rect": [0, 0, 20, 20], "radius": "4"}),
+        json!({"kind": "polygon", "rect": [0, 0, 20, 20], "sides": "5"}),
+        json!({"kind": "polygon", "rect": [0, 0, 20, 20], "starRatio": 0}),
+        json!({"kind": "star", "rect": [0, 0, 20, 20], "cornerRadius": "3"}),
+        json!({"kind": "line", "from": [0, "bad"], "to": [20, 20]}),
+        json!({"kind": "line", "from": [0, 0, 1], "to": [20, 20]}),
+        json!({"kind": "line", "from": [0, 0], "to": [20, 20], "weight": "2"}),
+        json!({"kind": "line", "from": [0, 0], "to": [20, 20], "arrowStart": "yes"}),
+    ] {
+        let mut s = session(100, 80, 8);
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("shape.create", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before, "{params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{params}");
+    }
 }

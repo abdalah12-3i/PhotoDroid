@@ -629,7 +629,10 @@ pub(super) fn commit_brush_stroke(app: &mut PhotocraftApp, d: &Drag) {
         p["seed"] = json!(seed);
     }
     let Some(mut l) = live else {
-        let _ = app.run(stroke_command(app, d.tool), p);
+        if let Err(error) = app.run(stroke_command(app, d.tool), p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
         return;
     };
     // Points the live stroke hasn't rendered yet (the release frame's last moves).
@@ -648,8 +651,11 @@ pub(super) fn commit_brush_stroke(app: &mut PhotocraftApp, d: &Drag) {
         match l.stroke.push(&rest) {
             Ok(r) => l.damage.push(r),
             // The live stroke can't show these points: the commit renders the stroke itself.
-            Err(_) => {
-                let _ = app.run(stroke_command(app, d.tool), p);
+            Err(live_error) => {
+                if let Err(error) = app.run(stroke_command(app, d.tool), p) {
+                    app.ui.status = format!("Stroke preview failed: {live_error}; fallback render failed: {error}");
+                    app.ui.status_error = true;
+                }
                 return;
             }
         }
@@ -665,7 +671,14 @@ pub(super) fn commit_brush_stroke(app: &mut PhotocraftApp, d: &Drag) {
     let result = app.run(stroke_command(app, d.tool), p);
     app.perf.stage.stroke_ms += crate::gpu_canvas::now_ms() - started;
     app.session.clear_live_stroke();
-    let Ok(r) = result else { return };
+    let r = match result {
+        Ok(value) => value,
+        Err(error) => {
+            app.ui.status = error;
+            app.ui.status_error = true;
+            return;
+        }
+    };
     let after = app.session.documents().iter().find(|st| st.doc.id == doc).map(|st| (st.revision, st.doc.clone()));
     if r.get("fromLive").and_then(serde_json::Value::as_bool) == Some(true)
         && let Some((revision, after)) = after

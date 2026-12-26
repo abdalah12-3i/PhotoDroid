@@ -1,4 +1,4 @@
-use super::{Document, EngineError, LayerContent, LayerId, Result, Session, Value, bad, bool_or, json, layer_param, str_or};
+use super::{Document, EngineError, LayerContent, LayerId, Result, Session, Value, bad, json, layer_param};
 
 // ------------------------------------------------------------------ Find and Replace Text
 
@@ -54,15 +54,36 @@ pub(super) fn has_type_layer(s: &Session) -> std::result::Result<(), String> {
 
 pub(super) fn find_replace(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.findAndReplaceText";
-    let find = p.get("find").and_then(Value::as_str).filter(|f| !f.is_empty()).ok_or_else(|| bad(cmd, "missing `find`"))?.to_string();
-    let replace = str_or(p, "replace", "").to_string();
+    let find = p.get("find").and_then(Value::as_str).filter(|f| !f.is_empty()).ok_or_else(|| bad(cmd, "missing find"))?.to_string();
+    let replace = match p.get("replace") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(bad(cmd, "replace must be a string")),
+    };
+    let flag = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad(cmd, format!("{key} must be true or false"))),
+        }
+    };
     let (case, whole, forward, all_layers) =
-        (bool_or(p, "caseSensitive", false), bool_or(p, "wholeWord", false), bool_or(p, "forward", true), bool_or(p, "allLayers", true));
-    let action = str_or(p, "action", "changeAll").to_string();
+        (flag("caseSensitive", false)?, flag("wholeWord", false)?, flag("forward", true)?, flag("allLayers", true)?);
+    let action = match p.get("action") {
+        None | Some(Value::Null) => "changeAll",
+        Some(Value::String(action)) => action.as_str(),
+        Some(_) => return Err(bad(cmd, "action must be find, change, changeFind or changeAll")),
+    }.to_string();
+    if !matches!(action.as_str(), "find" | "change" | "changeFind" | "changeAll") {
+        return Err(bad(cmd, format!("unknown action {action} (find|change|changeFind|changeAll)")));
+    }
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let mut layers = type_layers(&st.doc, forward);
     if !all_layers {
-        let active = layer_param(s, p).ok();
+        let active = match p.get("layer") {
+            None | Some(Value::Null) => st.active_layer,
+            Some(_) => Some(layer_param(s, p)?),
+        };
         layers.retain(|id| Some(*id) == active);
     }
     let text_of = |doc: &Document, id: LayerId| -> Option<String> {

@@ -8,6 +8,123 @@ fn data_set_files_must_be_valid_utf8() {
 }
 
 #[test]
+fn zoom_menu_commands_reject_unexpected_parameters_without_changing_zoom() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    app.run("file.new", json!({"width": 300, "height": 200})).unwrap();
+    let ctx = egui::Context::default();
+    let before = app.ui.views[0].zoom;
+    for id in ["view.zoomIn", "view.zoomOut", "view.fitOnScreen", "view.actualPixels"] {
+        let result = invoke(&mut app, &ctx, id, json!({"steps": 4}));
+        assert!(result.is_err(), "{id}: {result:?}");
+        assert_eq!(app.ui.views[0].zoom, before, "{id} changed zoom after invalid parameters");
+    }
+}
+
+#[test]
+fn menu_entry_rejects_non_object_params_before_running_any_command() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.new",
+        "layer.duplicate",
+        "layer.layerStyle.blendingOptions",
+        "layer.newFillLayer.solidColor",
+        "select.colorRange",
+        "edit.paste",
+        "file.print",
+    ] {
+        let result = invoke(&mut app, &ctx, id, json!("bad"));
+        assert!(matches!(&result, Err(error) if error.contains("parameters must be an object")), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a dialog");
+    }
+}
+
+#[test]
+fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.open",
+        "file.import.videoFramesToLayers",
+        "file.import.variableDataSets",
+        "file.import.notes",
+        "file.save",
+        "file.saveAs",
+    ] {
+        let result = invoke(&mut app, &ctx, id, json!({"path": 42}));
+        assert!(matches!(&result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a picker for malformed input");
+    }
+    for id in ["file.open", "file.saveAs"] {
+        let result = invoke(&mut app, &ctx, id, json!({"path": "   "}));
+        assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+    }
+}
+
+#[test]
+fn file_and_filter_dialog_frontends_reject_non_object_parameters() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
+    let ctx = egui::Context::default();
+    for id in [
+        "file.print",
+        "file.export.saveForWebLegacy",
+        "file.openAs",
+        "file.openAsSmartObject",
+        "file.openExrParts",
+        "filter.liquify",
+        "filter.adaptiveWideAngle",
+    ] {
+        let result = invoke(&mut app, &ctx, id, json!("bad"));
+        assert!(result.is_err(), "{id}: {result:?}");
+        assert!(!app.file_dialog_open(), "{id} must not open a dialog for malformed input");
+    }
+}
+
+#[test]
+fn place_embedded_and_linked_menu_items_open_a_single_file_picker() {
+    for id in ["file.placeEmbedded", "file.placeLinked"] {
+        let mut session = photocraft_engine::Session::new();
+        session.execute("file.new", json!({"width": 32, "height": 32})).unwrap();
+        let (show, asked) = crate::file_dialog::fake(vec![None]);
+        let mut app = PhotocraftApp::new(session, crate::Services { file_dialog: Some(show), ..Default::default() });
+        let ctx = egui::Context::default();
+        let result = invoke(&mut app, &ctx, id, json!({})).unwrap();
+        assert_eq!(result, json!({"fileDialog": "open"}), "{id}");
+        assert!(app.file_dialog_open(), "{id}");
+        app.poll_file_dialog(&ctx, None);
+        assert!(matches!(
+            asked.borrow().as_slice(),
+            [crate::file_dialog::FileDialogRequest::Open { multiple: false, extensions: None, .. }]
+        ), "{id}: {:?}", asked.borrow());
+    }
+}
+
+#[test]
+fn open_as_smart_object_and_save_copy_menu_items_open_their_native_pickers() {
+    for (id, expected) in [
+        ("file.openAs", "single"),
+        ("file.openAsSmartObject", "multiple"),
+        ("file.saveACopy", "save"),
+    ] {
+        let mut session = photocraft_engine::Session::new();
+        session.execute("file.new", json!({"width": 32, "height": 32})).unwrap();
+        let (show, asked) = crate::file_dialog::fake(vec![None]);
+        let mut app = PhotocraftApp::new(session, crate::Services { file_dialog: Some(show), ..Default::default() });
+        let ctx = egui::Context::default();
+        let result = invoke(&mut app, &ctx, id, json!({})).unwrap();
+        assert_eq!(result["fileDialog"], if expected == "save" { "save" } else { "open" }, "{id}");
+        app.poll_file_dialog(&ctx, None);
+        let requests = asked.borrow();
+        match (expected, requests.as_slice()) {
+            ("single", [crate::file_dialog::FileDialogRequest::Open { multiple: false, .. }]) => {}
+            ("multiple", [crate::file_dialog::FileDialogRequest::Open { multiple: true, .. }]) => {}
+            ("save", [crate::file_dialog::FileDialogRequest::Save { .. }]) => {}
+            _ => panic!("{id}: unexpected picker request {requests:?}"),
+        }
+    }
+}
+
+#[test]
 fn showing_grid_restores_hidden_extras() {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
     let ctx = egui::Context::default();
@@ -601,4 +718,31 @@ fn transform_warp_is_checked_for_a_warped_layer() {
     assert_eq!(checked(&app, "edit.transform.warp"), Some(false), "a smart object without a warp");
     app.run("layer.smartObjects.warp", json!({"style": "cylinder", "values": [8, 32, 32, 8, 0.5, 0.5, 0.85], "rect": [8, 8, 32, 32]})).unwrap();
     assert_eq!(checked(&app, "edit.transform.warp"), Some(true), "a stored warp");
+}
+
+#[test]
+fn relight_filter_is_exposed_in_the_filter_render_menu() {
+    assert!(
+        crate::menu_catalog::CATALOG.iter().any(|(path, label, _, id)| {
+            *id == "filter.render.relight" && *label == "Relight…" && *path == ["Filter", "Render"]
+        }),
+        "Relight has an engine command and must be reachable from Filter > Render"
+    );
+    assert!(photocraft_engine::commands::find("filter.render.relight").is_some());
+}
+
+#[test]
+fn image_crop_menu_propagates_a_refused_pending_crop() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
+    app.ui.tool = crate::state::Tool::Crop;
+    app.ui.crop_rect = Some([0.0, 0.0, 400_001.0, 32.0]);
+    app.crop.default_frame = false;
+    let attempted = app.ui.crop_rect;
+
+    let result = invoke(&mut app, &egui::Context::default(), "image.crop", json!({}));
+
+    assert!(result.is_err(), "a rejected engine crop must not be reported as a successful menu action");
+    assert_eq!(app.ui.crop_rect, attempted, "the pending frame remains available for correction");
+    assert!(app.ui.status_error, "the refusal remains visible in the status bar");
 }

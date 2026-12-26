@@ -1249,3 +1249,30 @@ fn trim_and_duplicate_merged_on_too_large_document_fail_gracefully_without_panic
     assert_eq!(doc(&s).bounds(), initial_bounds, "canvas size unchanged after failed duplicate");
     assert_eq!(s.active().unwrap().revision, initial_rev, "revision unchanged after failed duplicate");
 }
+
+#[test]
+fn image_size_canvas_size_crop_and_trim_reject_malformed_options_atomically() {
+    for (cmd, params) in [
+        ("image.imageSize", json!({"width": "200"})),
+        ("image.imageSize", json!({"resample": "magic"})),
+        ("image.imageSize", json!({"scaleStyles": "false"})),
+        ("image.imageSize", json!({"keepPrintSize": 1})),
+        ("image.canvasSize", json!({"width": "200"})),
+        ("image.canvasSize", json!({"relative": "yes"})),
+        ("image.canvasSize", json!({"anchor": 42})),
+        ("image.canvasSize", json!({"width": 30, "height": 20, "extensionColor": "#12xz00"})),
+        ("image.canvasSize", json!({"width": 30, "height": 20, "extensionColor": 12})),
+        ("image.duplicate", json!({"name": 42})),
+        ("image.duplicate", json!({"mergedOnly": "yes"})),
+        ("image.crop", json!({"x": 0, "y": 0, "width": 20, "height": 10, "deleteCroppedPixels": "yes"})),
+        ("image.trim", json!({"basedOn": "unknown"})),
+        ("image.trim", json!({"left": 1})),
+    ] {
+        let mut s = session();
+        let before = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().doc, before, "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}

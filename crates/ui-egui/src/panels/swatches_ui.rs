@@ -206,6 +206,8 @@ fn export_dialog(app: &mut PhotocraftApp, format: &str) -> Result<Value, String>
 
 /// The Swatches entries of the panel group's menu ("…").
 pub fn panel_menu(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    let item_height = crate::mobile::touch_control_size(ui.ctx(), ui.spacing().interact_size.y);
+    ui.spacing_mut().interact_size.y = item_height;
     let empty = app.session.presets.swatches.iter().all(|g| g.items.is_empty());
     let mut act: Option<&str> = None;
     if ui.button(tl!("New Swatch…")).clicked() {

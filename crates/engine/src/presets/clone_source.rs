@@ -151,9 +151,65 @@ pub fn transform_matrix(scale: [f64; 2], rotation_deg: f64, flip_h: bool, flip_v
     [f[3] / det, -f[1] / det, -f[2] / det, f[0] / det]
 }
 
+fn checked_pt(p: &Value, k: &str, cmd: &str) -> Result<Option<(f64, f64)>> {
+    let Some(value) = p.get(k) else { return Ok(None) };
+    let a = value.as_array().ok_or_else(|| bad(cmd, format!("{k} must be [x, y]")))?;
+    if a.len() != 2 {
+        return Err(bad(cmd, format!("{k} must contain exactly two coordinates")));
+    }
+    let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{k} x must be finite")))?;
+    let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{k} y must be finite")))?;
+    if x.abs() > 1_000_000.0 || y.abs() > 1_000_000.0 {
+        return Err(bad(cmd, format!("{k} coordinates must be within ±1000000")));
+    }
+    Ok(Some((x, y)))
+}
+
 fn pt(p: &Value, k: &str) -> Option<(f64, f64)> {
     let a = p.get(k)?.as_array()?;
     Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+}
+
+fn checked_number(p: &Value, key: &str, cmd: &str, min: f64, max: f64) -> Result<Option<f64>> {
+    let Some(value) = p.get(key) else { return Ok(None) };
+    let number = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, format!("{key} must be a finite number")))?;
+    if !(min..=max).contains(&number) {
+        return Err(bad(cmd, format!("{key} must be between {min} and {max}")));
+    }
+    Ok(Some(number))
+}
+
+fn checked_scale(value: &Value, cmd: &str) -> Result<[f64; 2]> {
+    let a = value.as_array().ok_or_else(|| bad(cmd, "scale must be [width, height]"))?;
+    if a.len() != 2 {
+        return Err(bad(cmd, "scale must contain exactly two values"));
+    }
+    let x = a[0].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale width must be finite"))?;
+    let y = a[1].as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "scale height must be finite"))?;
+    if !(1.0..=1000.0).contains(&x) || !(1.0..=1000.0).contains(&y) {
+        return Err(bad(cmd, "scale values must be between 1 and 1000 percent"));
+    }
+    Ok([x, y])
+}
+
+fn checked_transform(p: &Value, cmd: &str) -> Result<[f64; 4]> {
+    for key in ["flipH", "flipV"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(cmd, format!("{key} must be a boolean")));
+        }
+    }
+    let scale = p.get("scale").map_or(Ok([100.0, 100.0]), |v| checked_scale(v, cmd))?;
+    let rotation = match p.get("rotation") {
+        None => 0.0,
+        Some(value) => {
+            let angle = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "rotation must be finite"))?;
+            if angle.abs() > 360_000.0 {
+                return Err(bad(cmd, "rotation exceeds 360000 degrees"));
+            }
+            angle
+        }
+    };
+    Ok(transform_matrix(scale, rotation, p.get("flipH").and_then(Value::as_bool).unwrap_or(false), p.get("flipV").and_then(Value::as_bool).unwrap_or(false)))
 }
 
 /// Resolve a clone stroke's mapping from its params and the active slot. `first` is the
@@ -170,26 +226,28 @@ pub fn mapping(s: &mut Session, p: &Value, first: (f64, f64), cmd: &str) -> Resu
 /// [`mapping`] without remembering anything: the mapping, and the anchor an aligned stroke from
 /// the slot stores (a live preview resolves the same mapping the commit will).
 pub fn resolve(s: &Session, p: &Value, first: (f64, f64), cmd: &str) -> Result<(Mapping, Option<[f64; 2]>)> {
+    if p.get("aligned").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "aligned must be a boolean"));
+    }
     let aligned = p.get("aligned").and_then(Value::as_bool).unwrap_or(true);
     let slot = s.presets.clone.active().clone();
     let explicit_tf = ["scale", "rotation", "flipH", "flipV"].iter().any(|k| p.get(*k).is_some());
-    let m = if explicit_tf {
-        let sc = p
-            .get("scale")
-            .and_then(Value::as_array)
-            .map_or([100.0, 100.0], |a| [a.first().and_then(Value::as_f64).unwrap_or(100.0), a.get(1).and_then(Value::as_f64).unwrap_or(100.0)]);
-        let flag = |k: &str| p.get(k).and_then(Value::as_bool).unwrap_or(false);
-        transform_matrix(sc, p.get("rotation").and_then(Value::as_f64).unwrap_or(0.0), flag("flipH"), flag("flipV"))
-    } else {
-        transform_matrix(slot.scale, slot.rotation, slot.flip_h, slot.flip_v)
-    };
-    let anchor_param = pt(p, "anchor");
-    if let Some(off) = pt(p, "offset") {
+    let m = if explicit_tf { checked_transform(p, cmd)? } else { transform_matrix(slot.scale, slot.rotation, slot.flip_h, slot.flip_v) };
+    let anchor_param = checked_pt(p, "anchor", cmd)?;
+    let offset = checked_pt(p, "offset", cmd)?;
+    let source = checked_pt(p, "source", cmd)?;
+    if offset.is_some() && source.is_some() {
+        return Err(bad(cmd, "provide either source or offset, not both"));
+    }
+    if let Some(off) = offset {
         let a = anchor_param.unwrap_or(first);
         return Ok((Mapping { source: (a.0 + off.0, a.1 + off.1), anchor: a, m }, None));
     }
-    if let Some(src) = pt(p, "source") {
+    if let Some(src) = source {
         return Ok((Mapping { source: src, anchor: anchor_param.unwrap_or(first), m }, None));
+    }
+    if anchor_param.is_some() {
+        return Err(bad(cmd, "anchor requires an explicit source or offset"));
     }
     let Some(src) = slot.source else { return Err(bad(cmd, "missing `source` ([x,y]) or `offset` ([dx,dy]); or set one with cloneSource.set")) };
     let src = (src[0], src[1]);
@@ -298,47 +356,64 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cloneSource.set";
     let i = index(s, p, CMD)?;
+    for key in ["linked", "flipH", "flipV", "clear", "select"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(CMD, format!("{key} must be a boolean")));
+        }
+    }
+    if p.get("layer").is_some_and(|v| v.as_u64().is_none()) {
+        return Err(bad(CMD, "layer must be a non-negative integer"));
+    }
+    let source = checked_pt(p, "source", CMD)?;
+    let offset = checked_pt(p, "offset", CMD)?;
+    let scale = p.get("scale").map(|v| checked_scale(v, CMD)).transpose()?;
+    let width = checked_number(p, "width", CMD, 1.0, 1000.0)?;
+    let height = checked_number(p, "height", CMD, 1.0, 1000.0)?;
+    let rotation = checked_number(p, "rotation", CMD, -360_000.0, 360_000.0)?;
+    if scale.is_some() && (width.is_some() || height.is_some()) {
+        return Err(bad(CMD, "provide scale or width/height, not both"));
+    }
     let active_layer = s.active().and_then(|d| d.active_layer).map(|l| l.0);
-    let slot = &mut s.presets.clone.slots[i];
-    if let Some((x, y)) = pt(p, "source") {
-        // A new sample point re-pairs with the next stroke.
+    // Edit a copy so a later validation failure (for example, source + offset overflow) cannot
+    // leave half of a Clone Source slot updated.
+    let mut slot = s.presets.clone.slots[i].clone();
+    if let Some((x, y)) = source {
         slot.source = Some([x, y]);
         slot.anchor = None;
         slot.layer = p.get("layer").and_then(Value::as_u64).or(active_layer);
     }
-    if let Some((dx, dy)) = pt(p, "offset") {
-        // Offset X/Y fields: keep the anchor (or the source as anchor) and move the source.
-        let a = slot.anchor.or(slot.source).ok_or_else(|| bad(CMD, "set a `source` before an offset"))?;
+    if let Some((dx, dy)) = offset {
+        let a = slot.anchor.or(slot.source).ok_or_else(|| bad(CMD, "set a source before an offset"))?;
+        let next = [a[0] + dx, a[1] + dy];
+        if next.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0) {
+            return Err(bad(CMD, "the resulting source coordinates exceed ±1000000"));
+        }
         slot.anchor = Some(a);
-        slot.source = Some([a[0] + dx, a[1] + dy]);
+        slot.source = Some(next);
     }
-    if let Some(a) = p.get("scale").and_then(Value::as_array) {
-        slot.scale = [a.first().and_then(Value::as_f64).unwrap_or(100.0), a.get(1).and_then(Value::as_f64).unwrap_or(100.0)];
+    if let Some(scale) = scale {
+        slot.scale = scale;
     }
-    if let Some(b) = p.get("linked").and_then(Value::as_bool) {
-        slot.linked = b;
-    }
-    let num = |k: &str| p.get(k).and_then(Value::as_f64);
     let before = slot.scale;
-    let (w, h) = (num("width"), num("height"));
-    if let Some(w) = w {
+    if let Some(w) = width {
         slot.scale[0] = w;
     }
-    if let Some(h) = h {
+    if let Some(h) = height {
         slot.scale[1] = h;
     }
-    // Linked W/H keep their ratio: the field that was not given follows the one that was.
+    if let Some(linked) = p.get("linked").and_then(Value::as_bool) {
+        slot.linked = linked;
+    }
     if slot.linked {
-        match (w, h) {
+        match (width, height) {
             (Some(w), None) if before[0].abs() > 1e-9 => slot.scale[1] = before[1] * w / before[0],
             (None, Some(h)) if before[1].abs() > 1e-9 => slot.scale[0] = before[0] * h / before[1],
             _ => {}
         }
     }
-    if slot.scale.iter().any(|v| !(1.0..=1000.0).contains(&v.abs())) {
-        slot.scale = slot.scale.map(|v| v.clamp(1.0, 1000.0));
-    }
-    if let Some(r) = num("rotation") {
+    // A linked partner is derived from the other dimension; keep it within the panel's range.
+    slot.scale = slot.scale.map(|v| v.clamp(1.0, 1000.0));
+    if let Some(r) = rotation {
         slot.rotation = (r + 180.0).rem_euclid(360.0) - 180.0;
     }
     if let Some(b) = p.get("flipH").and_then(Value::as_bool) {
@@ -348,8 +423,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         slot.flip_v = b;
     }
     if p.get("clear").and_then(Value::as_bool) == Some(true) {
-        *slot = CloneSource::default();
+        slot = CloneSource::default();
     }
+    s.presets.clone.slots[i] = slot;
     if p.get("select").and_then(Value::as_bool).unwrap_or(true) {
         s.presets.clone.active = i;
     }
@@ -364,28 +440,41 @@ fn reset_transform(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn overlay(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "cloneSource.overlay";
+    for key in ["show", "clipped", "autoHide", "invert"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(CMD, format!("{key} must be a boolean")));
+        }
+    }
+    let opacity = checked_number(p, "opacity", CMD, 0.0, 100.0)?;
+    let blend = match p.get("blend") {
+        None => None,
+        Some(value) => {
+            let mode = value.as_str().ok_or_else(|| bad(CMD, "blend must be a string"))?;
+            if !matches!(mode, "normal" | "darken" | "lighten" | "difference") {
+                return Err(bad(CMD, format!("unknown overlay mode {mode} (normal|darken|lighten|difference)")));
+            }
+            Some(mode)
+        }
+    };
     let o = &mut s.presets.clone.overlay;
-    let flag = |k: &str| p.get(k).and_then(Value::as_bool);
-    if let Some(b) = flag("show") {
+    if let Some(b) = p.get("show").and_then(Value::as_bool) {
         o.show = b;
     }
-    if let Some(v) = p.get("opacity").and_then(Value::as_f64) {
-        o.opacity = (v as f32).clamp(0.0, 100.0);
+    if let Some(v) = opacity {
+        o.opacity = v as f32;
     }
-    if let Some(b) = flag("clipped") {
+    if let Some(b) = p.get("clipped").and_then(Value::as_bool) {
         o.clipped = b;
     }
-    if let Some(b) = flag("autoHide") {
+    if let Some(b) = p.get("autoHide").and_then(Value::as_bool) {
         o.auto_hide = b;
     }
-    if let Some(b) = flag("invert") {
+    if let Some(b) = p.get("invert").and_then(Value::as_bool) {
         o.invert = b;
     }
-    if let Some(m) = p.get("blend").and_then(Value::as_str) {
-        if !matches!(m, "normal" | "darken" | "lighten" | "difference") {
-            return Err(bad("cloneSource.overlay", format!("unknown overlay mode `{m}` (normal|darken|lighten|difference)")));
-        }
-        o.blend = m.into();
+    if let Some(mode) = blend {
+        o.blend = mode.into();
     }
     Ok(serde_json::to_value(&*o).unwrap_or(Value::Null))
 }
@@ -463,6 +552,26 @@ mod tests {
     }
 
     #[test]
+    fn resolve_rejects_malformed_clone_mapping_options() {
+        let s = Session::new();
+        let malformed = [
+            json!({"aligned": "yes", "source": [10, 10]}),
+            json!({"source": [10]}),
+            json!({"offset": [1, "bad"]}),
+            json!({"source": [10, 10], "offset": [1, 1]}),
+            json!({"source": [10, 10], "scale": [100]}),
+            json!({"source": [10, 10], "scale": [100, "200"]}),
+            json!({"source": [10, 10], "scale": [0, 100]}),
+            json!({"source": [10, 10], "rotation": "90"}),
+            json!({"source": [10, 10], "flipH": "true"}),
+            json!({"anchor": [10, 10]}),
+        ];
+        for params in malformed {
+            assert!(resolve(&s, &params, (5.0, 5.0), "paint.cloneStamp").is_err(), "{params}");
+        }
+    }
+
+    #[test]
     fn linked_width_and_height_keep_their_ratio() {
         let mut s = Session::new();
         s.execute("cloneSource.set", json!({"width": 50, "height": 200})).unwrap();
@@ -472,6 +581,50 @@ mod tests {
         assert_eq!((r["width"].as_f64(), r["height"].as_f64(), r["linked"].as_bool()), (Some(150.0), Some(300.0), Some(true)));
         s.execute("cloneSource.set", json!({"height": 60})).unwrap();
         assert_eq!(s.presets.clone.active().scale, [30.0, 60.0], "linked: W follows H");
+    }
+
+    #[test]
+    fn clone_source_set_rejects_malformed_values_without_changing_the_slot() {
+        let mut s = Session::new();
+        let before = s.presets.clone.clone();
+        let malformed = [
+            json!({"source": [10]}),
+            json!({"source": ["x", 10]}),
+            json!({"offset": [1, 2]}),
+            json!({"source": [1000000, 1000000], "offset": [1, 1]}),
+            json!({"scale": [100]}),
+            json!({"scale": [100, "200"]}),
+            json!({"width": "200"}),
+            json!({"height": 0}),
+            json!({"rotation": "90"}),
+            json!({"linked": "yes"}),
+            json!({"flipH": 1}),
+            json!({"clear": "true"}),
+            json!({"select": 0}),
+        ];
+        for params in malformed {
+            assert!(s.execute("cloneSource.set", params.clone()).is_err(), "{params}");
+            assert_eq!(s.presets.clone, before, "failed updates must be atomic: {params}");
+        }
+    }
+
+    #[test]
+    fn clone_source_overlay_rejects_malformed_values_atomically() {
+        let mut s = Session::new();
+        let before = s.presets.clone.overlay.clone();
+        let malformed = [
+            json!({"show": "yes"}),
+            json!({"opacity": "50"}),
+            json!({"opacity": 101}),
+            json!({"clipped": 1}),
+            json!({"autoHide": null}),
+            json!({"blend": 4}),
+            json!({"blend": "multiply"}),
+        ];
+        for params in malformed {
+            assert!(s.execute("cloneSource.overlay", params.clone()).is_err(), "{params}");
+            assert_eq!(s.presets.clone.overlay, before, "failed overlay update must be atomic: {params}");
+        }
     }
 
     #[test]

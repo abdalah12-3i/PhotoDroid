@@ -12,11 +12,12 @@ pub(super) fn f64p(p: &Value, k: &str) -> Option<f64> {
 }
 
 pub(crate) fn pt(v: &Value) -> Option<Point> {
-    match v {
-        Value::Array(a) if a.len() >= 2 => Some(Point::new(a[0].as_f64()?, a[1].as_f64()?)),
-        Value::Object(_) => Some(Point::new(v.get("x")?.as_f64()?, v.get("y")?.as_f64()?)),
-        _ => None,
-    }
+    let (x, y) = match v {
+        Value::Array(a) if a.len() == 2 => (a[0].as_f64()?, a[1].as_f64()?),
+        Value::Object(_) => (v.get("x")?.as_f64()?, v.get("y")?.as_f64()?),
+        _ => return None,
+    };
+    (x.is_finite() && y.is_finite() && x.abs() <= 1_000_000.0 && y.abs() <= 1_000_000.0).then(|| Point::new(x, y))
 }
 
 pub(crate) fn nums<const N: usize>(p: &Value, k: &str) -> Option<[f64; N]> {
@@ -41,7 +42,7 @@ pub(super) fn radii(p: &Value) -> Option<[f64; 4]> {
 
 pub(crate) fn color(v: &Value) -> Option<Color> {
     match v {
-        Value::Array(a) if a.len() >= 3 => {
+        Value::Array(a) if (3..=4).contains(&a.len()) && a.iter().all(|x| x.as_f64().is_some_and(|n| n.is_finite() && (0.0..=1.0).contains(&n))) => {
             let c: Vec<f32> = a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
             Some(Color::rgba(c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)))
         }
@@ -92,38 +93,81 @@ fn op_name(op: PathOp) -> &'static str {
 
 /// Parses a path from the compact JSON form (or the serde form).
 pub fn parse_path(v: &Value) -> std::result::Result<Path, String> {
+    const MAX_SUBPATHS: usize = 100_000;
+    const MAX_KNOTS: usize = 100_000;
     let subs = v.get("subpaths").and_then(Value::as_array).ok_or("path needs `subpaths`")?;
+    if subs.len() > MAX_SUBPATHS {
+        return Err(format!("path has too many subpaths (max {MAX_SUBPATHS})"));
+    }
     let mut out = Vec::with_capacity(subs.len());
     for (i, s) in subs.iter().enumerate() {
+        if !s.is_object() {
+            return Err(format!("subpath {i} must be an object"));
+        }
         let knots_v = s.get("knots").and_then(Value::as_array).ok_or(format!("subpath {i} needs `knots`"))?;
+        if knots_v.len() > MAX_KNOTS {
+            return Err(format!("subpath {i} has too many knots (max {MAX_KNOTS})"));
+        }
         let mut knots = Vec::with_capacity(knots_v.len());
         for (j, k) in knots_v.iter().enumerate() {
             let knot = if k.is_array() {
-                let a = pt(k).ok_or(format!("knot {i}.{j}: expected [x, y]"))?;
+                if k.as_array().is_some_and(|a| a.len() != 2) {
+                    return Err(format!("knot {i}.{j}: expected exactly [x, y]"));
+                }
+                let a = pt(k).ok_or(format!("knot {i}.{j}: expected finite coordinates within ±1000000"))?;
                 Knot::corner(a.x, a.y)
-            } else {
-                let a = k.get("anchor").and_then(pt).ok_or(format!("knot {i}.{j}: missing anchor"))?;
-                let get = |keys: &[&str]| keys.iter().find_map(|key| k.get(*key).and_then(pt));
+            } else if k.is_object() {
+                let a = k.get("anchor").and_then(pt).ok_or(format!("knot {i}.{j}: missing or invalid anchor"))?;
+                let parse_handle = |keys: &[&str], label: &str| -> std::result::Result<Point, String> {
+                    match keys.iter().find_map(|key| k.get(*key)) {
+                        None => Ok(a),
+                        Some(value) => pt(value).ok_or(format!("knot {i}.{j}: {label} must be finite [x, y] coordinates")),
+                    }
+                };
+                let smooth = match k.get("smooth") {
+                    None => false,
+                    Some(Value::Bool(value)) => *value,
+                    Some(_) => return Err(format!("knot {i}.{j}: `smooth` must be a boolean")),
+                };
                 Knot {
                     anchor: a,
-                    in_ctrl: get(&["in", "inCtrl", "in_ctrl"]).unwrap_or(a),
-                    out_ctrl: get(&["out", "outCtrl", "out_ctrl"]).unwrap_or(a),
-                    smooth: k.get("smooth").and_then(Value::as_bool).unwrap_or(false),
+                    in_ctrl: parse_handle(&["in", "inCtrl", "in_ctrl"], "in handle")?,
+                    out_ctrl: parse_handle(&["out", "outCtrl", "out_ctrl"], "out handle")?,
+                    smooth,
                 }
+            } else {
+                return Err(format!("knot {i}.{j}: expected [x, y] or a knot object"));
             };
             knots.push(knot);
         }
-        let op = match s.get("op").and_then(Value::as_str) {
-            Some(o) => op_from(o).ok_or(format!("subpath {i}: unknown op `{o}`"))?,
+        let op = match s.get("op") {
             None => PathOp::Combine,
+            Some(Value::String(o)) => op_from(o).ok_or(format!("subpath {i}: unknown op `{o}`"))?,
+            Some(_) => return Err(format!("subpath {i}: `op` must be a string")),
         };
-        out.push(Subpath { closed: s.get("closed").and_then(Value::as_bool).unwrap_or(true), knots, op });
+        let closed = match s.get("closed") {
+            None => true,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(format!("subpath {i}: `closed` must be a boolean")),
+        };
+        out.push(Subpath { closed, knots, op });
     }
-    let fill_rule = match v.get("fillRule").or_else(|| v.get("fill_rule")).and_then(Value::as_str).map(str::to_ascii_lowercase).as_deref() {
-        Some("evenodd" | "even-odd" | "even_odd") => FillRule::EvenOdd,
-        _ => FillRule::NonZero,
+    let fill_rule_value = v.get("fillRule").or_else(|| v.get("fill_rule"));
+    let fill_rule = match fill_rule_value {
+        None => FillRule::NonZero,
+        Some(Value::String(rule)) => match rule.to_ascii_lowercase().as_str() {
+            "evenodd" | "even-odd" | "even_odd" => FillRule::EvenOdd,
+            "nonzero" | "non-zero" | "non_zero" => FillRule::NonZero,
+            _ => return Err(format!("unknown fillRule `{rule}` (nonzero|evenodd)")),
+        },
+        Some(_) => return Err("`fillRule` must be a string".into()),
     };
-    Ok(Path { subpaths: out, fill_rule, inverted: v.get("inverted").and_then(Value::as_bool).unwrap_or(false) })
+    let inverted = match v.get("inverted") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err("`inverted` must be a boolean".into()),
+    };
+    Ok(Path { subpaths: out, fill_rule, inverted })
 }
 
 /// The compact JSON form of a path.
@@ -166,57 +210,106 @@ pub(super) fn parse_fill(v: &Value) -> std::result::Result<Option<Fill>, String>
         return Ok(Some(Fill::Solid(c)));
     }
     if let Some(g) = v.get("gradient") {
-        // Stop lists are capped as `gradient.fill.stop` caps them: more is an error, not a cut.
-        let list = |key: &str, what: &str| match g.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::Array(a)) if a.len() > MAX_GRADIENT_STOPS => Err(format!("too many {what} (max {MAX_GRADIENT_STOPS})")),
-            Some(Value::Array(a)) => Ok(Some(a)),
-            Some(_) => Err(format!("gradient `{key}` must be an array")),
+        if !g.is_object() {
+            return Err("gradient must be an object".into());
+        }
+        let list = |key: &str, what: &str| -> std::result::Result<Option<Vec<Value>>, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::Array(a)) if a.len() <= MAX_GRADIENT_STOPS => Ok(Some(a.clone())),
+                Some(Value::Array(_)) => Err(format!("too many {what} (max {MAX_GRADIENT_STOPS})")),
+                Some(_) => Err(format!("gradient `{key}` must be an array")),
+            }
         };
-        let stops: Vec<(f32, Color)> = list("stops", "colour stops")?
-            .map(|a| a.iter().filter_map(|s| Some((s.get(0)?.as_f64()? as f32, color(s.get(1)?)?))).collect())
-            .unwrap_or_else(|| vec![(0.0, Color::BLACK), (1.0, Color::WHITE)]);
-        let style = match g.get("style").and_then(Value::as_str).unwrap_or("linear") {
-            "radial" => GradientStyle::Radial,
-            "angle" => GradientStyle::Angle,
-            "reflected" => GradientStyle::Reflected,
-            "diamond" => GradientStyle::Diamond,
-            _ => GradientStyle::Linear,
+        let stops = match list("stops", "colour stops")? {
+            None => vec![(0.0, Color::BLACK), (1.0, Color::WHITE)],
+            Some(a) => {
+                if a.len() < 2 {
+                    return Err("gradient needs at least two colour stops".into());
+                }
+                let mut out = Vec::with_capacity(a.len());
+                for (i, stop) in a.iter().enumerate() {
+                    let pair = stop.as_array().filter(|pair| pair.len() == 2).ok_or(format!("gradient stop {i} must be [position, color]"))?;
+                    let at = pair[0].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("gradient stop {i} position must be 0..1"))?;
+                    let c = color(&pair[1]).ok_or(format!("gradient stop {i} has an invalid color"))?;
+                    out.push((at as f32, c));
+                }
+                out
+            }
         };
-        let mut fill = Fill::gradient(
-            stops,
-            f64p(g, "angle").unwrap_or(90.0) as f32,
-            f64p(g, "scale").unwrap_or(100.0) as f32 / 100.0,
-            style,
-            g.get("reverse").and_then(Value::as_bool).unwrap_or(false),
-        );
-        // The rest of a gradient, so a read-modify-write (the shape swatches) loses nothing.
+        let style = match g.get("style") {
+            None | Some(Value::Null) => GradientStyle::Linear,
+            Some(Value::String(name)) => match name.as_str() {
+                "linear" => GradientStyle::Linear,
+                "radial" => GradientStyle::Radial,
+                "angle" => GradientStyle::Angle,
+                "reflected" => GradientStyle::Reflected,
+                "diamond" => GradientStyle::Diamond,
+                _ => return Err(format!("unknown gradient style `{name}`")),
+            },
+            Some(_) => return Err("gradient `style` must be a string".into()),
+        };
+        let number = |key: &str, default: f64, min: f64, max: f64| -> std::result::Result<f64, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(value) => {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                        .ok_or(format!("gradient `{key}` must be between {min} and {max}"))?;
+                    Ok(n)
+                }
+            }
+        };
+        let boolean = |key: &str, default: bool| -> std::result::Result<bool, String> {
+            match g.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(Value::Bool(value)) => Ok(*value),
+                Some(_) => Err(format!("gradient `{key}` must be a boolean")),
+            }
+        };
+        let angle = number("angle", 90.0, -360_000.0, 360_000.0)? as f32;
+        let scale = number("scale", 100.0, 0.1, 10_000.0)? as f32 / 100.0;
+        let reverse = boolean("reverse", false)?;
+        let mut fill = Fill::gradient(stops, angle, scale, style, reverse);
         if let Fill::Gradient { opacity_stops, midpoints, offset, dither, align, .. } = &mut fill {
-            let unit = |v: &Value| v.as_f64().map(|n| n.clamp(0.0, 1.0) as f32);
             if let Some(a) = list("opacityStops", "opacity stops")? {
-                *opacity_stops = a.iter().filter_map(|s| Some((unit(s.get(0)?)?, unit(s.get(1)?)?))).collect();
+                let mut out = Vec::with_capacity(a.len());
+                for (i, stop) in a.iter().enumerate() {
+                    let pair = stop.as_array().filter(|pair| pair.len() == 2).ok_or(format!("opacity stop {i} must be [position, opacity]"))?;
+                    let at = pair[0].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("opacity stop {i} position must be 0..1"))?;
+                    let alpha = pair[1].as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("opacity stop {i} opacity must be 0..1"))?;
+                    out.push((at as f32, alpha as f32));
+                }
+                *opacity_stops = out;
                 opacity_stops.sort_by(|a, b| a.0.total_cmp(&b.0));
             }
             if let Some(a) = list("midpoints", "midpoints")? {
-                *midpoints = a.iter().filter_map(unit).collect();
+                let mut out = Vec::with_capacity(a.len());
+                for (i, value) in a.iter().enumerate() {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).ok_or(format!("midpoint {i} must be 0..1"))?;
+                    out.push(n as f32);
+                }
+                *midpoints = out;
             }
-            if let Some(o) = g.get("offset") {
-                let at = |i: usize| o.get(i).and_then(Value::as_f64).map(|n| n.clamp(-1000.0, 1000.0) as f32);
-                *offset = (at(0).ok_or("gradient offset must be [x, y]")?, at(1).ok_or("gradient offset must be [x, y]")?);
+            if let Some(value) = g.get("offset").filter(|v| !v.is_null()) {
+                let pair = value.as_array().filter(|a| a.len() == 2).ok_or("gradient offset must be [x, y]")?;
+                let x = pair[0].as_f64().filter(|n| n.is_finite() && n.abs() <= 1000.0).ok_or("gradient offset x must be finite and within ±1000")?;
+                let y = pair[1].as_f64().filter(|n| n.is_finite() && n.abs() <= 1000.0).ok_or("gradient offset y must be finite and within ±1000")?;
+                *offset = (x as f32, y as f32);
             }
-            if let Some(d) = g.get("dither").and_then(Value::as_bool) {
-                *dither = d;
-            }
-            if let Some(a) = g.get("align").and_then(Value::as_bool) {
-                *align = a;
-            }
+            *dither = boolean("dither", *dither)?;
+            *align = boolean("align", *align)?;
         }
         return Ok(Some(fill));
     }
-    if let Some(name) = v.get("pattern").and_then(Value::as_str) {
+    if let Some(value) = v.get("pattern") {
+        let name = value.as_str().filter(|name| !name.trim().is_empty()).ok_or("pattern name must be a non-empty string")?;
+        let scale = match v.get("scale") {
+            None | Some(Value::Null) => 100.0,
+            Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.1..=10_000.0).contains(n)).ok_or("pattern scale must be between 0.1 and 10000 percent")?,
+        };
         return Ok(Some(Fill::Pattern {
             name: name.into(),
-            scale: f64p(v, "scale").unwrap_or(100.0) as f32 / 100.0,
+            scale: scale as f32 / 100.0,
             id: String::new(),
             angle: 0.0,
             link: true,
@@ -317,76 +410,111 @@ pub(super) fn live_json(l: &LiveShape) -> Value {
     serde_json::to_value(l).unwrap_or(Value::Null)
 }
 
+fn checked_nums<const N: usize>(p: &Value, key: &str, cmd: &str) -> Result<Option<[f64; N]>> {
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+    let a = value.as_array().filter(|a| a.len() == N).ok_or_else(|| bad(cmd, format!("`{key}` must contain exactly {N} numbers")))?;
+    let mut out = [0.0; N];
+    for (i, item) in a.iter().enumerate() {
+        out[i] = item.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0)
+            .ok_or_else(|| bad(cmd, format!("`{key}[{i}]` must be finite and within ±1000000")))?;
+    }
+    Ok(Some(out))
+}
+
+fn checked_radii(p: &Value, cmd: &str) -> Result<Option<[f64; 4]>> {
+    let Some(value) = p.get("radii").or_else(|| p.get("radius")).filter(|v| !v.is_null()) else { return Ok(None) };
+    match value {
+        Value::Number(number) => {
+            let radius = number.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+                .ok_or_else(|| bad(cmd, "`radius` must be between 0 and 1000000"))?;
+            Ok(Some([radius; 4]))
+        }
+        Value::Array(values) if values.len() == 4 => {
+            let mut out = [0.0; 4];
+            for (i, value) in values.iter().enumerate() {
+                out[i] = value.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+                    .ok_or_else(|| bad(cmd, format!("`radii[{i}]` must be between 0 and 1000000")))?;
+            }
+            Ok(Some(out))
+        }
+        _ => Err(bad(cmd, "`radii` must be a number or four-number array")),
+    }
+}
+
 /// Builds a live shape from `kind` + geometry params.
 pub(super) fn live_from_params(cmd: &str, kind: &str, p: &Value, prev: Option<&LiveShape>) -> Result<LiveShape> {
     let prev_rect = match prev {
         Some(LiveShape::Rect { rect, .. } | LiveShape::Ellipse { rect } | LiveShape::Polygon { rect, .. }) => Some(*rect),
         _ => None,
     };
-    let rect = || nums::<4>(p, "rect").or(prev_rect).ok_or_else(|| bad(cmd, "`rect`: [x, y, w, h] is required"));
+    let rect = || checked_nums::<4>(p, "rect", cmd)?.or(prev_rect).ok_or_else(|| bad(cmd, "`rect`: [x, y, w, h] is required"));
+    let checked_number = |key: &str, fallback: f64, min: f64, max: f64| -> Result<f64> {
+        match p.get(key).filter(|v| !v.is_null()) {
+            None => Ok(fallback),
+            Some(value) => value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be between {min} and {max}"))),
+        }
+    };
     Ok(match kind {
         "rect" | "rectangle" => {
-            let r = match prev {
-                Some(LiveShape::Rect { radii, .. }) => *radii,
-                _ => [0.0; 4],
-            };
-            LiveShape::Rect { rect: rect()?, radii: radii(p).unwrap_or(r) }
+            let previous = match prev { Some(LiveShape::Rect { radii, .. }) => *radii, _ => [0.0; 4] };
+            let radii = checked_radii(p, cmd)?.unwrap_or(previous);
+            LiveShape::Rect { rect: rect()?, radii }
         }
         "roundedRect" | "roundRect" => {
-            let r = match prev {
+            let previous = match prev {
                 Some(LiveShape::Rect { radii, .. }) if radii.iter().any(|v| *v > 0.0) => *radii,
                 _ => [10.0; 4],
             };
-            LiveShape::Rect { rect: rect()?, radii: radii(p).unwrap_or(r) }
+            let radii = checked_radii(p, cmd)?.unwrap_or(previous);
+            LiveShape::Rect { rect: rect()?, radii }
         }
         "ellipse" => LiveShape::Ellipse { rect: rect()? },
         "polygon" | "star" => {
-            let (ps, pr, pc) = match prev {
+            let (previous_sides, previous_ratio, previous_corner) = match prev {
                 Some(LiveShape::Polygon { sides, star_ratio, corner_radius, .. }) => (*sides, *star_ratio, *corner_radius),
                 _ => (5, if kind == "star" { 0.5 } else { 1.0 }, 0.0),
             };
-            let corner_radius = f64p(p, "cornerRadius").map_or(pc, |v| if v.is_finite() { v.clamp(0.0, 1.0e6) } else { pc });
-            let sides = f64p(p, "sides").map_or(ps, |v| v.round().clamp(3.0, 100.0) as u32);
-            let ratio = f64p(p, "starRatio").map_or(if kind == "star" && pr >= 1.0 { 0.5 } else { pr }, |v| v.clamp(0.01, 1.0));
-            LiveShape::Polygon {
-                rect: rect()?,
-                sides,
-                star_ratio: if kind == "polygon" && f64p(p, "starRatio").is_none() { 1.0 } else { ratio },
-                corner_radius,
-            }
+            let corner_radius = checked_number("cornerRadius", previous_corner, 0.0, 1_000_000.0)?;
+            let sides_value = checked_number("sides", f64::from(previous_sides), 3.0, 100.0)?;
+            let sides = sides_value.round() as u32;
+            let default_ratio = if kind == "star" && previous_ratio >= 1.0 { 0.5 } else { previous_ratio };
+            let ratio = checked_number("starRatio", if kind == "polygon" && p.get("starRatio").is_none() { 1.0 } else { default_ratio }, 0.01, 1.0)?;
+            LiveShape::Polygon { rect: rect()?, sides, star_ratio: ratio, corner_radius }
         }
         "line" => {
-            let (pf, pto, pw) = match prev {
+            let (previous_from, previous_to, previous_weight) = match prev {
                 Some(LiveShape::Line { from, to, weight }) | Some(LiveShape::ArrowLine { from, to, weight, .. }) => (Some(*from), Some(*to), *weight),
                 _ => (None, None, 1.0),
             };
-            let from = nums::<2>(p, "from").or(pf).ok_or_else(|| bad(cmd, "`from`: [x, y] is required"))?;
-            let to = nums::<2>(p, "to").or(pto).ok_or_else(|| bad(cmd, "`to`: [x, y] is required"))?;
-            let weight = f64p(p, "weight").unwrap_or(pw).max(0.0);
+            let from = checked_nums::<2>(p, "from", cmd)?.or(previous_from).ok_or_else(|| bad(cmd, "`from`: [x, y] is required"))?;
+            let to = checked_nums::<2>(p, "to", cmd)?.or(previous_to).ok_or_else(|| bad(cmd, "`to`: [x, y] is required"))?;
+            let weight = checked_number("weight", previous_weight, 0.0, 1_000_000.0)?;
             let arrow_fields = ["arrowStart", "arrowEnd", "arrowWidth", "arrowLength", "arrowConcavity"];
-            let is_arrow = matches!(prev, Some(LiveShape::ArrowLine { .. })) || arrow_fields.iter().any(|k| p.get(*k).is_some());
+            let is_arrow = matches!(prev, Some(LiveShape::ArrowLine { .. })) || arrow_fields.iter().any(|key| p.get(*key).is_some_and(|v| !v.is_null()));
             if is_arrow {
-                let (ps, pe, pwidth, plen, pc) = match prev {
+                let (previous_start, previous_end, previous_width, previous_length, previous_concavity) = match prev {
                     Some(LiveShape::ArrowLine { start, end, width, length, concavity, .. }) => (*start, *end, *width, *length, *concavity),
                     _ => (false, false, 52.0, 50.0, 0.0),
                 };
                 let dim = |key: &str, fallback: f64, min: f64, max: f64| -> Result<f64> {
-                    let value = match p.get(key) {
-                        Some(v) => v.as_f64().ok_or_else(|| bad(cmd, format!("`{key}` must be numeric")))?,
+                    let provided = p.get(key).filter(|v| !v.is_null());
+                    let value = match provided {
                         None => fallback,
+                        Some(value) => value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                            .ok_or_else(|| bad(cmd, format!("`{key}` must be within {min}..={max}")))?,
                     };
-                    // Preserve scaled arrowhead dimensions when editing other properties.
-                    let preserved_scaled_size = p.get(key).is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
-                    let value = if preserved_scaled_size { value.max(min) } else { value };
+                    // Preserve scaled arrowhead dimensions when editing unrelated properties.
+                    let preserved_scaled_size = provided.is_none() && matches!(key, "arrowWidth" | "arrowLength") && value.is_finite();
                     if !value.is_finite() || (!preserved_scaled_size && !(min..=max).contains(&value)) {
                         return Err(bad(cmd, format!("`{key}` must be within {min}..={max}")));
                     }
-                    Ok(value)
+                    Ok(if preserved_scaled_size { value.max(min) } else { value })
                 };
-                // Reject invalid flag types rather than silently using defaults.
                 let flag = |key: &str, fallback: bool| -> Result<bool> {
-                    match p.get(key) {
-                        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, format!("`{key}` must be a boolean"))),
+                    match p.get(key).filter(|v| !v.is_null()) {
+                        Some(Value::Bool(value)) => Ok(*value),
+                        Some(_) => Err(bad(cmd, format!("`{key}` must be a boolean"))),
                         None => Ok(fallback),
                     }
                 };
@@ -394,16 +522,16 @@ pub(super) fn live_from_params(cmd: &str, kind: &str, p: &Value, prev: Option<&L
                     from,
                     to,
                     weight,
-                    start: flag("arrowStart", ps)?,
-                    end: flag("arrowEnd", pe)?,
-                    width: dim("arrowWidth", pwidth, 1.0, 4096.0)?,
-                    length: dim("arrowLength", plen, 1.0, 4096.0)?,
-                    concavity: dim("arrowConcavity", pc, 0.0, 100.0)?,
+                    start: flag("arrowStart", previous_start)?,
+                    end: flag("arrowEnd", previous_end)?,
+                    width: dim("arrowWidth", previous_width, 1.0, 4096.0)?,
+                    length: dim("arrowLength", previous_length, 1.0, 4096.0)?,
+                    concavity: dim("arrowConcavity", previous_concavity, 0.0, 100.0)?,
                 }
             } else {
                 LiveShape::Line { from, to, weight }
             }
         }
-        o => return Err(bad(cmd, format!("unknown kind `{o}`"))),
+        other => return Err(bad(cmd, format!("unknown kind `{other}`"))),
     })
 }

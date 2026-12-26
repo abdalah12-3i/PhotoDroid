@@ -290,7 +290,8 @@ fn text_field(ui: &mut egui::Ui, id: &str, value: &mut String, hint: &str, width
     let t = Tokens::get(ui.ctx());
     let id = ui.scope_id().with(id);
     let mut buf = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
+    let field_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, field_height), egui::Sense::hover());
     crate::widgets::surface(ui, rect, t.field, false);
     if !t.bevel {
         ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
@@ -317,10 +318,14 @@ fn text_field(ui: &mut egui::Ui, id: &str, value: &mut String, hint: &str, width
 /// The W x H x Resolution fields of the options bar: W, ⇄, H, the resolution and its unit.
 /// Returns true when ⇄ swapped W and H, so the Crop tool turns its frame with them.
 pub fn fields(o: &mut ToolOptions, ui: &mut egui::Ui) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     text_field(ui, "crop-width", &mut o.crop_width, tl!("Width"), 64.0, normalize_length);
     // Always swaps (Perspective Crop shows the fields without the mode); true in W x H x Resolution
     // mode, where the Crop tool turns its frame with W and H.
-    let swapped = crate::icons::button(ui, "arrow-left-right", 22.0, false, tl!("Swaps height and width")).clicked() && {
+    let swap_size = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let swapped = crate::icons::button(ui, "arrow-left-right", swap_size, false, tl!("Swaps height and width")).clicked() && {
         swap_fields(o);
         o.crop_ratio == WHR
     };

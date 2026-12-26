@@ -59,13 +59,20 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                     let mut p = stroke_params(app, &d, &app.stylus.stroke_points(&d.points));
                     p["seed"] = json!(mixer.seed);
                     drop(mixer);
-                    let _ = app.run("paint.mixerBrush", p);
+                    if let Err(error) = app.run("paint.mixerBrush", p) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                     return;
                 }
                 match mixer.prepare_commit(&mut app.session) {
                     Ok(p) => {
-                        if app.run("paint.mixerBrush", p).is_ok() {
-                            shown_as_document(app, doc, |k| k == 0 || (key..=key + steps).contains(&k));
+                        match app.run("paint.mixerBrush", p) {
+                            Ok(_) => shown_as_document(app, doc, |k| k == 0 || (key..=key + steps).contains(&k)),
+                            Err(error) => {
+                                app.ui.status = error;
+                                app.ui.status_error = true;
+                            }
                         }
                     }
                     Err(e) => {
@@ -77,7 +84,10 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
         } else {
             // No preview (a tip above its size): render the whole stroke now.
             let p = stroke_params(app, &d, &app.stylus.stroke_points(&d.points));
-            let _ = app.run("paint.mixerBrush", p);
+            if let Err(error) = app.run("paint.mixerBrush", p) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         return;
     }
@@ -93,10 +103,59 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
         return;
     }
     match d.tool {
+        Tool::SelectionBrush => {
+            // Drag samples already carry document-space x/y and pen pressure; selection
+            // strokes must not enter the paint-stroke pipeline or mutate layer pixels.
+            let points = d.points.clone();
+            let size = app.ui.tool_options.selection_brush_size;
+            let hardness = app.ui.tool_options.selection_brush_hardness / 100.0;
+            let opacity = app.ui.tool_options.selection_brush_opacity / 100.0;
+            let mode = selection_mode(app, d.modifiers);
+            let result = app.run(
+                "select.brush",
+                json!({
+                    "points": points,
+                    "size": size,
+                    "hardness": hardness,
+                    "opacity": opacity,
+                    "mode": mode
+                }),
+            );
+            if let Err(error) = result {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+        }
+        Tool::AdjustmentBrush => {
+            let o = &app.ui.tool_options;
+            let result = app.run(
+                "adjustment.brush",
+                json!({
+                    "kind": o.adjustment_brush_kind,
+                    "points": d.points,
+                    "size": o.adjustment_brush_size,
+                    "hardness": o.adjustment_brush_hardness / 100.0,
+                    "opacity": o.adjustment_brush_opacity / 100.0,
+                    "flow": o.adjustment_brush_flow / 100.0,
+                    "erase": o.adjustment_brush_erase,
+                    "zoom": app.point_zoom()
+                }),
+            );
+            if let Err(error) = result {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+        }
         Tool::ObjectSelection => crate::retouch_ui::finish_object_selection(app, d.start, [end[0], end[1]], d.modifiers),
         Tool::FreeformPen => {
             if let Some(owner) = d.pen_owner {
-                crate::vector_ui::freeform_finish_owned(app, &d.points, d.lasso.as_ref().map_or(&[], |l| l.straight()), owner);
+                let straight = d.lasso.as_ref().map_or(&[][..], |l| l.straight());
+                let points = if app.ui.tool_options.freeform_magnetic {
+                    crate::magnetic_lasso_ui::trace_freeform(app, &d.points, straight)
+                } else {
+                    d.points.clone()
+                };
+                crate::vector_ui::freeform_finish_owned(app, &points, straight, owner);
             }
         }
         // Photoshop: a click without dragging opens Create Rectangle / Ellipse / … instead. In Path
@@ -113,13 +172,19 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
             // Exactly what the drag showed (`marquee_preview_px`); a click deselects.
             let Some([x0, y0, x1, y1]) = marquee_preview_px(&app.ui.tool_options, &d, app.point_zoom()) else {
                 if app.session.is_enabled("select.deselect") {
-                    let _ = app.run("select.deselect", json!({}));
+                    if let Err(error) = app.run("select.deselect", json!({})) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                 }
                 return;
             };
             let mode = selection_mode(app, d.modifiers);
             let (aa, feather) = (app.ui.tool_options.anti_alias, app.ui.tool_options.feather);
-            let _ = app.run("select.rect", json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "ellipse": d.tool == Tool::EllipseMarquee, "antiAlias": aa, "feather": feather}));
+            if let Err(error) = app.run("select.rect", json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "ellipse": d.tool == Tool::EllipseMarquee, "antiAlias": aa, "feather": feather})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         // A click (or the end of a drag) selects the line under the pointer, never deselects.
         Tool::SingleRowMarquee | Tool::SingleColumnMarquee => {
@@ -128,10 +193,13 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
             let feather = app.ui.tool_options.feather;
             // `line` names the History step after the tool (Single Row / Single Column Marquee).
             let line = if d.tool == Tool::SingleRowMarquee { "row" } else { "column" };
-            let _ = app.run(
+            if let Err(error) = app.run(
                 "select.rect",
                 json!({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "mode": mode, "line": line, "antiAlias": false, "feather": feather}),
-            );
+            ) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         Tool::Patch if crate::retouch_ui::patch_drags_selection(app, d.start, d.modifiers) => {
             crate::retouch_ui::finish_patch(app, d.start, crate::retouch_ui::patch_end(&d, [end[0], end[1]]))
@@ -156,20 +224,29 @@ fn finish(app: &mut PhotocraftApp, mut d: Drag, click: Option<bool>) {
                     params["historyName"] = json!("Patch Tool");
                 }
                 let made = app.run("select.lasso", params);
-                // The lasso only outlines the patch; say that it is dragged next (#1715).
-                if made.is_ok() && d.tool != Tool::Lasso {
+                if let Err(error) = made {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                } else if d.tool != Tool::Lasso {
+                    // The lasso only outlines the patch; say that it is dragged next (#1715).
                     crate::retouch_ui::patch_hint(app);
                 }
             } else if app.session.is_enabled("select.deselect") {
-                let _ = app.run("select.deselect", json!({}));
+                if let Err(error) = app.run("select.deselect", json!({})) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                }
             }
         }
         Tool::Gradient if (end[0] - d.start[0]).abs() + (end[1] - d.start[1]).abs() >= 2.0 => {
             let o = app.ui.tool_options.clone();
-            let _ = app.run(
+            if let Err(error) = app.run(
                 "paint.gradient",
                 json!({"from": [d.start[0], d.start[1]], "to": [end[0], end[1]], "style": o.gradient_style, "reverse": o.gradient_reverse, "dither": o.gradient_dither, "opacity": o.fill_opacity, "mode": o.gradient_blend_mode.label(), "target": paint_target(app)}),
-            );
+            ) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         Tool::Move => {
             let (dx, dy) = ((end[0] - d.start[0]).round(), (end[1] - d.start[1]).round());
@@ -341,19 +418,29 @@ pub fn polygon_replaces_selection(app: &PhotocraftApp) -> bool {
 /// Close the polygonal lasso and make the selection in the mode it started in.
 pub fn commit_polygon(app: &mut PhotocraftApp) {
     polygon_cancel_stale(app);
+    let document = app.ui.polygon_doc;
     let pts = std::mem::take(&mut app.ui.polygon);
     let mode = std::mem::take(&mut app.ui.polygon_mode);
     app.ui.polygon_doc = None;
     if pts.len() >= 3 {
         let mode = if mode.is_empty() { selection_mode(app, egui::Modifiers::NONE).to_owned() } else { mode };
         let o = &app.ui.tool_options;
-        let _ = app.run("select.lasso", json!({"points": pts, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather, "polygonal": true}));
+        if let Err(error) = app.run("select.lasso", json!({"points": pts.clone(), "mode": mode.clone(), "antiAlias": o.anti_alias, "feather": o.feather, "polygonal": true})) {
+            // Do not throw away a carefully placed polygon when the document rejects the selection.
+            app.ui.polygon = pts;
+            app.ui.polygon_mode = mode;
+            app.ui.polygon_doc = document.or_else(|| app.session.active().map(|st| st.doc.id));
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
 }
 
 /// Apply the crop tool's rectangle. When `image.crop` refuses it (the error is in the status bar),
 /// the frame, its turn and its box Undo stay for fixing.
-pub fn commit_crop(app: &mut PhotocraftApp) {
+/// Apply a pending crop and return whether the document changed. Errors are returned so
+/// menu/automation callers can report failure instead of treating a refused crop as success.
+pub fn try_commit_crop(app: &mut PhotocraftApp) -> Result<bool, String> {
     // Never another document's frame (#1918).
     crate::crop_ui::cancel_stale(app);
     let kept = crate::crop_ui::keep(app);
@@ -361,7 +448,7 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     crate::crop_ui::clear_history(app);
     // ↵ during a drag ends it: the release must not bring back the old document's frame.
     app.crop.drag = None;
-    let Some(r) = app.ui.crop_rect.take() else { return };
+    let Some(r) = app.ui.crop_rect.take() else { return Ok(false) };
     // The crop's default mode leaves the view upright (`crop_mode`).
     crate::crop_mode::upright(app);
     // The untouched default frame around the whole canvas crops nothing (Photoshop's ↵ on it does
@@ -369,7 +456,7 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     if std::mem::take(&mut app.crop.default_frame) {
         let whole = app.session.active().map(|st| st.doc.bounds()).map(|b| [f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1)]);
         if whole.is_none_or(|b| b == r) {
-            return;
+            return Ok(false);
         }
     }
     let (x, y) = (r[0].round(), r[1].round());
@@ -390,10 +477,24 @@ pub fn commit_crop(app: &mut PhotocraftApp) {
     }
     // W x H x Resolution (#2443): resample to that size and set the resolution.
     crate::crop_size::commit_params(app, &mut p);
-    if app.run("image.crop", p).is_err() {
+    if let Err(error) = app.run("image.crop", p) {
         crate::crop_ui::restore(app, kept);
-    } else if let Some(i) = app.session.active_index() {
+        app.ui.status = error.clone();
+        app.ui.status_error = true;
+        return Err(error);
+    }
+    if let Some(i) = app.session.active_index() {
         app.ui.views[i].fit_pending = true;
         crate::crop_ui::hide_frame(app);
+    }
+    Ok(true)
+}
+
+/// Keyboard/tool callers keep the traditional status-bar behavior; command callers can use
+/// `try_commit_crop` to propagate a refusal.
+pub fn commit_crop(app: &mut PhotocraftApp) {
+    if let Err(error) = try_commit_crop(app) {
+        app.ui.status = error;
+        app.ui.status_error = true;
     }
 }

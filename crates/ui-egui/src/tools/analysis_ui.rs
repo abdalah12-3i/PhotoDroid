@@ -105,7 +105,7 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 }
 
 fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 fn fields(v: Value) -> Map<String, Value> {
@@ -118,8 +118,15 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
     let a = &mut app.ui.analysis;
     match id {
         "window.panel.measurementLog" | "window.panel.notes" => {
+            if !params.is_null() && !params.is_object() {
+                return Some(Err("params must be an object".into()));
+            }
             let slot = if id.ends_with("measurementLog") { &mut a.measurement_log } else { &mut a.notes };
-            *slot = params.get("show").and_then(Value::as_bool).unwrap_or(!*slot);
+            *slot = match params.get("show") {
+                None | Some(Value::Null) => !*slot,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Some(Err("show must be a boolean".into())),
+            };
             return Some(Ok(json!({"visible": *slot})));
         }
         _ => {}
@@ -173,14 +180,14 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
             r
         }
         "file.import.notes" => match app.active_doc_id() {
-            Ok(doc) => app.pick_file_bytes(move |app, name, bytes| {
+            Ok(doc) => app.pick_file_bytes_filtered(&["psd", "psb", "pcraft"], move |app, name, bytes| {
                 app.refocus(doc)?;
-                let r = photocraft_engine::notes_cmds::import_notes_from(&mut app.session, &name, &bytes).map_err(|e| e.to_string());
-                if r.is_ok() {
+                let result = photocraft_engine::notes_cmds::import_notes_from(&mut app.session, &name, &bytes).map_err(|e| e.to_string());
+                if result.is_ok() {
                     app.ui.analysis.notes = true;
                     app.sync_views();
                 }
-                r
+                result
             }),
             Err(e) => Err(e),
         },
@@ -216,7 +223,7 @@ fn export_log(app: &mut PhotocraftApp, rows: Option<Vec<u64>>) -> Result<Value, 
 // ------------------------------------------------------------------ tools
 
 fn tolerance(app: &PhotocraftApp) -> f64 {
-    7.0 / f64::from(app.point_zoom().max(0.01))
+    crate::mobile::canvas_hit_radius(app.phone_layout, 7.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS) / f64::from(app.point_zoom().max(0.01))
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -244,7 +251,8 @@ fn constrain(from: [f64; 2], to: [f64; 2], shift: bool) -> [f64; 2] {
 }
 
 fn set_ruler(app: &mut PhotocraftApp, r: Ruler) {
-    let _ = app.run("image.analysis.rulerTool", json!({"start": r.start, "end": r.end, "protractor": r.protractor}));
+    let result = app.run("image.analysis.rulerTool", json!({"start": r.start, "end": r.end, "protractor": r.protractor}));
+    status_on_err(app, result);
 }
 
 #[cfg(test)]
@@ -317,20 +325,24 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
         (Tool::Ruler, ToolEvent::Up { .. }) => {
             let drag = app.ui.analysis.drag.take();
             if drag == Some(Drag::RulerNew) && doc.measurement.ruler.is_some_and(|r| dist(r.start, r.end) < 0.5) {
-                let _ = app.run("image.analysis.rulerTool", json!({"clear": true}));
+                let result = app.run("image.analysis.rulerTool", json!({"clear": true}));
+                status_on_err(app, result);
             }
         }
         (Tool::Count, ToolEvent::Down { x, y, .. }) => {
             let hit = nearest_marker(&doc, [x, y], tol);
             match hit {
                 Some((g, i)) if mods.alt => {
-                    let _ = app.run("count.remove", json!({"group": g, "index": i}));
+                    let result = app.run("count.remove", json!({"group": g, "index": i}));
+                    status_on_err(app, result);
                 }
                 Some((g, i)) => app.ui.analysis.drag = Some(Drag::Count(g, i, [x, y])),
                 None if !mods.alt => {
                     // A marker that stays invisible looks like the click did nothing, so adding one
                     // brings View > Show > Count back. It is view state, not a history step.
-                    let added = app.run("count.add", json!({"x": x, "y": y})).is_ok();
+                    let result = app.run("count.add", json!({"x": x, "y": y}));
+                    let added = result.is_ok();
+                    status_on_err(app, result);
                     app.ui.view.show.count |= added;
                 }
                 None => {}
@@ -340,13 +352,20 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
             if let Some(Drag::Count(g, i, from)) = app.ui.analysis.drag.take()
                 && dist(from, [x, y]) > 0.5
             {
-                let _ = app.run("count.move", json!({"group": g, "index": i, "to": [x, y]}));
+                let result = app.run("count.move", json!({"group": g, "index": i, "to": [x, y]}));
+                status_on_err(app, result);
             }
         }
         (Tool::Note, ToolEvent::Down { x, y, .. }) => {
             let z = f64::from(app.point_zoom().max(0.01));
-            let hit =
-                doc.notes.iter().rposition(|n| x >= n.position[0] && x <= n.position[0] + 16.0 / z && y >= n.position[1] && y <= n.position[1] + 20.0 / z);
+            let note_hit = crate::mobile::canvas_hit_radius(app.phone_layout, 0.0, 40.0);
+            let note_height = crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, 44.0);
+            let hit = doc.notes.iter().rposition(|n| {
+                x >= n.position[0]
+                    && x <= n.position[0] + note_hit.max(16.0) / z
+                    && y >= n.position[1]
+                    && y <= n.position[1] + note_height / z
+            });
             match hit {
                 Some(i) => {
                     app.ui.analysis.note_selected = Some(i);
@@ -355,7 +374,10 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
                     app.ui.analysis.drag = Some(Drag::Note(i, [x - doc.notes[i].position[0], y - doc.notes[i].position[1]]));
                 }
                 None => {
-                    let _ = create_note(app, x, y);
+                    if let Err(error) = create_note(app, x, y) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                 }
             }
         }
@@ -363,7 +385,8 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
             if let Some(Drag::Note(i, off)) = app.ui.analysis.drag.take() {
                 let to = [(x - off[0]).round(), (y - off[1]).round()];
                 if doc.notes.get(i).is_some_and(|n| dist(n.position, to) >= 1.0) {
-                    let _ = app.run("notes.set", json!({"index": i, "x": to[0], "y": to[1]}));
+                    let result = app.run("notes.set", json!({"index": i, "x": to[0], "y": to[1]}));
+                    status_on_err(app, result);
                 }
             }
         }
@@ -375,7 +398,8 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
             match nearest_sampler(&samplers, p, tol) {
                 // ⌥-click a point removes it.
                 Some(i) if mods.alt => {
-                    let _ = app.run("view.colorSamplers.delete", json!({"index": i}));
+                    let result = app.run("view.colorSamplers.delete", json!({"index": i}));
+                    status_on_err(app, result);
                 }
                 Some(i) => app.ui.analysis.drag = Some(Drag::Sampler(i, p)),
                 // Off a point (⌥ or not, on the pasteboard too) a new point starts following the pointer.
@@ -425,7 +449,7 @@ mod sampler_menu_tests;
 fn status_on_err(app: &mut PhotocraftApp, r: Result<Value, String>) {
     if let Err(e) = r {
         app.ui.status = e;
-        app.ui.status_error = false;
+        app.ui.status_error = true;
     }
 }
 
@@ -544,6 +568,9 @@ fn readout(ui: &mut egui::Ui, label: &str, value: Option<f64>) {
 
 /// Options bar of the Ruler, Count, Note and Color Sampler tools. Returns true when drawn.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let Some(doc) = app.session.active().map(|d| d.doc.clone()) else {
         return matches!(tool, Tool::Ruler | Tool::Count | Tool::Note | Tool::ColorSampler);
     };
@@ -585,7 +612,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 }
             }
             if ui.add_enabled_ui(has, |ui| crate::widgets::secondary_button(ui, tl!("Clear"), 0.0)).inner.clicked() {
-                let _ = app.run("image.analysis.rulerTool", json!({"clear": true}));
+                let result = app.run("image.analysis.rulerTool", json!({"clear": true}));
+                status_on_err(app, result);
             }
             true
         }
@@ -598,12 +626,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 let mut gi = m.active_count_group.min(m.count_groups.len() - 1);
                 let opts: Vec<(usize, &str)> = m.count_groups.iter().enumerate().map(|(i, g)| (i, g.name.as_str())).collect();
                 if crate::widgets::dropdown(ui, "count-group", tl!("Group"), &mut gi, &opts, 140.0) {
-                    let _ = app.run("count.setGroup", json!({"group": gi, "active": true}));
+                    let result = app.run("count.setGroup", json!({"group": gi, "active": true}));
+                    status_on_err(app, result);
                 }
                 let g = &m.count_groups[gi];
                 let eye = if g.visible { "eye" } else { "eye-off" };
-                if crate::icons::button(ui, eye, 22.0, false, tl!("Toggle count group visibility")).clicked() {
-                    let _ = app.run("count.setGroup", json!({"group": gi, "visible": !g.visible}));
+                if crate::icons::button(ui, eye, crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Toggle count group visibility")).clicked() {
+                    let result = app.run("count.setGroup", json!({"group": gi, "visible": !g.visible}));
+                    status_on_err(app, result);
                 }
                 let rgb = g.color.to_rgb();
                 // PhotoCraft's Color Picker (sRGB), as everywhere else (#2144).
@@ -616,15 +646,18 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                         json!({"group": gi}),
                     );
                 }
-                if crate::icons::button(ui, "trash", 22.0, false, tl!("Delete count group")).clicked() {
-                    let _ = app.run("count.deleteGroup", json!({"group": gi}));
+                if crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete count group")).clicked() {
+                    let result = app.run("count.deleteGroup", json!({"group": gi}));
+                    status_on_err(app, result);
                 }
             }
-            if crate::icons::button(ui, "folder-plus", 22.0, false, tl!("Create a new count group")).clicked() {
-                let _ = app.run("count.newGroup", json!({}));
+            if crate::icons::button(ui, "folder-plus", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Create a new count group")).clicked() {
+                let result = app.run("count.newGroup", json!({}));
+                status_on_err(app, result);
             }
             if crate::widgets::secondary_button(ui, tl!("Clear"), 0.0).clicked() && m.count_total() > 0 {
-                let _ = app.run("count.clear", json!({}));
+                let result = app.run("count.clear", json!({}));
+                status_on_err(app, result);
             }
             if let Some(g) = m.count_groups.get(m.active_count_group) {
                 crate::widgets::vline(ui, 22.0);
@@ -634,7 +667,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 ui.label(RichText::new(tl!("Label Size")).color(t.text_dim).size(11.0));
                 let b = crate::widgets::value_field(ui, &mut ls, 8.0..=72.0, "", 44.0).accessible_name(tl!("Label Size")).changed();
                 if a || b {
-                    let _ = app.run("count.setGroup", count_size_params(ms, ls));
+                    let result = app.run("count.setGroup", count_size_params(ms, ls));
+                    status_on_err(app, result);
                 }
             }
             true
@@ -649,10 +683,13 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 crate::color_picker_ui::open_for_target(app, "noteColor", &crate::color_picker_ui::title_for(tl!("Color")), rgb);
             }
             if ui.add_enabled_ui(!doc.notes.is_empty(), |ui| crate::widgets::secondary_button(ui, tl!("Clear All"), 0.0)).inner.clicked() {
-                let _ = app.run("notes.delete", json!({"all": true}));
-                app.ui.analysis.note_selected = None;
+                let result = app.run("notes.delete", json!({"all": true}));
+                if result.is_ok() {
+                    app.ui.analysis.note_selected = None;
+                }
+                status_on_err(app, result);
             }
-            if crate::icons::button(ui, "message-square", 22.0, app.ui.analysis.notes, tl!("Show or hide the Notes panel")).clicked() {
+            if crate::icons::button(ui, "message-square", crate::mobile::touch_control_size(ui.ctx(), 22.0), app.ui.analysis.notes, tl!("Show or hide the Notes panel")).clicked() {
                 app.ui.analysis.notes = !app.ui.analysis.notes;
             }
             true
@@ -670,7 +707,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             );
             crate::widgets::vline(ui, 22.0);
             if ui.add_enabled_ui(n > 0, |ui| crate::widgets::secondary_button(ui, tl!("Clear All"), 0.0)).inner.clicked() {
-                let _ = app.run("view.colorSamplers.clear", json!({}));
+                let result = app.run("view.colorSamplers.clear", json!({}));
+                status_on_err(app, result);
             }
             crate::widgets::vline(ui, 22.0);
             ui.label(RichText::new(tl!("Click to place · Alt-click or drag off-canvas to remove")).color(t.text_dim).size(11.0));
@@ -705,7 +743,7 @@ pub(crate) fn title_row(ui: &mut egui::Ui, title: &str) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(tl!(&title)).color(t.text).size(12.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "x", 20.0, false, tl!("Close")).clicked() {
+            if crate::icons::button(ui, "x", crate::mobile::touch_control_size(ui.ctx(), 20.0), false, tl!("Close")).clicked() {
                 close = true;
             }
         });
@@ -731,6 +769,9 @@ pub(crate) fn panel_window(app: &PhotocraftApp, ctx: &egui::Context, id: &str, t
         .frame(float_frame(&t))
         .default_pos(pos2((canvas.right() - fit - 16.0 + offset.x).max(canvas.left() + 8.0), canvas.top() + offset.y))
         .show(ctx, |ui| {
+            if crate::mobile::gestures_on(ui.ctx()) {
+                ui.spacing_mut().interact_size.y = 44.0;
+            }
             ui.set_width(fit);
             ui.set_max_width(fit);
             if fit < width {
@@ -765,10 +806,10 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     sel.clear();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::icons::button(ui, "trash", 22.0, false, tl!("Delete selected measurements")).clicked() && !sel.is_empty() {
+                    if crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete selected measurements")).clicked() && !sel.is_empty() {
                         act = Some(("measurementLog.delete", json!({"rows": sel.clone()})));
                     }
-                    if crate::icons::button(ui, "file", 22.0, false, tl!("Export selected measurements (CSV)")).clicked() {
+                    if crate::icons::button(ui, "file", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Export selected measurements (CSV)")).clicked() {
                         act = Some(("export", json!(sel.clone())));
                     }
                 });
@@ -810,7 +851,10 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
         }
         match act {
             Some(("record", _)) => {
-                let _ = crate::menus::invoke(app, ctx, "image.analysis.recordMeasurements", json!({}));
+                if let Err(error) = crate::menus::invoke(app, ctx, "image.analysis.recordMeasurements", json!({})) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                }
             }
             Some(("export", rows)) => {
                 let ids: Vec<u64> = rows.as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
@@ -818,12 +862,16 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     && e != "cancelled"
                 {
                     app.ui.status = e;
+                    app.ui.status_error = true;
                 }
             }
             Some((id, p)) => {
                 let result = app.run(id, p);
                 if result.is_ok() {
                     app.ui.analysis.log_selected.clear();
+                } else if let Err(error) = result {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
                 }
             }
             None => {}
@@ -872,11 +920,11 @@ fn notes_panel(app: &mut PhotocraftApp, ctx: &egui::Context) {
         }
         crate::widgets::hairline(ui);
         ui.horizontal(|ui| {
-            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-left", 22.0, false, tl!("Previous note"))).inner.clicked() {
+            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-left", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Previous note"))).inner.clicked() {
                 sel = sel.map(|i| (i + n - 1) % n);
                 navigated = true;
             }
-            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-right", 22.0, false, tl!("Next note"))).inner.clicked() {
+            if ui.add_enabled_ui(n > 1, |ui| crate::icons::button(ui, "chevrons-right", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Next note"))).inner.clicked() {
                 sel = sel.map(|i| (i + 1) % n);
                 navigated = true;
             }
@@ -884,7 +932,7 @@ fn notes_panel(app: &mut PhotocraftApp, ctx: &egui::Context) {
             let position = crate::i18n::fmt(tl!(template), &[("index", &sel.map_or(0, |i| i + 1).to_string()), ("total", &n.to_string())]);
             ui.label(RichText::new(position).color(t.text_dim).size(11.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled_ui(sel.is_some(), |ui| crate::icons::button(ui, "trash", 22.0, false, tl!("Delete note"))).inner.clicked() {
+                if ui.add_enabled_ui(sel.is_some(), |ui| crate::icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 22.0), false, tl!("Delete note"))).inner.clicked() {
                     delete = true;
                 }
             });
@@ -895,7 +943,8 @@ fn notes_panel(app: &mut PhotocraftApp, ctx: &egui::Context) {
         show_note_options(app, i);
     }
     if let Some(p) = edit {
-        let _ = app.run("notes.set", p);
+        let result = app.run("notes.set", p);
+        status_on_err(app, result);
     }
     if delete && let Some(i) = sel {
         ask_delete_note(app, i);
@@ -1051,7 +1100,8 @@ fn dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
         Some(true) => {
             app.ui.analysis.dialog = None;
             if let Some((id, p)) = dialog_command(&kind, &f) {
-                let _ = app.run(id, p);
+                let result = app.run(id, p);
+                status_on_err(app, result);
             }
         }
         Some(false) => app.ui.analysis.dialog = None,
@@ -1168,6 +1218,10 @@ pub fn note_keys(app: &mut PhotocraftApp, ctx: &egui::Context) -> bool {
 #[cfg(test)]
 #[path = "note_delete_key_tests.rs"]
 mod note_delete_key_tests;
+
+#[cfg(test)]
+#[path = "notes_import_tests.rs"]
+mod notes_import_tests;
 
 #[cfg(test)]
 #[path = "analysis_ruler_shift_tests.rs"]

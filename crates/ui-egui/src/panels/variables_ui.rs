@@ -126,9 +126,14 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, fields: &mut Map<String,
     let mut state = normalize(fields.get("__variables").unwrap_or(&Value::Null));
     let mut page = fields.get("__page").and_then(Value::as_str).unwrap_or("define").to_string();
 
-    ui.set_min_width(420.0);
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.set_min_width(0.0);
+        ui.spacing_mut().interact_size.y = 44.0;
+    } else {
+        ui.set_min_width(420.0);
+    }
     // Page switcher.
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (id, label) in [("define", tl!("Define")), ("dataSets", tl!("Data Sets"))] {
             let sel = page == id;
             if ui.selectable_label(sel, tl!(&label)).clicked() {
@@ -172,7 +177,7 @@ fn define_page(ui: &mut egui::Ui, _t: &Tokens, layers: &[(u64, String, bool)], s
     ui.add_space(4.0);
     let mut remove = None;
     for (i, d) in defs.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             // name
             let mut name = d.get("name").and_then(Value::as_str).unwrap_or("").to_string();
             if ui.add(egui::TextEdit::singleline(&mut name).hint_text(tl!("name")).desired_width(110.0)).changed() {
@@ -252,7 +257,7 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
     let Some(sets) = state.get_mut("dataSets").and_then(Value::as_array_mut) else { return };
     let mut cur = data_set_index(fields, sets.len());
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.button("◀").clicked() && cur > 0 {
             cur -= 1;
         }
@@ -290,7 +295,7 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
     if let Some(set) = sets.get_mut(cur) {
         // name
         let mut sname = set.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let name_label = ui.label(tl!("Name:"));
             if ui.add(egui::TextEdit::singleline(&mut sname).desired_width(200.0)).labelled_by(name_label.id).changed() {
                 set["name"] = json!(sname);
@@ -313,8 +318,9 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
                     values.len() - 1
                 }
             };
-            ui.horizontal(|ui| {
-                ui.add_sized([130.0, 18.0], egui::Label::new(vname.as_str()).truncate());
+            ui.horizontal_wrapped(|ui| {
+                let label_height = crate::mobile::touch_control_size(ui.ctx(), 18.0);
+                ui.add_sized([130.0, label_height], egui::Label::new(vname.as_str()).truncate());
                 match vty.as_str() {
                     "visibility" => {
                         let mut on = values[i].get("value").and_then(Value::as_bool).unwrap_or(true);
@@ -324,13 +330,15 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
                     }
                     "pixelReplacement" => {
                         let mut p = values[i].get("value").and_then(Value::as_str).unwrap_or("").to_string();
-                        if ui.add(egui::TextEdit::singleline(&mut p).hint_text(tl!("image file path")).desired_width(240.0)).changed() {
+                        let field_width = ui.available_width().clamp(120.0, 240.0);
+                        if ui.add(egui::TextEdit::singleline(&mut p).hint_text(tl!("image file path")).desired_width(field_width)).changed() {
                             values[i]["value"] = json!(p);
                         }
                     }
                     _ => {
                         let mut txt = values[i].get("value").and_then(Value::as_str).unwrap_or("").to_string();
-                        if ui.add(egui::TextEdit::singleline(&mut txt).desired_width(240.0)).accessible_name(vname.clone()).changed() {
+                        let field_width = ui.available_width().clamp(120.0, 240.0);
+                        if ui.add(egui::TextEdit::singleline(&mut txt).desired_width(field_width)).accessible_name(vname.clone()).changed() {
                             values[i]["value"] = json!(txt);
                         }
                     }
@@ -345,18 +353,18 @@ fn data_sets_page(ui: &mut egui::Ui, _t: &Tokens, state: &mut Value, fields: &mu
     fields.insert("__cur".into(), json!(cur));
 }
 
-/// OK: save the definitions and data sets, and apply one if the Apply button set `__apply`.
+/// OK: save definitions and data sets, optionally applying one, as a single engine operation.
+/// The engine validates the full state before publishing it; failed pixel replacements do not
+/// leave definitions or data sets partially committed.
 pub fn confirm(app: &mut PhotocraftApp, fields: &Map<String, Value>) -> Result<Value, String> {
     let state = fields.get("__variables").cloned().unwrap_or_else(|| json!({}));
     let defs = state.get("defs").cloned().unwrap_or_else(|| json!([]));
     let sets = state.get("dataSets").cloned().unwrap_or_else(|| json!([]));
-    // Only define when there is at least one named variable (empty define clears).
-    app.run("image.variables.define", json!({"defs": defs}))?;
-    app.run("image.variables.dataSets", json!({"dataSets": sets}))?;
+    let mut params = json!({"defs": defs, "dataSets": sets});
     if let Some(name) = fields.get("__apply").and_then(Value::as_str) {
-        return app.run("image.applyDataSet", json!({"name": name}));
+        params["apply"] = json!(name);
     }
-    Ok(json!({"defined": true}))
+    app.run("image.variables.commit", params)
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 use photocraft_cms::{Builtin, ColorSpace, GamutCheck, Intent, Lut3d, Profile, SampleKind, Transform};
 use photocraft_color::{Color, ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{DocId, Document, Duotone, Effect, Fill, FxPaint, Layer, LayerContent, TextStyles};
-use photocraft_raster::Surface;
+use photocraft_raster::{Interrupt, Surface};
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
@@ -605,14 +605,27 @@ fn intent_param(p: &Value) -> Result<Intent> {
 }
 
 fn intent_or(p: &Value, default: Intent) -> Result<Intent> {
-    match p.get("intent").and_then(Value::as_str) {
-        None => Ok(default),
-        Some(s) => Intent::parse(s).ok_or_else(|| EngineError::Other(format!("unknown intent `{s}` (perceptual|relative|saturation|absolute)"))),
+    match p.get("intent") {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(s)) => Intent::parse(s).ok_or_else(|| EngineError::Other(format!("unknown intent `{s}` (perceptual|relative|saturation|absolute)"))),
+        Some(_) => Err(EngineError::BadParams { cmd: "color.intent".into(), msg: "`intent` must be a string".into() }),
     }
 }
 
-fn bool_param(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
+fn checked_bool_param(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a boolean") }),
+    }
+}
+
+fn checked_string_param<'a>(p: &'a Value, key: &str, default: &'a str, cmd: &str) -> Result<&'a str> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(value)) => Ok(value.as_str()),
+        Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a string") }),
+    }
 }
 
 fn profile_json(p: &Profile) -> Value {
@@ -910,6 +923,9 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
     if doc.mode == mode && p.get("profile").is_none() {
         return Ok(Value::Null);
     }
+    if p.get("profile").is_some_and(|v| !v.is_null() && v.as_str().is_none()) {
+        return Err(EngineError::BadParams { cmd: "image.mode".into(), msg: "`profile` must be a string".into() });
+    }
     let preserve_indexed_rgb = p.get("profile").and_then(Value::as_str).is_none()
         && doc.mode == ColorMode::Indexed
         && mode == ColorMode::Rgb
@@ -929,7 +945,7 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
         return Err(EngineError::Other(format!("profile `{}` is {:?}, not {mode:?}", dst.description, dst.color_space)));
     }
     let intent = intent_or(p, s.color.settings.intent())?;
-    let bpc = bool_param(p, "bpc", s.color.settings.bpc);
+    let bpc = checked_bool_param(p, "bpc", s.color.settings.bpc, "image.mode")?;
     if preserve_indexed_rgb {
         s.edit("Mode Change", |doc, _| {
             doc.mode = ColorMode::Rgb;
@@ -948,21 +964,64 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
 /// Out-of-gamut mask of the document composite against `setup`'s profile: one byte per
 /// canvas pixel (255 = out of gamut, transparent pixels never are), plus the count.
 pub fn gamut_mask(doc: &Document, setup: &ProofSetup, threshold: f32) -> Result<(Vec<u8>, usize)> {
+    gamut_mask_with_interrupt(doc, setup, threshold, &Interrupt::NONE)
+}
+
+/// Interruptible, row-chunked gamut analysis. Rendering strips avoids holding a second full-canvas
+/// RGBA composite in memory while the mask is being built; cancellation is checked between strips
+/// and periodically during the per-pixel profile checks.
+pub fn gamut_mask_with_interrupt(
+    doc: &Document,
+    setup: &ProofSetup,
+    threshold: f32,
+    interrupt: &Interrupt,
+) -> Result<(Vec<u8>, usize)> {
+    const ROWS_PER_CHUNK: i32 = 64;
+    const CHECK_INTERVAL: usize = 4096;
+
+    interrupt.check().map_err(|_| EngineError::Cancelled)?;
+    let area = doc.bounds();
+    let width = usize::try_from(area.width()).map_err(|_| EngineError::Other("invalid document width".into()))?;
+    let height = usize::try_from(area.height()).map_err(|_| EngineError::Other("invalid document height".into()))?;
+    let len = width.checked_mul(height).ok_or_else(|| EngineError::Other("gamut mask dimensions overflow".into()))?;
     let check = GamutCheck::new(&composite_profile(doc), &setup.profile, threshold).map_err(cms_err)?;
-    let buf = photocraft_compose::flatten(doc);
-    let mut count = 0;
-    let mask = buf
-        .px
-        .iter()
-        .map(|p| {
-            if p[3] > 0.0 && check.out_of_gamut(&p[..3]) {
-                count += 1;
-                255
-            } else {
-                0
+    let mut mask = Vec::new();
+    mask.try_reserve_exact(len).map_err(|_| EngineError::Other("not enough memory for the gamut mask".into()))?;
+    mask.resize(len, 0);
+    if len == 0 {
+        return Ok((mask, 0));
+    }
+
+    let mut count = 0usize;
+    let mut y = area.y0;
+    while y < area.y1 {
+        interrupt.check().map_err(|_| EngineError::Cancelled)?;
+        let y1 = y.saturating_add(ROWS_PER_CHUNK).min(area.y1);
+        let strip = photocraft_geom::Rect::new(area.x0, y, area.x1, y1);
+        let rendered = photocraft_compose::render(doc, strip);
+        let rows = usize::try_from(y1 - y).map_err(|_| EngineError::Other("invalid gamut chunk height".into()))?;
+        let expected = width.checked_mul(rows).ok_or_else(|| EngineError::Other("gamut chunk dimensions overflow".into()))?;
+        if rendered.px.len() != expected {
+            return Err(EngineError::Other("compositor returned an incomplete gamut-analysis strip".into()));
+        }
+        let row_offset = usize::try_from(y - area.y0).map_err(|_| EngineError::Other("invalid gamut mask offset".into()))?.checked_mul(width)
+            .ok_or_else(|| EngineError::Other("gamut mask offset overflow".into()))?;
+        for (index, pixel) in rendered.px.iter().enumerate() {
+            if index % CHECK_INTERVAL == 0 {
+                interrupt.check().map_err(|_| EngineError::Cancelled)?;
             }
-        })
-        .collect();
+            let out_of_gamut = pixel[3] > 0.0 && check.out_of_gamut(&pixel[..3]);
+            if out_of_gamut {
+                count += 1;
+            }
+            if let Some(value) = mask.get_mut(row_offset + index) {
+                *value = if out_of_gamut { 255 } else { 0 };
+            }
+        }
+        y = y1;
+        interrupt.progress((y - area.y0) as f32 / height.max(1) as f32);
+    }
+    interrupt.check().map_err(|_| EngineError::Cancelled)?;
     Ok((mask, count))
 }
 
@@ -1080,7 +1139,7 @@ fn convert_to_profile(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let dst = s.color.resolve(spec, Some(doc), None)?;
     let intent = intent_or(p, s.color.settings.intent())?;
-    let bpc = bool_param(p, "bpc", s.color.settings.bpc);
+    let bpc = checked_bool_param(p, "bpc", s.color.settings.bpc, "edit.convertToProfile")?;
     let flatten = profile_option(p, "flatten")?;
     let rasterize = profile_option(p, "rasterizePlaced")?;
     let dither = profile_option(p, "dither")?;
@@ -1101,11 +1160,12 @@ fn profile_info(s: &mut Session, p: &Value) -> Result<Value> {
     let builtins: Vec<Value> =
         Builtin::ALL.iter().map(|b| json!({ "id": b.id(), "description": b.description(), "colorSpace": format!("{:?}", b.profile().color_space) })).collect();
     let doc = s.active().map(|d| d.doc.clone());
-    let info = match p.get("profile").and_then(Value::as_str) {
-        Some(spec) => {
+    let info = match p.get("profile").filter(|v| !v.is_null()) {
+        Some(Value::String(spec)) => {
             let prof = resolve_profile(spec, doc.as_deref(), None)?;
             Some(profile_json(&prof))
         }
+        Some(_) => return Err(EngineError::BadParams { cmd: "color.profiles".into(), msg: "`profile` must be a string".into() }),
         None => doc.as_deref().map(|d| {
             let mut j = profile_json(&document_profile(d));
             j["embedded"] = json!(d.icc_profile.is_some());
@@ -1118,15 +1178,15 @@ fn profile_info(s: &mut Session, p: &Value) -> Result<Value> {
 fn proof_setup(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let (id, doc) = (st.doc.id, st.doc.clone());
-    let name = p.get("profile").and_then(Value::as_str).unwrap_or("working-cmyk").to_string();
+    let name = checked_string_param(p, "profile", "working-cmyk", "color.proofSetup")?.to_string();
     let profile = s.color.resolve(&name, Some(&doc), Some(ColorMode::Cmyk))?;
     let intent = intent_param(p)?;
     let setup = ProofSetup {
         name,
         profile,
         intent,
-        bpc: bool_param(p, "bpc", true),
-        simulate_paper: bool_param(p, "simulatePaper", false),
+        bpc: checked_bool_param(p, "bpc", true, "color.proofSetup")?,
+        simulate_paper: checked_bool_param(p, "simulatePaper", false, "color.proofSetup")?,
         kind: crate::proof_sim::ProofKind::Profile,
     };
     let pv = s.color.proof_mut(id);
@@ -1139,7 +1199,7 @@ fn proof_setup(s: &mut Session, p: &Value) -> Result<Value> {
 fn proof_colors(s: &mut Session, p: &Value) -> Result<Value> {
     let id = s.active().ok_or(EngineError::NoDocument)?.doc.id;
     let pv = s.color.proof_mut(id);
-    pv.enabled = p.get("on").and_then(Value::as_bool).unwrap_or(!pv.enabled);
+    pv.enabled = checked_bool_param(p, "on", !pv.enabled, "color.proofColors")?;
     Ok(json!({ "on": pv.enabled, "profile": pv.setup.profile.description }))
 }
 
@@ -1147,13 +1207,24 @@ fn gamut_warning(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let doc = st.doc.clone();
     let pv = s.color.proof_mut(doc.id);
-    pv.gamut_warning = p.get("on").and_then(Value::as_bool).unwrap_or(!pv.gamut_warning);
-    if let Some(t) = p.get("threshold").and_then(Value::as_f64) {
-        pv.gamut_threshold = t.max(0.0) as f32;
-    }
+    let on = checked_bool_param(p, "on", !pv.gamut_warning, "color.gamutWarning")?;
+    let threshold = match p.get("threshold").filter(|v| !v.is_null()) {
+        None => pv.gamut_threshold,
+        Some(value) => {
+            let t = value.as_f64().filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
+                .ok_or_else(|| EngineError::BadParams { cmd: "color.gamutWarning".into(), msg: "`threshold` must be between 0 and 100".into() })?;
+            t as f32
+        }
+    };
+    let profile = match p.get("profile").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(spec)) => Some(spec.as_str()),
+        Some(_) => return Err(EngineError::BadParams { cmd: "color.gamutWarning".into(), msg: "`profile` must be a string".into() }),
+    };
     let mut setup = pv.setup.clone();
-    let (on, threshold) = (pv.gamut_warning, pv.gamut_threshold);
-    if let Some(spec) = p.get("profile").and_then(Value::as_str) {
+    pv.gamut_warning = on;
+    pv.gamut_threshold = threshold;
+    if let Some(spec) = profile {
         setup.profile = resolve_profile(spec, Some(&doc), Some(ColorMode::Cmyk))?;
     }
     let (_, count) = gamut_mask(&doc, &setup, threshold)?;
@@ -1165,42 +1236,38 @@ fn gamut_warning(s: &mut Session, p: &Value) -> Result<Value> {
 fn color_settings(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.colorSettings";
     let mut next = s.color.settings.clone();
-    if p.get("reset").and_then(Value::as_bool) == Some(true) {
+    if checked_bool_param(p, "reset", false, cmd)? {
         next = ColorSettings::default();
     }
-    let str_of = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_string);
-    if let Some(v) = str_of("workingRgb") {
-        next.working_rgb = v;
-    }
-    if let Some(v) = str_of("workingCmyk") {
-        next.working_cmyk = v;
-    }
-    if let Some(v) = str_of("workingGray") {
-        next.working_gray = v;
-    }
-    if let Some(v) = str_of("monitorProfile") {
-        next.monitor_profile = v;
-    }
-    for (k, slot) in [("policyRgb", &mut next.policy_rgb), ("policyCmyk", &mut next.policy_cmyk), ("policyGray", &mut next.policy_gray)] {
-        if let Some(v) = p.get(k).and_then(Value::as_str) {
-            *slot = Policy::parse(v).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{k}` must be preserve|convert|off") })?;
+    let string_value = |key: &str| -> Result<Option<String>> {
+        match p.get(key).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(Value::String(value)) => Ok(Some(value.clone())),
+            Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a string") }),
+        }
+    };
+    if let Some(v) = string_value("workingRgb")? { next.working_rgb = v; }
+    if let Some(v) = string_value("workingCmyk")? { next.working_cmyk = v; }
+    if let Some(v) = string_value("workingGray")? { next.working_gray = v; }
+    if let Some(v) = string_value("monitorProfile")? { next.monitor_profile = v; }
+    for (key, slot) in [("policyRgb", &mut next.policy_rgb), ("policyCmyk", &mut next.policy_cmyk), ("policyGray", &mut next.policy_gray)] {
+        if let Some(value) = string_value(key)? {
+            *slot = Policy::parse(&value).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be preserve|convert|off") })?;
         }
     }
-    for (k, slot) in [
+    for (key, slot) in [
         ("askOnMismatch", &mut next.ask_on_mismatch),
         ("askOnPaste", &mut next.ask_on_paste),
         ("askOnMissing", &mut next.ask_on_missing),
         ("bpc", &mut next.bpc),
         ("dither", &mut next.dither),
     ] {
-        if let Some(v) = p.get(k).and_then(Value::as_bool) {
-            *slot = v;
-        }
+        *slot = checked_bool_param(p, key, *slot, cmd)?;
     }
-    if let Some(v) = str_of("intent") {
-        next.intent = Intent::parse(&v).map(|i| i.id().to_string()).unwrap_or(v);
+    if let Some(value) = string_value("intent")? {
+        next.intent = Intent::parse(&value).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`intent` must be perceptual|relative|saturation|absolute".into() })?.id().to_string();
     }
-    match p.get("blendTextGamma") {
+    match p.get("blendTextGamma").filter(|v| !v.is_null()) {
         Some(Value::Bool(false)) => next.blend_text_gamma = 1.0,
         Some(Value::Bool(true)) => next.blend_text_gamma = photocraft_compose::psblend::TEXT_GAMMA,
         Some(v) => {
@@ -1234,7 +1301,7 @@ fn color_settings(s: &mut Session, p: &Value) -> Result<Value> {
 /// Resolve an embedded-profile mismatch reported when opening (the "Embedded Profile
 /// Mismatch" dialog): keep the embedded profile, convert to the working space, or discard it.
 fn profile_mismatch(s: &mut Session, p: &Value) -> Result<Value> {
-    let action = p.get("action").and_then(Value::as_str).unwrap_or("preserve");
+    let action = checked_string_param(p, "action", "preserve", "color.profileMismatch")?;
     let mode = s.active().ok_or(EngineError::NoDocument)?.doc.mode;
     match action {
         "preserve" | "useEmbedded" => Ok(json!({"action": "kept"})),
@@ -1884,4 +1951,32 @@ mod settings_tests {
         assert!(s.active().unwrap().doc.icc_profile.is_none());
         assert!(s.execute("color.profileMismatch", json!({"action": "explode"})).is_err());
     }
+    #[test]
+    fn proof_and_profile_controls_reject_wrong_types() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 16, "height": 16})).unwrap();
+        for (cmd, params) in [
+            ("color.proofSetup", json!({"profile": 4})),
+            ("color.proofSetup", json!({"bpc": "true"})),
+            ("color.proofSetup", json!({"simulatePaper": 1})),
+            ("color.proofSetup", json!({"intent": 7})),
+            ("color.proofColors", json!({"on": "yes"})),
+            ("color.gamutWarning", json!({"on": 1})),
+            ("color.gamutWarning", json!({"threshold": "20"})),
+            ("color.gamutWarning", json!({"threshold": 101})),
+            ("color.gamutWarning", json!({"profile": false})),
+            ("color.profiles", json!({"profile": 8})),
+            ("color.profileMismatch", json!({"action": 3})),
+            ("edit.colorSettings", json!({"reset": "true"})),
+            ("edit.colorSettings", json!({"workingRgb": 8})),
+            ("edit.colorSettings", json!({"policyRgb": 2})),
+            ("edit.colorSettings", json!({"askOnMismatch": "yes"})),
+            ("edit.colorSettings", json!({"intent": 4})),
+            ("edit.colorSettings", json!({"intent": "unknown"})),
+            ("edit.colorSettings", json!({"blendTextGamma": 3})),
+        ] {
+            assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        }
+    }
+
 }

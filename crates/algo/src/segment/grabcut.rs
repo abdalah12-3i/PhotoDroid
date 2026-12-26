@@ -88,14 +88,27 @@ pub fn grabcut_with(img: &RgbImage, trimap: &mut [u8], iters: usize, ctl: &Inter
 /// inside = probable foreground). Runs on a working copy of about `work_px` pixels, then re-cuts
 /// the boundary at full resolution. `canvas` bounds the analysis.
 pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: usize) -> Option<Region> {
+    object_select_with(sampler, canvas, rect, work_px, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Interruptible Object Selection for native background jobs.
+pub fn object_select_with(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    rect: Rect,
+    work_px: usize,
+    ctl: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    ctl.check()?;
     let rect = rect.intersect(&canvas);
     if rect.width() < 2 || rect.height() < 2 {
-        return None;
+        return Ok(None);
     }
     let margin = ((rect.width().max(rect.height()) as f32 * 0.15).ceil() as i32).max(8);
     let window = rect.inflate(margin).intersect(&canvas);
     let step = super::scale_for(window, work_px);
     let img = sampler.rgb_scaled(window, step);
+    ctl.check()?;
     let (lw, lh) = (img.w, img.h);
     let mut trimap = vec![BG; lw * lh];
     // Working pixel (x, y) covers doc pixels [x0 + x·step, …); its centre decides inside/outside.
@@ -105,6 +118,7 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
     };
     let mut any_bg = false;
     for y in 0..lh {
+        ctl.check()?;
         for x in 0..lw {
             if inside(x, y) {
                 trimap[y * lw + x] = PR_FG;
@@ -117,6 +131,7 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
         // The rectangle covers the whole canvas: use a thin outer ring as background.
         let ring = (lw.min(lh) / 50).max(1);
         for y in 0..lh {
+            ctl.check()?;
             for x in 0..lw {
                 if x < ring || y < ring || x + ring >= lw || y + ring >= lh {
                     trimap[y * lw + x] = BG;
@@ -124,12 +139,20 @@ pub fn object_select(sampler: &dyn Sampler, canvas: Rect, rect: Rect, work_px: u
             }
         }
     }
-    let (fg, bg) = grabcut(&img, &mut trimap, 8)?;
+    ctl.progress(0.15);
+    let Some((fg, bg)) = grabcut_with(&img, &mut trimap, 8, ctl)? else { return Ok(None) };
+    ctl.progress(0.78);
+    ctl.check()?;
     let low: Vec<bool> = trimap.iter().map(|t| is_fg(*t)).collect();
     let low = super::clean_mask(&low, lw, lh, 0.1, 0.0);
+    ctl.check()?;
     // Every enclosed hole, however small, fills only when it looks like the object, so background seen through it stays open.
     let low = super::fill_holes_by_model(&low, &img, &fg, &bg, 0.0, 0.05);
-    super::finish_region(sampler, window, step, &low, lw, lh, Some((&fg, &bg)))
+    ctl.check()?;
+    ctl.progress(0.90);
+    let result = super::finish_region_with(sampler, window, step, &low, lw, lh, Some((&fg, &bg)), ctl)?;
+    ctl.progress(1.0);
+    Ok(result)
 }
 
 /// Working-resolution budget (pixels) for [`object_at`]: small enough to run while the pointer
@@ -151,52 +174,80 @@ pub const OBJECT_AT_WORK_PX: usize = 60_000;
 /// pixels wide blurs into its surroundings), the search is repeated at finer steps in windows of
 /// the same working size around the point, down to full resolution.
 pub fn object_at(sampler: &dyn Sampler, canvas: Rect, x: f32, y: f32, work_px: usize) -> Option<Region> {
+    object_at_with(sampler, canvas, x, y, work_px, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Interruptible Object Finder used by click commits and hover workers.
+pub fn object_at_with(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    x: f32,
+    y: f32,
+    work_px: usize,
+    ctl: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    ctl.check()?;
     if canvas.width() < 4 || canvas.height() < 4 || !x.is_finite() || !y.is_finite() {
-        return None;
+        return Ok(None);
     }
     let (px, py) = (x.floor() as i32, y.floor() as i32);
     if !canvas.contains(px, py) {
-        return None;
+        return Ok(None);
     }
     let work_px = work_px.max(1024);
     let mut step = super::scale_for(canvas, work_px);
-    if let Some(r) = object_in(sampler, canvas, px, py, step) {
-        return Some(r);
+    if let Some(r) = object_in_with(sampler, canvas, px, py, step, ctl)? {
+        ctl.progress(1.0);
+        return Ok(Some(r));
     }
     // Side (working pixels) of the square windows of the finer passes.
     let side = (work_px as f64).sqrt() as usize;
     while step > 1 {
+        ctl.check()?;
         step = (step / 4).max(1);
         let half = (side.saturating_mul(step) / 2).min(i32::MAX as usize / 4) as i32;
         let window = Rect::new(px.saturating_sub(half), py.saturating_sub(half), px.saturating_add(half), py.saturating_add(half)).intersect(&canvas);
         if window.width() < 4 || window.height() < 4 {
             continue;
         }
-        if let Some(r) = object_in(sampler, window, px, py, step) {
-            return Some(r);
+        if let Some(r) = object_in_with(sampler, window, px, py, step, ctl)? {
+            ctl.progress(1.0);
+            return Ok(Some(r));
         }
     }
-    None
+    Ok(None)
 }
 
 /// One [`object_at`] pass over `canvas` (the document or a window of it) at working step `step`;
 /// `(px, py)` lies inside `canvas`.
-fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize) -> Option<Region> {
+fn object_in_with(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    px: i32,
+    py: i32,
+    step: usize,
+    ctl: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    ctl.check()?;
     let img = sampler.rgb_scaled(canvas, step);
+    ctl.check()?;
     let (w, h) = (img.w, img.h);
     if w < 2 || h < 2 {
-        return None;
+        return Ok(None);
     }
     // Lightly smoothed, so noise and texture don't stop the growth; edges survive.
-    let lab: Vec<[f32; 3]> = box3(&box3(&img.px, w, h), w, h).iter().map(|c| super::slic::rgb_to_lab(*c)).collect();
+    let first_blur = box3(&img.px, w, h, ctl)?;
+    let second_blur = box3(&first_blur, w, h, ctl)?;
+    let lab: Vec<[f32; 3]> = second_blur.iter().map(|c| super::slic::rgb_to_lab(*c)).collect();
+    ctl.check()?;
     let sx = (((px - canvas.x0) as usize) / step).min(w - 1);
     let sy = (((py - canvas.y0) as usize) / step).min(h - 1);
-    let grown = grow_similar(&lab, w, h, sx, sy);
+    let grown = grow_similar(&lab, w, h, sx, sy, ctl)?;
     let count = grown.iter().filter(|g| **g).count();
     let boundary = grown.iter().enumerate().filter(|(i, on)| **on && (i % w == 0 || i % w + 1 == w || i / w == 0 || i / w + 1 == h)).count();
     // shortcut: cropped objects covering most of the frame need a semantic segmenter (#2788).
     if boundary * 2 >= 2 * w + 2 * h - 4 || count < 4 {
-        return None;
+        return Ok(None);
     }
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
     for (i, g) in grown.iter().enumerate() {
@@ -210,6 +261,7 @@ fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize)
     let mut trimap = vec![BG; w * h];
     let mut any_bg = false;
     for yy in 0..h {
+        ctl.check()?;
         for xx in 0..w {
             let i = yy * w + xx;
             let inside = xx >= bx0 && xx < bx1 && yy >= by0 && yy < by1;
@@ -226,6 +278,7 @@ fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize)
     if !any_bg {
         // The box is the whole canvas: the frame is background.
         for yy in 0..h {
+            ctl.check()?;
             for xx in 0..w {
                 if (xx == 0 || yy == 0 || xx + 1 == w || yy + 1 == h) && !(xx == sx && yy == sy) {
                     trimap[yy * w + xx] = BG;
@@ -234,33 +287,46 @@ fn object_in(sampler: &dyn Sampler, canvas: Rect, px: i32, py: i32, step: usize)
         }
     }
     trimap[sy * w + sx] = FG;
-    let (fg, bg) = grabcut(&img, &mut trimap, 5)?;
+    ctl.progress(0.25);
+    let Some((fg, bg)) = grabcut_with(&img, &mut trimap, 5, ctl)? else { return Ok(None) };
+    ctl.progress(0.78);
+    ctl.check()?;
     let low: Vec<bool> = trimap.iter().map(|t| is_fg(*t)).collect();
     let mut seeds = vec![false; w * h];
     seeds[sy * w + sx] = true;
     let low = super::keep_seeded(&low, &seeds, w, h);
     let low = super::clean_mask(&low, w, h, 0.1, 0.0);
+    ctl.check()?;
     // As in the rectangle mode: enclosed holes fill only when they look like the object.
     let low = super::fill_holes_by_model(&low, &img, &fg, &bg, 0.0, 0.05);
+    ctl.check()?;
     if !low.iter().any(|v| *v) {
-        return None;
+        return Ok(None);
     }
-    super::finish_region(sampler, canvas, step, &low, w, h, Some((&fg, &bg)))
+    ctl.progress(0.90);
+    let result = super::finish_region_with(sampler, canvas, step, &low, w, h, Some((&fg, &bg)), ctl)?;
+    ctl.progress(1.0);
+    Ok(result)
 }
 
 /// Region growing (4-connected) from `(sx, sy)` over pixels whose CIELAB colour is within a
 /// distance of the seed area's running mean and whose step from the neighbour it was reached
 /// from is small, so it stops at edges.
-fn grow_similar(lab: &[[f32; 3]], w: usize, h: usize, sx: usize, sy: usize) -> Vec<bool> {
+fn grow_similar(lab: &[[f32; 3]], w: usize, h: usize, sx: usize, sy: usize, ctl: &Interrupt) -> Result<Vec<bool>, Cancelled> {
     const MEAN_DIST: f32 = 32.0;
     const EDGE_STEP: f32 = 10.0;
     let d = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
     let mut out = vec![false; w * h];
-    let Some(&seed) = lab.get(sy * w + sx) else { return out };
+    let Some(&seed) = lab.get(sy * w + sx) else { return Ok(out) };
     let (mut sum, mut n) = ([seed[0] as f64, seed[1] as f64, seed[2] as f64], 1.0f64);
     let mut stack = vec![(sx, sy)];
     out[sy * w + sx] = true;
+    let mut visited = 0usize;
     while let Some((x, y)) = stack.pop() {
+        if visited & 1023 == 0 {
+            ctl.check()?;
+        }
+        visited += 1;
         let c = lab[y * w + x];
         let mean = [(sum[0] / n) as f32, (sum[1] / n) as f32, (sum[2] / n) as f32];
         let nbrs = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
@@ -281,13 +347,14 @@ fn grow_similar(lab: &[[f32; 3]], w: usize, h: usize, sx: usize, sy: usize) -> V
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// 3×3 box blur (clamped at the edges).
-fn box3(px: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
+fn box3(px: &[[f32; 3]], w: usize, h: usize, ctl: &Interrupt) -> Result<Vec<[f32; 3]>, Cancelled> {
     let mut out = vec![[0.0f32; 3]; px.len()];
     for y in 0..h {
+        ctl.check()?;
         for x in 0..w {
             let (mut acc, mut n) = ([0.0f32; 3], 0.0f32);
             for yy in y.saturating_sub(1)..(y + 2).min(h) {
@@ -303,5 +370,5 @@ fn box3(px: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
             }
         }
     }
-    out
+    Ok(out)
 }

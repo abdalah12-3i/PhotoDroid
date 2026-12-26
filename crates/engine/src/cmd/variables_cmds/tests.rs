@@ -178,7 +178,25 @@ fn csv_fields_preserve_unicode_and_quoting() {
         ("plain,\"with, comma\",\"a\"\"b\",,", b',', vec!["plain", "with, comma", "a\"b", "", ""]),
         ("", b',', vec![""]),
     ] {
-        assert_eq!(split_csv(line, delimiter), expected, "{line:?}");
+        assert_eq!(split_csv(line, delimiter, "test").unwrap(), expected, "{line:?}");
+    }
+}
+
+#[test]
+fn csv_import_rejects_malformed_quotes_and_ragged_rows_without_mutating_data_sets() {
+    let (mut s, _photo, _badge, _title) = session();
+    s.execute("image.variables.dataSets", json!({"dataSets": [{"name": "Existing", "values": []}]})).unwrap();
+    for text in [
+        "headline\n\"unterminated",
+        "headline\nplain\"quote",
+        "headline\n\"closed\"junk",
+        "headline,caption\nonly-one-cell",
+        "headline\n\"first\nsecond",
+    ] {
+        let before = s.active().unwrap().doc.clone();
+        assert!(import_data_sets_text(&mut s, text, &json!({})).is_err(), "{text:?}");
+        assert!(Arc::ptr_eq(&before, &s.active().unwrap().doc), "invalid CSV must not replace existing data sets");
+        assert_eq!(doc(&s).variables.data_sets[0].name, "Existing");
     }
 }
 
@@ -668,4 +686,188 @@ fn data_set_commands_require_data_sets_to_be_enabled() {
     s.execute("image.variables.dataSets", json!({"dataSets": [{"name": "Set 1", "values": []}]})).unwrap();
     assert!(s.is_enabled("file.export.dataSetsAsFiles"));
     assert!(s.is_enabled("image.applyDataSet"));
+}
+
+#[test]
+fn variables_dialog_commit_applies_state_and_data_set_in_one_undo_step() {
+    let (mut s, _photo, badge, title) = session();
+    let before_history = s.active().unwrap().history.past_len();
+
+    let result = s.execute(
+        "image.variables.commit",
+        json!({
+            "defs": [
+                {"name": "showBadge", "layer": badge.0, "type": "visibility"},
+                {"name": "headline", "layer": title.0, "type": "textReplacement"}
+            ],
+            "dataSets": [{
+                "name": "A",
+                "values": [
+                    {"variable": "showBadge", "kind": "visibility", "value": false},
+                    {"variable": "headline", "kind": "text", "value": "Hello"}
+                ]
+            }],
+            "apply": "A"
+        }),
+    ).unwrap();
+
+    assert_eq!(result["applied"], "A");
+    assert_eq!(doc(&s).variables.defs.len(), 2);
+    assert_eq!(doc(&s).variables.data_sets.len(), 1);
+    assert_eq!(doc(&s).variables.active, Some(0));
+    assert!(!doc(&s).layer(badge).unwrap().visible);
+    assert_eq!(text_of(&s, title), "Hello");
+    assert_eq!(s.active().unwrap().history.past_len(), before_history + 1);
+    assert_eq!(s.active().unwrap().history.entries().last().map(|entry| entry.as_str()), Some("Apply Data Set \"A\""));
+
+    assert!(s.undo());
+    assert!(doc(&s).variables.defs.is_empty());
+    assert!(doc(&s).variables.data_sets.is_empty());
+    assert_eq!(doc(&s).variables.active, None);
+    assert!(doc(&s).layer(badge).unwrap().visible);
+    assert_eq!(text_of(&s, title), "Old");
+}
+
+#[test]
+fn variables_dialog_commit_rejects_bad_pixel_replacement_without_partial_state() {
+    let (mut s, photo, _badge, title) = session();
+    s.execute(
+        "image.variables.define",
+        json!({"defs": [{"name": "oldHeadline", "layer": title.0, "type": "textReplacement"}]}),
+    ).unwrap();
+    s.execute(
+        "image.variables.dataSets",
+        json!({"dataSets": [{"name": "Old", "values": [{"variable": "oldHeadline", "kind": "text", "value": "Before"}]}]}),
+    ).unwrap();
+
+    let before_defs = doc(&s).variables.defs.clone();
+    let before_sets = doc(&s).variables.data_sets.clone();
+    let before_active = doc(&s).variables.active;
+    let before_history = s.active().unwrap().history.past_len();
+    let before_text = text_of(&s, title);
+
+    let err = s.execute(
+        "image.variables.commit",
+        json!({
+            "defs": [{"name": "replacement", "layer": photo.0, "type": "pixelReplacement"}],
+            "dataSets": [{
+                "name": "Bad file",
+                "values": [{"variable": "replacement", "kind": "pixels", "value": "/definitely/not/a/real/pixo-image.png"}]
+            }],
+            "apply": "Bad file"
+        }),
+    ).expect_err("unreadable replacement image must reject the whole commit");
+
+    assert!(err.to_string().contains("pixo-image.png"), "{err}");
+    assert_eq!(doc(&s).variables.defs, before_defs);
+    assert_eq!(doc(&s).variables.data_sets, before_sets);
+    assert_eq!(doc(&s).variables.active, before_active);
+    assert_eq!(s.active().unwrap().history.past_len(), before_history);
+    assert_eq!(text_of(&s, title), before_text);
+}
+
+
+#[test]
+fn variables_reject_malformed_pixel_definition_options_and_data_values() {
+    let (mut s, photo, _, title) = session();
+    for def in [
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "method": 7}),
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "align": 7}),
+        json!({"name": "photo", "layer": photo.0, "type": "pixelReplacement", "clip": "yes"}),
+        json!({"name": "photo", "layer": photo.0, "type": "mystery"}),
+        json!({"name": "wrongTextTarget", "layer": photo.0, "type": "textReplacement"}),
+        json!({"name": "wrongPixelTarget", "layer": title.0, "type": "pixelReplacement"}),
+        json!({"name": "   ", "layer": photo.0, "type": "visibility"}),
+    ] {
+        assert!(s.execute("image.variables.define", json!({"defs": [def]})).is_err());
+        assert!(doc(&s).variables.defs.is_empty());
+    }
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    for params in [
+        json!({"dataSets": [{"name": "Bad", "values": "not-an-array"}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "visibility", "value": true}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "missing", "kind": "text", "value": "x"}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "text", "value": "a"}, {"variable": "headline", "kind": "text", "value": "b"}]}]}),
+        json!({"dataSets": [{"name": "Bad", "values": [{"variable": "headline", "kind": "pixels", "value": "   "}]}]}),
+        json!({"dataSets": [{"name": "Dup", "values": []}, {"name": "Dup", "values": []}]}),
+        json!({"dataSets": [{"name": "Bad", "values": []}], "append": "yes"}),
+    ] {
+        assert!(s.execute("image.variables.dataSets", params).is_err());
+        assert!(doc(&s).variables.data_sets.is_empty());
+    }
+}
+
+#[test]
+fn variables_dialog_commit_rejects_malformed_values_arrays() {
+    let (mut s, _, _, title) = session();
+    let error = s.execute("image.variables.commit", json!({
+        "defs": [{"name": "headline", "layer": title.0, "type": "textReplacement"}],
+        "dataSets": [{"name": "Bad", "values": "not-an-array"}]
+    })).unwrap_err().to_string();
+    assert!(error.contains("values must be an array"), "{error}");
+    assert!(doc(&s).variables.defs.is_empty());
+    assert!(doc(&s).variables.data_sets.is_empty());
+}
+
+#[test]
+fn appending_duplicate_data_set_names_is_rejected() {
+    let (mut s, _, _, title) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    s.execute("image.variables.dataSets", json!({"dataSets": [
+        {"name": "Existing", "values": []}
+    ]})).unwrap();
+    let error = s.execute("image.variables.dataSets", json!({
+        "append": true,
+        "dataSets": [{"name": "Existing", "values": []}]
+    })).unwrap_err().to_string();
+    assert!(error.contains("duplicate data-set name"), "{error}");
+    assert_eq!(doc(&s).variables.data_sets.len(), 1);
+}
+
+#[test]
+fn variable_import_rejects_bad_delimiters_and_visibility_cells() {
+    let (mut s, _, badge, _) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "showBadge", "layer": badge.0, "type": "visibility"}
+    ]})).unwrap();
+    let dir = tmp("bad-csv-options");
+    let csv = format!("{dir}/input.csv");
+    std::fs::write(&csv, "DataSet,showBadge\nRow,maybe\n").unwrap();
+    for delimiter in [json!(42), json!("::")] {
+        assert!(s.execute("file.import.variableDataSets", json!({"path": csv, "delimiter": delimiter})).is_err());
+    }
+    let error = s.execute("file.import.variableDataSets", json!({"path": csv})).unwrap_err().to_string();
+    assert!(error.contains("invalid visibility value"), "{error}");
+    assert!(import_data_sets_text(&mut s, "DataSet,showBadge\\nSame,true\\nSame,false\\n", &json!({})).is_err());
+    assert!(import_data_sets_text(&mut s, "DataSet,showBadge,showBadge\\nSame,true,false\\n", &json!({})).is_err());
+    assert!(doc(&s).variables.data_sets.is_empty());
+}
+
+#[test]
+fn data_set_apply_and_export_reject_malformed_selectors_and_options() {
+    let (mut s, _, _, title) = session();
+    s.execute("image.variables.define", json!({"defs": [
+        {"name": "headline", "layer": title.0, "type": "textReplacement"}
+    ]})).unwrap();
+    s.execute("image.variables.dataSets", json!({"dataSets": [
+        {"name": "First", "values": [{"variable": "headline", "kind": "text", "value": "Hello"}]}
+    ]})).unwrap();
+    assert!(s.execute("image.applyDataSet", json!({"name": 7, "index": 0})).is_err());
+    assert!(s.execute("image.applyDataSet", json!({"index": "0"})).is_err());
+
+    let dir = tmp("bad-export-options");
+    for params in [
+        json!({"dir": format!("{dir}/out"), "format": 7}),
+        json!({"dir": format!("{dir}/out"), "dataSets": ["First", 7]}),
+        json!({"dir": format!("{dir}/out"), "dataSets": "First"}),
+        json!({"dir": format!("{dir}/out"), "naming": 7}),
+        json!({"dir": "   "}),
+    ] {
+        assert!(s.execute("file.export.dataSetsAsFiles", params).is_err());
+    }
+    assert!(!std::path::Path::new(&format!("{dir}/out")).exists(), "invalid options must fail before output creation");
 }

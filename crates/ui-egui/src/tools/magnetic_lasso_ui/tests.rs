@@ -470,3 +470,40 @@ fn on_the_canvas_a_double_click_closes_the_border() {
     assert!((area - 5600.0).abs() < 120.0, "{area}");
     assert_eq!(last_step(h.state()).as_deref(), Some("Magnetic Lasso"));
 }
+
+/// Magnetic Freeform Pen reuses the image-edge detector but commits a vector path, not a
+/// selection. The fitted trace follows a high-contrast square even when the hand trace is outside.
+#[test]
+fn magnetic_freeform_trace_snaps_to_edges_and_preserves_alt_straight_segments() {
+    let mut app = app();
+    app.ui.tool = Tool::FreeformPen;
+    let points = [
+        [52.0, 37.0, 1.0],
+        [133.0, 37.0, 1.0],
+        [133.0, 113.0, 1.0],
+        [47.0, 113.0, 1.0],
+    ];
+    let traced = trace_freeform(&mut app, &points, &[2]);
+    assert!(traced.len() >= points.len(), "edge following retains the full trace");
+    assert!(on_square([traced[0][0], traced[0][1]], 0.01), "first point snaps to the image edge: {:?}", traced[0]);
+    assert!(traced.iter().any(|p| [p[0], p[1]] == [points[2][0], points[2][1]]), "Alt-marked straight segment endpoint is not edge-snapped");
+    assert!(traced.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[2].is_finite()));
+}
+
+/// A Magnetic Freeform Pen drag commits an edge-following Work Path rather than a pixel selection.
+#[test]
+fn magnetic_freeform_pen_commits_a_vector_work_path() {
+    let mut app = app();
+    app.ui.tool = Tool::FreeformPen;
+    app.ui.tool_options.freeform_magnetic = true;
+    tool_event(&mut app, ToolEvent::Down { x: 52.0, y: 37.0, pressure: 1.0 }, Modifiers::NONE);
+    for (x, y) in [[70.0, 37.0], [95.0, 37.0], [115.0, 37.0], [133.0, 37.0]] {
+        tool_event(&mut app, ToolEvent::Move { x, y, pressure: 1.0 }, Modifiers::NONE);
+    }
+    tool_event(&mut app, ToolEvent::Up { x: 133.0, y: 37.0 }, Modifiers::NONE);
+    let doc = &app.session.active().unwrap().doc;
+    let path = doc.work_path.as_ref().expect("Magnetic Freeform Pen creates a Work Path");
+    assert!(path.subpaths[0].knots.len() >= 2, "the edge trace becomes a fitted vector path");
+    assert!(doc.selection.is_none(), "the tool does not create a pixel selection");
+}
+

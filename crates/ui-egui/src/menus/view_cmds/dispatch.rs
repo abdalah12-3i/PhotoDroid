@@ -97,8 +97,25 @@ pub(super) fn is_enabled_with_engine(app: &PhotocraftApp, id: &str, engine_enabl
                     || (doc && matches!(&i["window.arrange.".len()..], "floatAllInWindows" | "cascade" | "tile" | "tileAllVertically" | "tileAllHorizontally"))
             }
         },
-        // Embedded placement reads the picker's bytes on every platform. Linked placement keeps
+        // The Android adapter currently supports only multi-file Open and Save As. These
+        // commands require a single-file or folder answer, or would otherwise be redirected into
+        // the normal Open inbox instead of their own workflow. Keep them disabled until SAF replies
+        // can be delivered to the requesting command.
+        #[cfg(target_os = "android")]
+        "file.placeEmbedded"
+        | "file.placeLinked"
+        | "file.openAs"
+        | "file.openAsSmartObject"
+        | "file.openExrParts"
+        | "file.import.videoFramesToLayers"
+        | "file.import.variableDataSets"
+        | "file.import.notes"
+        | "file.scripts.browse"
+        | "file.scripts.loadFilesIntoStack"
+        | "file.scripts.statistics" => false,
+        // Embedded placement reads the picker's bytes on desktop and web. Linked placement keeps
         // the engine's native filesystem guard because its source must remain reachable.
+        #[cfg(not(target_os = "android"))]
         "file.placeEmbedded" => doc && app.services.file_dialog.is_some(),
         // Batch's dialog is built from an Actions-panel action. Keep it disabled until one
         // exists instead of opening a menu item that can only report "record an action".
@@ -264,7 +281,7 @@ fn wraps(id: &str) -> bool {
 }
 
 pub(super) fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 /// Run a View/Window/Type shell command, or front an engine command with its dialog. `None` when
@@ -279,8 +296,15 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &V
     Some(run(app, ctx, id, params))
 }
 
-fn flag_param(p: &Value, cur: bool) -> bool {
-    p.get("on").and_then(Value::as_bool).unwrap_or(!cur)
+fn flag_param(p: &Value, cur: bool) -> Result<bool, String> {
+    if !p.is_null() && !p.is_object() {
+        return Err("params must be an object".into());
+    }
+    match p.get("on") {
+        None | Some(Value::Null) => Ok(!cur),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err("on must be a boolean".into()),
+    }
 }
 
 fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Result<Value, String> {
@@ -329,7 +353,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
             return Ok(json!(true));
         }
         let slot = show_slot(&mut o.show, k).ok_or("unknown Show item")?;
-        *slot = flag_param(p, *slot);
+        *slot = flag_param(p, *slot)?;
         let v = *slot;
         if v {
             // Showing an item turns Extras back on, as in Photoshop.
@@ -344,7 +368,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
             return Ok(json!(on));
         }
         let slot = snap_slot(&mut o.snap_to, k).ok_or("unknown Snap To item")?;
-        *slot = flag_param(p, *slot);
+        *slot = flag_param(p, *slot)?;
         return Ok(json!(*slot));
     }
     if let Some(k) = id.strip_prefix("view.screenMode.") {
@@ -386,7 +410,7 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
     }
     if let Some(k) = id.strip_prefix("type.languageOptions.") {
         if k == "middleEasternAndSouthAsianComposer" {
-            o.middle_eastern_composer = flag_param(p, o.middle_eastern_composer);
+            o.middle_eastern_composer = flag_param(p, o.middle_eastern_composer)?;
             return Ok(json!(o.middle_eastern_composer));
         }
         o.language_features = k.to_string();
@@ -397,23 +421,23 @@ fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, p: &Value) -> Res
     }
     match id {
         "view.extras" => {
-            o.extras = flag_param(p, o.extras);
+            o.extras = flag_param(p, o.extras)?;
             Ok(json!(o.extras))
         }
         "view.flipHorizontal" => {
-            o.flip_horizontal = flag_param(p, o.flip_horizontal);
+            o.flip_horizontal = flag_param(p, o.flip_horizontal)?;
             Ok(json!(o.flip_horizontal))
         }
         "view.pixelAspectRatioCorrection" => {
-            o.pixel_aspect_correction = flag_param(p, o.pixel_aspect_correction);
+            o.pixel_aspect_correction = flag_param(p, o.pixel_aspect_correction)?;
             Ok(json!(o.pixel_aspect_correction))
         }
         "view.patternPreview" => {
-            o.pattern_preview = flag_param(p, o.pattern_preview);
+            o.pattern_preview = flag_param(p, o.pattern_preview)?;
             Ok(json!(o.pattern_preview))
         }
         "view.pixelArtPreview" => {
-            o.pixel_art_preview = flag_param(p, o.pixel_art_preview);
+            o.pixel_art_preview = flag_param(p, o.pixel_art_preview)?;
             Ok(json!(o.pixel_art_preview))
         }
         "view.twoHundredPercent" | "view.printSize" => {

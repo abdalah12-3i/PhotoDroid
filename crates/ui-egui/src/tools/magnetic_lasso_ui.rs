@@ -97,7 +97,8 @@ fn spacing(app: &PhotocraftApp, held: bool) -> f64 {
 
 /// Within this distance of the first point (document px), a click closes the border.
 fn close_radius(app: &PhotocraftApp) -> f64 {
-    8.0 / f64::from(app.point_zoom().max(0.01))
+    crate::mobile::canvas_hit_radius(app.phone_layout, 8.0, 22.0)
+        / f64::from(app.point_zoom().max(0.01))
 }
 
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -119,6 +120,74 @@ fn snap(app: &mut PhotocraftApp, p: [f64; 2], s: Settings) -> [f64; 2] {
 fn trace(app: &mut PhotocraftApp, from: [f64; 2], to: [f64; 2], guide: &[[f64; 2]], s: Settings) -> Vec<[f64; 2]> {
     let t = source(app).map(|src| src.trace(from, to, guide, s)).unwrap_or_default();
     if t.is_empty() { vec![from, to] } else { t }
+}
+
+/// Snap a Freeform Pen trace to the document's image edges. The pointer gesture remains the
+/// ordinary Freeform Pen gesture (so it keeps its captured destination and one-step commit);
+/// only the trace fitted into the final path is edge-following. Alt-marked straight segments are
+/// deliberately left straight.
+pub fn trace_freeform(app: &mut PhotocraftApp, points: &[[f64; 3]], straight: &[usize]) -> Vec<[f64; 3]> {
+    const MAX_INPUT_POINTS: usize = 100_000;
+    let Some(first) = points.first().copied() else { return Vec::new() };
+    if !first[0].is_finite() || !first[1].is_finite() {
+        return Vec::new();
+    }
+    let first_settings = settings(app, first[2] as f32);
+    let start = source(app).and_then(|src| src.snap([first[0], first[1]], first_settings)).unwrap_or([first[0], first[1]]);
+    let mut out = vec![[start[0], start[1], first[2]]];
+    let mut keep = vec![true];
+    let mut from = start;
+    for (index, point) in points.iter().copied().enumerate().skip(1).take(MAX_INPUT_POINTS - 1) {
+        if !point[0].is_finite() || !point[1].is_finite() {
+            continue;
+        }
+        let to = [point[0], point[1]];
+        if dist(from, to) <= 1e-6 {
+            continue;
+        }
+        if straight.contains(&index) {
+            out.push(point);
+            keep.push(true);
+            from = to;
+            continue;
+        }
+        let s = settings(app, point[2] as f32);
+        let target = source(app).and_then(|src| src.snap(to, s)).unwrap_or(to);
+        let guide = [from, to];
+        let traced = source(app).map(|src| src.trace(from, target, &guide, s)).unwrap_or_default();
+        if traced.len() > 1 {
+            let before = out.len();
+            out.extend(traced.into_iter().skip(1).map(|p| [p[0], p[1], point[2]]));
+            keep.extend(std::iter::repeat(false).take(out.len() - before));
+        } else {
+            out.push([target[0], target[1], point[2]]);
+            keep.push(false);
+        }
+        from = target;
+        if out.len() >= 1_000_000 {
+            break;
+        }
+    }
+    if out.len() < 2 {
+        return points.to_vec();
+    }
+    // Frequency controls how often the fitted path is anchored, while Curve Fit controls how
+    // closely its Bézier segments follow those anchors. Alt-marked straight endpoints are kept.
+    let min_spacing = spacing(app, true).max(1.0);
+    let mut sampled = vec![out[0]];
+    let mut last = [out[0][0], out[0][1]];
+    let mut travelled = 0.0;
+    for (i, point) in out.iter().copied().enumerate().skip(1) {
+        travelled += dist(last, [point[0], point[1]]);
+        if keep.get(i).copied().unwrap_or(false) || travelled >= min_spacing || i + 1 == out.len() {
+            if dist(last, [point[0], point[1]]) > 1e-6 {
+                sampled.push(point);
+                last = [point[0], point[1]];
+            }
+            travelled = 0.0;
+        }
+    }
+    sampled
 }
 
 /// Pointer events while the Magnetic Lasso is the tool (it takes them all).
@@ -356,8 +425,14 @@ fn commit(app: &mut PhotocraftApp) {
     }
     let o = &app.ui.tool_options;
     let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode };
-    let p = json!({"points": m.path, "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
-    let _ = app.run("select.magneticLasso", p);
+    let p = json!({"points": m.path.clone(), "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
+    if let Err(error) = app.run("select.magneticLasso", p) {
+        // Keep the user's carefully traced outline available for correction or another commit.
+        // The edge source is lazily rebuilt on the next pointer event.
+        app.ui.magnetic = m;
+        app.ui.status = error;
+        app.ui.status_error = true;
+    }
 }
 
 /// Esc: drop the border.

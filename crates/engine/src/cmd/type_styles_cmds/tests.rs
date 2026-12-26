@@ -156,6 +156,13 @@ fn styles_survive_typing_and_save() {
 }
 
 #[test]
+fn style_list_propagates_invalid_explicit_layer_instead_of_returning_no_current_style() {
+    let (s, _) = session("Hello");
+    let error = s.execute("type.characterStyle.list", json!({"layer": "Missing"})).unwrap_err();
+    assert!(error.to_string().contains("no layer named"), "{error}");
+}
+
+#[test]
 fn disabled_states() {
     let mut s = Session::new();
     assert!(!s.is_enabled("type.characterStyle.new"));
@@ -251,6 +258,21 @@ fn preview_options_validates_without_mutating_source() {
     let shown = preview_options(&doc, &p, true).unwrap();
     assert_ne!(shown.text_styles, before);
     assert_eq!(doc.text_styles, before);
+}
+
+#[test]
+fn style_options_reject_malformed_clear_lists_without_mutating_styles() {
+    let (mut s, _) = session("Hello");
+    let id = s.execute("type.characterStyle.new", json!({"fromSelection":false,"attrs":{"size":24}})).unwrap()["id"].as_u64().unwrap();
+    let before = s.active().unwrap().doc.text_styles.clone();
+    let revision = s.active().unwrap().revision;
+
+    for clear in [json!("size"), json!(["size", 42])] {
+        let error = s.execute("type.characterStyle.set", json!({"id":id,"clear":clear})).unwrap_err();
+        assert!(error.to_string().contains("clear"), "{error}");
+        assert_eq!(s.active().unwrap().doc.text_styles, before);
+        assert_eq!(s.active().unwrap().revision, revision);
+    }
 }
 
 #[test]

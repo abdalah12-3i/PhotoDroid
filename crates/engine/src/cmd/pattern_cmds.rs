@@ -181,7 +181,14 @@ pub fn resolve(s: &Session, key: &str) -> Option<Pattern> {
 }
 
 pub(crate) fn resolve_param(s: &Session, cmd: &str, p: &Value) -> Result<Pattern> {
-    let key = p.get("pattern").and_then(Value::as_str).unwrap_or("");
+    let key = match p.get("pattern").filter(|v| !v.is_null()) {
+        None => "",
+        Some(Value::String(value)) => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`pattern` must be a pattern ID or name")),
+    };
+    if p.get("patternName").is_some_and(|v| !v.is_null() && v.as_str().is_none()) {
+        return Err(bad(cmd, "`patternName` must be a string"));
+    }
     resolve_or_named(s, key, p).map_err(|e| bad(cmd, e)).and_then(|pat| paintable(cmd, pat))
 }
 
@@ -328,14 +335,18 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.definePattern";
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let doc = &st.doc;
-    let r = match p.get("rect").and_then(Value::as_array) {
-        Some(a) if a.len() == 4 => {
-            let v: Vec<i32> = a.iter().map(|x| x.as_f64().unwrap_or(0.0).round() as i32).collect();
-            Rect::new(v[0], v[1], v[2], v[3])
+    let r = if let Some(value) = p.get("rect").filter(|v| !v.is_null()) {
+        let a = value.as_array().filter(|a| a.len() == 4).ok_or_else(|| bad(cmd, "`rect` must be [x, y, width, height]"))?;
+        let mut v = [0_i32; 4];
+        for (i, item) in a.iter().enumerate() {
+            let n = item.as_f64().filter(|n| n.is_finite() && n.abs() <= f64::from(i32::MAX))
+                .ok_or_else(|| bad(cmd, format!("`rect[{i}]` must be finite and within the document coordinate range")))?;
+            v[i] = n.round() as i32;
         }
-        _ => doc.selection.as_ref().map_or(doc.bounds(), |m| m.content_bounds()),
-    }
-    .intersect(&doc.bounds());
+        Rect::new(v[0], v[1], v[2], v[3])
+    } else {
+        doc.selection.as_ref().map_or(doc.bounds(), |m| m.content_bounds())
+    }.intersect(&doc.bounds());
     if r.is_empty() {
         return Err(bad(cmd, "the area is empty"));
     }
@@ -355,9 +366,10 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
         let fmt = surf.format();
         surf = surf.convert(PixelFormat::new(fmt.mode, fmt.sample, false));
     }
-    let name = match p.get("name").and_then(Value::as_str) {
-        Some(n) if !n.trim().is_empty() => n.to_string(),
-        _ => default_name(s),
+    let name = match p.get("name") {
+        None | Some(Value::Null) => default_name(s),
+        Some(Value::String(name)) if !name.trim().is_empty() => name.clone(),
+        Some(_) => return Err(bad(cmd, "name must be a non-empty string")),
     };
     let pat = Pattern::new(name, surf, r.width(), r.height());
     let id = pat.id.clone();
@@ -403,10 +415,24 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "pattern.import";
     // A file on disk, or its bytes (a dropped file, the web build).
-    let bytes = match (p.get("path").and_then(Value::as_str), p.get("data").and_then(Value::as_str)) {
-        (Some(path), _) => std::fs::read(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?,
+    let path = match p.get("path").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "`path` must be a non-empty string")),
+    };
+    let data = match p.get("data").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(value)) if !value.is_empty() => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "`data` must be a non-empty base64 string")),
+    };
+    if path.is_some() && data.is_some() {
+        return Err(bad(cmd, "give either path or data, not both"));
+    }
+    let bytes = match (path, data) {
+        (Some(path), None) => std::fs::read(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?,
         (None, Some(b64)) => photocraft_paint::tile::b64_decode(b64).ok_or_else(|| bad(cmd, "`data` is not base64"))?,
         (None, None) => return Err(bad(cmd, "missing `path` (.pat file) or `data`")),
+        (Some(_), Some(_)) => unreachable!(),
     };
     let pats = photocraft_io::pattern_map::read_pat(&bytes).map_err(EngineError::Other)?;
     let mut ids = Vec::new();
@@ -420,10 +446,14 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "pattern.export";
-    let path = p.get("path").and_then(Value::as_str).ok_or_else(|| bad(cmd, "missing `path`"))?;
-    let pats: Vec<Pattern> = match p.get("patterns").and_then(Value::as_array) {
-        Some(keys) => {
-            keys.iter().filter_map(Value::as_str).map(|k| resolve(s, k).ok_or_else(|| bad(cmd, format!("no pattern \"{k}\"")))).collect::<Result<_>>()?
+    let path = p.get("path").and_then(Value::as_str).filter(|path| !path.trim().is_empty()).ok_or_else(|| bad(cmd, "path must be a non-empty string"))?;
+    let pats: Vec<Pattern> = match p.get("patterns").filter(|v| !v.is_null()) {
+        Some(value) => {
+            let keys = value.as_array().filter(|a| a.len() <= 10_000).ok_or_else(|| bad(cmd, "`patterns` must be an array with at most 10000 IDs or names"))?;
+            keys.iter().map(|value| {
+                let key = value.as_str().ok_or_else(|| bad(cmd, "each `patterns` entry must be a string"))?;
+                resolve(s, key).ok_or_else(|| bad(cmd, format!("no pattern \"{key}\"")))
+            }).collect::<Result<_>>()?
         }
         None => s.patterns.items.iter().map(|p| full(s, p).map_err(|e| bad(cmd, e))).collect::<Result<_>>()?,
     };
@@ -435,16 +465,28 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
 /// A pattern's scale, angle, link and phase from `p`. The angle is normalised to (-180, 180];
 /// a non-finite angle or a phase beyond ±`MAX_PHASE` is an error (it would render NaN).
 pub(crate) fn placement(cmd: &str, p: &Value) -> Result<(f32, f32, bool, (f32, f32))> {
-    let scale = p.get("scale").and_then(Value::as_f64).unwrap_or(100.0) as f32;
-    let max = crate::pattern_fill_cmds::MAX_PHASE;
-    let a = p.get("phase").and_then(Value::as_array);
-    let c = |i: usize| {
-        let v = a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
-        (v.is_finite() && v.abs() <= max).then_some(v as f32).ok_or_else(|| bad(cmd, format!("`phase` needs finite coordinates within ±{max}")))
+    let scale = match p.get("scale") {
+        None | Some(Value::Null) => 100.0,
+        Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.1..=1000.0).contains(n))
+            .ok_or_else(|| bad(cmd, "`scale` must be between 0.1 and 1000 percent"))?,
     };
-    let phase = (c(0)?, c(1)?);
+    let max = crate::pattern_fill_cmds::MAX_PHASE;
+    let phase = match p.get("phase").filter(|v| !v.is_null()) {
+        None => (0.0, 0.0),
+        Some(value) => {
+            let a = value.as_array().filter(|a| a.len() == 2).ok_or_else(|| bad(cmd, "`phase` must be [x, y]"))?;
+            let x = a[0].as_f64().filter(|v| v.is_finite() && v.abs() <= max).ok_or_else(|| bad(cmd, format!("`phase.x` must be finite and within ±{max}")))?;
+            let y = a[1].as_f64().filter(|v| v.is_finite() && v.abs() <= max).ok_or_else(|| bad(cmd, format!("`phase.y` must be finite and within ±{max}")))?;
+            (x as f32, y as f32)
+        }
+    };
     let angle = crate::gradient_fill_cmds::angle_param(cmd, p, 0.0)?;
-    Ok(((scale / 100.0).clamp(0.01, 10.0), angle, p.get("link").and_then(Value::as_bool).unwrap_or(true), phase))
+    let link = match p.get("link") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`link` must be a boolean")),
+    };
+    Ok(((scale / 100.0).clamp(0.01, 10.0), angle, link, phase))
 }
 
 /// The edit of `layer.newFillLayer.pattern`: a Pattern Fill layer of `pat` placed as `p` asks,
@@ -495,6 +537,16 @@ fn new_fill_layer(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// `brush.texturePattern`: use a pattern as the brush texture, converted to grey as the luminance of its composite over white.
 fn brush_texture(s: &mut Session, p: &Value) -> Result<Value> {
+    let enabled = match p.get("enabled") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("brush.texturePattern", "`enabled` must be a boolean")),
+    };
+    let scale = match p.get("scale").filter(|v| !v.is_null()) {
+        None => None,
+        Some(value) => Some(value.as_f64().filter(|n| n.is_finite() && (0.1..=1000.0).contains(n))
+            .ok_or_else(|| bad("brush.texturePattern", "`scale` must be between 0.1 and 1000 percent"))? as f32 / 100.0),
+    };
     let pat = resolve_param(s, "brush.texturePattern", p)?;
     let n = pat.is_paintable().then(|| usize::try_from(pat.pixel_count()).ok()).flatten();
     let Some(n) = n else {
@@ -513,9 +565,9 @@ fn brush_texture(s: &mut Session, p: &Value) -> Result<Value> {
     let tile = photocraft_paint::GrayTile::from_f32(pat.width, pat.height, &lum);
     let t = &mut s.tools.brush.texture;
     t.pattern = photocraft_paint::Pattern::Tile(tile);
-    t.enabled = p.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-    if let Some(sc) = p.get("scale").and_then(Value::as_f64) {
-        t.scale = (sc as f32 / 100.0).clamp(0.01, 10.0);
+    t.enabled = enabled;
+    if let Some(scale) = scale {
+        t.scale = scale.clamp(0.01, 10.0);
     }
     Ok(json!({"pattern": pat.id}))
 }
@@ -693,6 +745,20 @@ mod tests {
         for bad in [json!({}), json!({"data": "not base64!"}), json!({"data": "aGVsbG8="})] {
             assert!(s.execute("pattern.import", bad.clone()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn pattern_commands_reject_malformed_names_and_conflicting_file_sources() {
+        let mut s = session(8);
+        s.execute("edit.fill", json!({"color": "#ff0000"})).unwrap();
+        s.execute("select.rect", json!({"x": 0, "y": 0, "width": 4, "height": 4})).unwrap();
+        assert!(s.execute("edit.definePattern", json!({"name": 7})).is_err());
+        assert!(s.execute("pattern.export", json!({"path": "   "})).is_err());
+        let dir = std::env::temp_dir().join(format!("pc-pat-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("one.pat").to_string_lossy().to_string();
+        assert!(s.execute("pattern.import", json!({"path": path, "data": "aGVsbG8="})).is_err());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// Review of the 8000 px cap: compositing a band of rows at a time gives the pixels and the
@@ -910,4 +976,36 @@ mod tests {
         let e = s.execute("brush.texturePattern", json!({"pattern": "huge"})).unwrap_err();
         assert!(e.to_string().contains("would paint nothing") && e.to_string().contains("65536 × 65536"), "{e}");
     }
+    #[test]
+    fn pattern_commands_reject_malformed_inputs_without_partial_updates() {
+        let mut s = session(8);
+        assert!(resolve_param(&s, "paint.bucket", &json!({"pattern": 7})).is_err());
+        for params in [
+            json!({"scale": "100"}),
+            json!({"scale": 0}),
+            json!({"phase": [1, "bad"]}),
+            json!({"phase": [1, 2, 3]}),
+            json!({"link": "yes"}),
+        ] {
+            assert!(placement("test.pattern", &params).is_err(), "{params}");
+        }
+        let before_enabled = s.tools.brush.texture.enabled;
+        let before_scale = s.tools.brush.texture.scale;
+        for params in [
+            json!({"pattern": "Dots", "enabled": "true"}),
+            json!({"pattern": "Dots", "scale": "50"}),
+            json!({"pattern": "Dots", "scale": 0}),
+        ] {
+            assert!(s.execute("brush.texturePattern", params.clone()).is_err(), "{params}");
+            assert_eq!(s.tools.brush.texture.enabled, before_enabled, "failed texture update must be atomic: {params}");
+            assert_eq!(s.tools.brush.texture.scale, before_scale, "failed texture update must be atomic: {params}");
+        }
+        let before_doc = s.active().unwrap().doc.clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("edit.definePattern", json!({"rect": [0, 0, "bad", 10]})).is_err());
+        assert_eq!(s.active().unwrap().doc, before_doc);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+        assert!(s.execute("pattern.export", json!({"path": "unused.pat", "patterns": ["Dots", 7]})).is_err());
+    }
+
 }

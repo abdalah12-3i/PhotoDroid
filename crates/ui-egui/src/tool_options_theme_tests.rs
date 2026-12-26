@@ -24,6 +24,10 @@ const TOOLS: [Tool; 11] = [
     Tool::MagneticLasso,
     Tool::PaintBucket,
     Tool::Move,
+    Tool::QuickSelection,
+    Tool::ObjectSelection,
+    Tool::SelectionBrush,
+    Tool::AdjustmentBrush,
 ];
 
 /// The options bar for `tool` under `theme`, with a document open, after a few settled frames.
@@ -93,5 +97,21 @@ fn every_theme_shows_the_crop_options() {
         h.get_by_label("Clear").click();
         h.run_steps(2);
         assert!(h.state().ui.tool_options.crop_ratio.is_empty(), "{theme:?}: Clear empties the ratio");
+    }
+}
+
+
+#[test]
+fn selection_brush_and_adjustment_brush_expose_their_dedicated_controls() {
+    for theme in ThemeKind::ALL {
+        let selection = options_bar(theme, Tool::SelectionBrush);
+        for label in ["Size", "Hardness", "Opacity", "Select and Mask…"] {
+            assert!(selection.query_by_label(label).is_some(), "{theme:?} Selection Brush is missing {label}");
+        }
+
+        let adjustment = options_bar(theme, Tool::AdjustmentBrush);
+        for label in ["Adjustment", "Size", "Hardness", "Opacity", "Flow", "Erase", "Edit Adjustment…"] {
+            assert!(adjustment.query_by_label(label).is_some(), "{theme:?} Adjustment Brush is missing {label}");
+        }
     }
 }

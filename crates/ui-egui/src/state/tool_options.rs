@@ -91,6 +91,26 @@ pub struct ToolOptions {
     pub finger_painting: bool,
     /// Quick Selection enhance edge.
     pub enhance_edge: bool,
+    /// Selection Brush size in document pixels, hardness and opacity (0–100%).
+    #[serde(default = "default_selection_brush_size")]
+    pub selection_brush_size: f32,
+    #[serde(default = "eighty")]
+    pub selection_brush_hardness: f32,
+    #[serde(default = "hundred")]
+    pub selection_brush_opacity: f32,
+    /// Adjustment Brush settings are kept independently from the pixel Brush.
+    #[serde(default = "default_adjustment_brush_kind")]
+    pub adjustment_brush_kind: String,
+    #[serde(default = "default_adjustment_brush_size")]
+    pub adjustment_brush_size: f32,
+    #[serde(default = "eighty")]
+    pub adjustment_brush_hardness: f32,
+    #[serde(default = "hundred")]
+    pub adjustment_brush_opacity: f32,
+    #[serde(default = "hundred")]
+    pub adjustment_brush_flow: f32,
+    #[serde(default)]
+    pub adjustment_brush_erase: bool,
     /// Pen: "path" (work path) or "shape" (shape layer).
     pub vector_mode: String,
     /// Pen, Freeform Pen and Curvature Pen › Path Operations (#1397): how a new path combines with
@@ -113,6 +133,9 @@ pub struct ToolOptions {
     pub shape_stroke_gradient: Option<photocraft_doc::Fill>,
     pub corner_radius: f32,
     pub polygon_sides: u32,
+    /// Star Tool: number of outer points and inner/outer radius ratio (0.01..0.99).
+    pub star_points: u32,
+    pub star_ratio: f32,
     pub line_weight: f32,
     /// Line arrowheads.
     pub arrow_start: bool,
@@ -123,10 +146,16 @@ pub struct ToolOptions {
     /// Freeform Pen › Curve Fit: how far (px) the fitted path may stray from the pointer trace.
     #[serde(default = "default_curve_fit")]
     pub curve_fit: f32,
+    /// Freeform Pen › Magnetic: snap the fitted trace to image edges.
+    #[serde(default)]
+    pub freeform_magnetic: bool,
     /// Pen › Auto Add/Delete: a Pen click on a segment of the active path adds an anchor there,
     /// on one of its anchors deletes it (#4144).
     #[serde(default = "yes")]
     pub pen_auto_add_delete: bool,
+    /// Pen › Rubber Band: show the live segment from the last anchor to the pointer.
+    #[serde(default = "yes")]
+    pub pen_rubber_band: bool,
     /// Marquee options bar: "normal" | "fixedRatio" | "fixedSize", with the ratio or size.
     #[serde(default = "default_marquee_style")]
     pub marquee_style: String,
@@ -356,6 +385,10 @@ pub(super) fn layer_filter_mode_or_normal<'de, D: serde::Deserializer<'de>>(d: D
     Ok(if mode == photocraft_color::BlendMode::PassThrough { photocraft_color::BlendMode::Normal } else { mode })
 }
 
+fn default_selection_brush_size() -> f32 { 32.0 }
+fn default_adjustment_brush_kind() -> String { "brightnessContrast".into() }
+fn default_adjustment_brush_size() -> f32 { 32.0 }
+
 fn one_u32() -> u32 {
     1
 }
@@ -481,6 +514,15 @@ impl Default for ToolOptions {
             protect_detail: true,
             finger_painting: false,
             enhance_edge: false,
+            selection_brush_size: default_selection_brush_size(),
+            selection_brush_hardness: 80.0,
+            selection_brush_opacity: 100.0,
+            adjustment_brush_kind: default_adjustment_brush_kind(),
+            adjustment_brush_size: default_adjustment_brush_size(),
+            adjustment_brush_hardness: 80.0,
+            adjustment_brush_opacity: 100.0,
+            adjustment_brush_flow: 100.0,
+            adjustment_brush_erase: false,
             vector_mode: "path".into(),
             pen_path_op: default_pen_path_op(),
             shape_mode: "shape".into(),
@@ -491,6 +533,8 @@ impl Default for ToolOptions {
             shape_stroke_gradient: None,
             corner_radius: 0.0,
             polygon_sides: 5,
+            star_points: 5,
+            star_ratio: 0.5,
             line_weight: 3.0,
             arrow_start: false,
             arrow_end: false,
@@ -498,7 +542,9 @@ impl Default for ToolOptions {
             arrow_length: 50.0,
             arrow_concavity: 0.0,
             curve_fit: default_curve_fit(),
+            freeform_magnetic: false,
             pen_auto_add_delete: true,
+            pen_rubber_band: true,
             marquee_style: default_marquee_style(),
             marquee_width: 1.0,
             marquee_height: 1.0,

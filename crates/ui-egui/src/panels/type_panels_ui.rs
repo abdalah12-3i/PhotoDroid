@@ -87,13 +87,35 @@ pub fn checked(app: &PhotocraftApp, id: &str) -> Option<bool> {
 /// Window/Type › panel toggles, and Edit › Check Spelling… (opens the dialog when run without an
 /// `action`). `params.show` forces a panel open or closed.
 pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
-    if id == "edit.checkSpelling" && params.get("action").is_none() && params.get("ui").is_none_or(|u| u.as_bool() != Some(false)) {
-        return Some(open_spelling(app, params.get("allLayers").and_then(Value::as_bool).unwrap_or(true)));
+    if id == "edit.checkSpelling" && params.get("action").is_none() {
+        if !params.is_null() && !params.is_object() {
+            return Some(Err("params must be an object".into()));
+        }
+        let show_ui = match params.get("ui") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Some(Err("ui must be a boolean".into())),
+        };
+        if show_ui {
+            let all_layers = match params.get("allLayers") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Some(Err("allLayers must be a boolean".into())),
+            };
+            return Some(open_spelling(app, all_layers));
+        }
     }
     if !handles(id) {
         return None;
     }
-    let want = params.get("show").and_then(Value::as_bool);
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("params must be an object".into()));
+    }
+    let want = match params.get("show") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(value)) => Some(*value),
+        Some(_) => return Some(Err("show must be a boolean".into())),
+    };
     let p = &mut app.ui.type_panels;
     let visible = if id.ends_with("glyphs") {
         p.glyphs = want.unwrap_or(!p.glyphs);
@@ -102,7 +124,13 @@ pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<
         let tab = usize::from(id.ends_with("paragraphStyles"));
         let showing = p.styles && p.styles_tab == tab;
         // `{"options": styleId}` opens the panel with that style's Style Options.
-        let options = params.get("options").and_then(Value::as_u64).map(|o| (tab == 1, o as u32));
+        let options = match params.get("options") {
+            None | Some(Value::Null) => None,
+            Some(value) => match value.as_u64().and_then(|id| u32::try_from(id).ok()) {
+                Some(id) => Some((tab == 1, id)),
+                None => return Some(Err("options must be a valid style id".into())),
+            },
+        };
         let show = if options.is_some() { true } else { want.unwrap_or(!showing) };
         if options.is_some() {
             p.options = options;
@@ -995,6 +1023,20 @@ mod tests {
         assert!(!app.ui.type_panels.styles);
         menu(&mut app, "window.panel.glyphs", &json!({"show": true})).unwrap().unwrap();
         assert!(app.ui.type_panels.glyphs);
+    }
+
+    #[test]
+    fn type_panel_toggles_reject_malformed_options_without_changing_state() {
+        let mut app = app_with_text("Hi");
+        for id in ["window.panel.characterStyles", "window.panel.paragraphStyles", "window.panel.glyphs"] {
+            let before = checked(&app, id);
+            assert!(menu(&mut app, id, &json!("bad")).unwrap().is_err(), "{id}: non-object");
+            assert!(menu(&mut app, id, &json!({"show": "yes"})).unwrap().is_err(), "{id}");
+            assert_eq!(checked(&app, id), before, "{id} changed after invalid input");
+        }
+        let before = app.ui.type_panels.clone();
+        assert!(menu(&mut app, "window.panel.characterStyles", &json!({"options": "bad"})).unwrap().is_err());
+        assert_eq!(app.ui.type_panels, before);
     }
 
     #[test]

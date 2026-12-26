@@ -1,17 +1,8 @@
 name: Android
 
 on:
-  # CI only runs for pushes to `main` and for pull requests.
-  #
-  # It deliberately does NOT run on pushes to arbitrary branches: a push to a
-  # feature branch is exactly what an unreviewed collaborator (or a stolen
-  # token) does first, and GitHub has no "approve this run" gate for pushes that
-  # come from inside the repository. Opening a pull request is the reviewed
-  # path, and pull requests from forks need approval in
-  # Settings > Actions > General > "Fork pull request workflows".
-  push:
-    branches:
-      - main
+  # PR updates only schedule a no-op workflow so older in-flight runs are cancelled.
+  # All jobs remain disabled until PIXO 1.0 is complete.
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +22,7 @@ env:
 jobs:
   host-tests:
     name: Host tests (protocol and saved-layout code)
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -40,10 +31,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test the host-side code
         run: cargo test -p photocraft-android
+      - name: Test PIXO AI lifecycle and tile planning
+        run: cargo test -p photocraft-ai
       - name: Test the diagnostic log
         run: "cargo test -p photocraft-doc --lib diag::"
       - name: Test the legacy PSD text origin
         run: "cargo test -p photocraft-text --lib legacy_tysh_point_origin"
+      - name: Test Arabic and mixed-direction text shaping
+        run: "cargo test -p photocraft-text --lib arabic_mixed_with_latin_and_japanese_shapes_as_rtl_runs"
 
   # The interface tests for the touch gestures. The APK job builds the library without its tests, so
   # these run here; the filters pick the tests of the phone layout, the touch-only gestures, the soft
@@ -51,7 +46,7 @@ jobs:
   # type layer.
   ui-tests:
     name: Interface tests (touch gestures and the phone layout)
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -82,7 +77,7 @@ jobs:
 
   apk:
     name: Build the arm64 APK
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:

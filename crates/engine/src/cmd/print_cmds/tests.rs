@@ -44,6 +44,38 @@ fn negative_print_positions_match_pdf_without_changing_the_document() {
 /// Checks inclusive signed inch limits, malformed manual offsets and overflow-prone scale
 /// or paper inputs at the shared layout boundary, without invoking a printer.
 #[test]
+fn print_dialog_rejects_malformed_settings_before_spooling() {
+    validate_print_params(&json!({}), "file.print").unwrap();
+    validate_print_params(&json!({"printer": "", "output": "", "copies": 1, "paper": "letter", "orientation": "portrait", "colorHandling": "printerManages", "printerProfile": "coated-cmyk", "intent": "relative", "bpc": true, "center": true, "top": 0.0, "left": 0.0, "scale": 100.0, "scaleToFit": false, "cornerCropMarks": false, "centerCropMarks": false, "registrationMarks": false, "description": false, "labels": false, "emulsionDown": false}), "file.print").unwrap();
+    validate_print_params(&json!({"paper": null, "orientation": null, "scale": null, "copies": null, "center": null, "bleed": null}), "file.print").unwrap();
+    for params in [
+        json!({"copies": 0}),
+        json!({"copies": 1000}),
+        json!({"copies": "2"}),
+        json!({"scale": "100"}),
+        json!({"scale": 0}),
+        json!({"scale": 1e99}),
+        json!({"orientation": "sideways"}),
+        json!({"colorHandling": "auto"}),
+        json!({"intent": "unknown"}),
+        json!({"send": "yes"}),
+        json!({"dryRun": 1}),
+        json!({"cornerCropMarks": "false"}),
+        json!({"paper": [612, "792"]}),
+        json!({"paper": [612, 0]}),
+        json!({"paper": [612, 792], "orientation": 7}),
+        json!({"printable": [0, 0, 20, "bad"]}),
+        json!({"top": "center"}),
+        json!({"left": 1e100}),
+        json!({"bleed": -1}),
+        json!({"output": 7}),
+        json!({"printerSettings": "not-hex"}),
+    ] {
+        assert!(validate_print_params(&params, "file.print").is_err(), "{params}");
+    }
+}
+
+#[test]
 fn print_position_and_geometry_bounds_reject_malformed_inputs() {
     let s = session("rgb", 8);
     let doc = &s.active().unwrap().doc;
@@ -525,6 +557,32 @@ fn print_one_copy_repeats_the_last_settings() {
     #[cfg(windows)]
     assert_eq!(cmd.first().map(String::as_str), Some("xps-print"));
     assert!(r["pdf"].is_null());
+}
+
+#[test]
+fn package_rejects_malformed_directory_and_format_before_writing() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 4, "height": 4})).unwrap();
+    for params in [
+        json!({"dir": 7}),
+        json!({"dir": "   "}),
+        json!({"dir": "/tmp/pixo-package-invalid", "format": 7}),
+        json!({"dir": "/tmp/pixo-package-invalid", "format": "jpg"}),
+    ] {
+        assert!(s.execute("file.package", params.clone()).is_err(), "{params}");
+    }
+}
+
+#[test]
+fn illustrator_path_export_rejects_malformed_scope_and_destination() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 4, "height": 4})).unwrap();
+    for params in [
+        json!({"paths": 7}),
+        json!({"paths": ""}),
+    ] {
+        assert!(s.execute("file.export.pathsToIllustrator", params.clone()).is_err(), "{params}");
+    }
 }
 
 #[test]

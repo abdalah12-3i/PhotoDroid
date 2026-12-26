@@ -7,7 +7,20 @@ use super::{Arc, Document, EngineError, Result, Session, Value, batch_naming, js
 /// Inputs of a batch command: `"input"` is a folder or an array of files.
 pub(crate) fn batch_inputs(p: &Value, cmd: &str) -> Result<Vec<String>> {
     match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => Ok(a.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+        Some(Value::Array(a)) => a
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                value
+                    .as_str()
+                    .filter(|path| !path.trim().is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| EngineError::BadParams {
+                        cmd: cmd.into(),
+                        msg: format!("\\"input[{index}]\\" must be a non-empty file path"),
+                    })
+            })
+            .collect(),
         Some(Value::String(dir)) => list_images(dir),
         _ => Err(EngineError::BadParams { cmd: cmd.into(), msg: "missing \"input\" (folder or array of files)".into() }),
     }
@@ -177,6 +190,23 @@ pub fn same_format(path: &str) -> String {
     let ext = extension(path).unwrap_or_else(|| "png".into());
     let no_writer = photocraft_codecs::from_extension(&ext).is_some_and(|f| !f.caps().write);
     if photocraft_io::raw::EXTENSIONS.contains(&ext.as_str()) || IMPORT_ONLY.contains(&ext.as_str()) || no_writer { "psd".into() } else { ext }
+}
+
+#[cfg(test)]
+#[test]
+fn batch_inputs_rejects_malformed_array_entries_instead_of_silently_dropping_them() {
+    for input in [
+        json!(["first.png", 7, "second.png"]),
+        json!(["first.png", null]),
+        json!(["first.png", "   "]),
+    ] {
+        let error = batch_inputs(&json!({"input": input}), "file.automate.batch").unwrap_err();
+        assert!(error.to_string().contains("input[1]"), "{error}");
+    }
+    assert_eq!(
+        batch_inputs(&json!({"input": ["first.png", "second.png"]}), "file.automate.batch").unwrap(),
+        vec!["first.png".to_string(), "second.png".to_string()]
+    );
 }
 
 #[cfg(test)]
@@ -746,6 +776,9 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         str_param(p, "output", cmd)?.to_string()
     };
+    if source == "folder" && !save_and_close && output.trim().is_empty() {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: "output must be a non-empty folder path".into() });
+    }
     let inputs = if source == "folder" { collect_inputs(p, cmd, &output, include_non_images)? } else { Vec::new() };
     if save_and_close
         && inputs.iter().any(|input| s.documents().iter().any(|doc| doc.path.as_deref().is_some_and(|path| super::paths::same_file(&input.path, path))))
@@ -753,7 +786,18 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "Save and Close cannot overwrite a source already open in this session".into() });
     }
     let check_folder_format = include_non_images && p.get("input").or_else(|| p.get("files")).is_some_and(Value::is_string);
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("same").to_string();
+    let format = match p.get("format") {
+        None | Some(Value::Null) => "same".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "format must be a non-empty file format string".into() }),
+    };
+    if format.is_empty() {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: "format must not consist only of extension separators".into() });
+    }
+    if let Some(value) = p.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "quality must be a finite number from 0 to 12".into() })?;
+    }
     // A batch inside a played action charges its inputs × steps (at least one each: an input is read,
     // decoded and saved even with no steps) to the playback tree it is in and
     // hands the count on, so nested batches cannot multiply past the limit. A top-level named

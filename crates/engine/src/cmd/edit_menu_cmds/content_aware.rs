@@ -1,6 +1,6 @@
 use super::{
-    Document, EngineError, Layer, LayerId, PixelFormat, Rect, Result, Session, Surface, Value, bad, bool_or, from_rgba_into, int, json, pixel_layer,
-    pixel_layer_id, str_or, to_rgba, writable_surface,
+    Document, EngineError, Layer, LayerId, PixelFormat, Rect, Result, Session, Surface, Value, bad, from_rgba_into, int, json, pixel_layer,
+    pixel_layer_id, to_rgba, writable_surface,
 };
 
 // ------------------------------------------------------------------ Content-Aware Fill
@@ -17,7 +17,7 @@ pub(super) fn can_caf(s: &Session) -> std::result::Result<(), String> {
 /// Mask surface (gray) of an alpha channel by index or name.
 pub(crate) fn channel_mask<'a>(doc: &'a Document, v: &Value) -> Option<&'a Surface> {
     match v {
-        Value::Number(n) => doc.channels.get(n.as_u64()? as usize).map(|c| &c.surface),
+        Value::Number(n) => doc.channels.get(usize::try_from(n.as_u64()?).ok()?).map(|c| &c.surface),
         Value::String(name) => doc.channels.iter().find(|c| c.name == *name).map(|c| &c.surface),
         _ => None,
     }
@@ -27,7 +27,7 @@ pub(crate) fn channel_mask<'a>(doc: &'a Document, v: &Value) -> Option<&'a Surfa
 /// the additions saturate too — `area: [1e30, 0, 1e30, 10]` is a whole-canvas window, not an
 /// overflow (it panicked in debug builds before the `saturating_add`).
 fn rect_param(p: &Value, key: &str, cmd: &str) -> Result<Rect> {
-    let a = p.get(key).and_then(Value::as_array).ok_or_else(|| bad(cmd, format!("`{key}` must be [x, y, w, h]")))?;
+    let a = p.get(key).and_then(Value::as_array).filter(|a| a.len() == 4).ok_or_else(|| bad(cmd, format!("`{key}` must be exactly [x, y, w, h]")))?;
     let n = |i: usize| {
         a.get(i)
             .and_then(Value::as_f64)
@@ -111,8 +111,9 @@ fn points_param(v: &Value, cmd: &str, what: &str, budget: &mut usize) -> Result<
     *budget = budget.checked_sub(a.len()).ok_or_else(|| bad(cmd, format!("at most {MAX_CAF_POINTS} points in all fill edits and sampling strokes")))?;
     a.iter()
         .map(|p| {
-            let x = p.get(0).and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() < 1e7);
-            let y = p.get(1).and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() < 1e7);
+            let pair = p.as_array().filter(|pair| pair.len() == 2);
+            let x = pair.and_then(|pair| pair.first()).and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() < 1e7);
+            let y = pair.and_then(|pair| pair.get(1)).and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() < 1e7);
             match (x, y) {
                 (Some(x), Some(y)) => Ok([x, y]),
                 _ => Err(bad(cmd, format!("{what} points must be pairs of finite numbers"))),
@@ -135,7 +136,7 @@ fn fill_edits(p: &Value, cmd: &str, budget: &mut usize) -> Result<Vec<FillEdit>>
     edits_param(p, "fillEdits", cmd)?
         .iter()
         .map(|e| {
-            let op = e.get("op").and_then(Value::as_str).unwrap_or("");
+            let op = e.get("op").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each fill edit needs a string op"))?;
             Ok(match op {
                 "expand" | "contract" => {
                     let by = e
@@ -164,7 +165,12 @@ fn sampling_strokes(p: &Value, cmd: &str, budget: &mut usize) -> Result<Vec<phot
     edits_param(p, "samplingStrokes", cmd)?
         .iter()
         .map(|e| {
-            let add = match e.get("mode").and_then(Value::as_str).unwrap_or("add") {
+            let mode = match e.get("mode") {
+                None | Some(Value::Null) => "add",
+                Some(Value::String(mode)) => mode.as_str(),
+                Some(_) => return Err(bad(cmd, "a sampling stroke mode must be add or subtract")),
+            };
+            let add = match mode {
                 "add" => true,
                 "subtract" => false,
                 o => return Err(bad(cmd, format!("unknown stroke mode `{o}` (add|subtract)"))),
@@ -204,8 +210,25 @@ fn caf_params<'a>(doc: &'a Document, id: LayerId, p: &Value, cmd: &str) -> Resul
     let mut budget = MAX_CAF_POINTS;
     let edits = fill_edits(p, cmd, &mut budget)?;
     let strokes = sampling_strokes(p, cmd, &mut budget)?;
-    let sampling = str_or(p, "sampling", "auto").to_string();
-    let custom_mask: Option<&Surface> = p.get("channel").and_then(|v| channel_mask(doc, v));
+    let string_option = |key: &str, default: &'static str| -> Result<&str> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::String(value)) => Ok(value.as_str()),
+            Some(_) => Err(bad(cmd, format!("{key} must be a string"))),
+        }
+    };
+    let bool_option = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad(cmd, format!("{key} must be true or false"))),
+        }
+    };
+    let sampling = string_option("sampling", "auto")?.to_string();
+    let custom_mask: Option<&Surface> = match p.get("channel") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(channel_mask(doc, value).ok_or_else(|| bad(cmd, "channel must identify an existing alpha channel by index or name"))?),
+    };
     let custom_rect = if p.get("area").is_some() { Some(rect_param(p, "area", cmd)?) } else { None };
     match sampling.as_str() {
         "auto" | "rectangular" => {}
@@ -214,14 +237,26 @@ fn caf_params<'a>(doc: &'a Document, id: LayerId, p: &Value, cmd: &str) -> Resul
         "custom" => return Err(bad(cmd, "custom sampling needs `area` [x,y,w,h], `channel` (alpha channel index or name) or `samplingStrokes`")),
         other => return Err(bad(cmd, format!("unknown sampling `{other}` (auto|rectangular|custom)"))),
     }
-    let opts = FillOptions {
-        color_adaptation: color_level(str_or(p, "colorAdaptation", "default")),
-        rotations: rotation_level(str_or(p, "rotationAdaptation", "none")),
-        scale: bool_or(p, "scale", false),
-        mirror: bool_or(p, "mirror", false),
-        seed: p.get("seed").and_then(Value::as_u64).unwrap_or(1),
+    let color_adaptation = string_option("colorAdaptation", "default")?;
+    if !matches!(color_adaptation, "none" | "default" | "high" | "veryHigh") {
+        return Err(bad(cmd, "colorAdaptation must be none, default, high or veryHigh"));
+    }
+    let rotation_adaptation = string_option("rotationAdaptation", "none")?;
+    if !matches!(rotation_adaptation, "none" | "low" | "medium" | "high" | "full") {
+        return Err(bad(cmd, "rotationAdaptation must be none, low, medium, high or full"));
+    }
+    let seed = match p.get("seed") {
+        None | Some(Value::Null) => 1,
+        Some(value) => value.as_u64().ok_or_else(|| bad(cmd, "seed must be an unsigned 64-bit integer"))?,
     };
-    let output = str_or(p, "output", "current").to_string();
+    let opts = FillOptions {
+        color_adaptation: color_level(color_adaptation),
+        rotations: rotation_level(rotation_adaptation),
+        scale: bool_option("scale", false)?,
+        mirror: bool_option("mirror", false)?,
+        seed,
+    };
+    let output = string_option("output", "current")?.to_string();
     if !matches!(output.as_str(), "current" | "new" | "duplicate") {
         return Err(bad(cmd, "`output` must be current|new|duplicate"));
     }
@@ -301,9 +336,10 @@ pub fn content_aware_plan_with(doc: &Document, id: LayerId, p: &Value, cmd: &str
     // Photoshop's Sample All Layers checkbox is off unless the caller asks. When the active
     // layer has no pixels in the window there is nothing to sample, so that case uses the
     // visible composite (#4026). An explicit false still reads only this layer.
-    let sample_all = match p.get("sampleAllLayers").and_then(Value::as_bool) {
-        Some(v) => v,
-        None => surf.content_bounds().intersect(&window).is_empty(),
+    let sample_all = match p.get("sampleAllLayers") {
+        None | Some(Value::Null) => surf.content_bounds().intersect(&window).is_empty(),
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "sampleAllLayers must be true or false")),
     };
     let n = fmt.channels();
     // Refuse a window too large to read before allocating for it, whatever the sampling (#963).

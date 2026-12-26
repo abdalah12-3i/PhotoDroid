@@ -25,6 +25,10 @@ use serde_json::{Value, json};
 use crate::commands::CommandSpec;
 use crate::{DocState, EngineError, Result, Session};
 
+fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
+    EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
+}
+
 /// A layer split by its selection: the layer with the selected pixels cut out, and the cut pixels
 /// (cropped to the selection). Splitting touches only the selection's area, and placing the piece
 /// ([`CutParts::moved`]) only the piece's: the cut-out layer's other tiles are shared.
@@ -290,9 +294,17 @@ pub fn locked_for_float(doc: &Document, l: &photocraft_doc::Layer) -> bool {
 
 fn float(s: &mut Session, p: &Value) -> Result<Value> {
     let (dx, dy) = (int_param(p, "dx"), int_param(p, "dy"));
-    let copy = p.get("copy").and_then(Value::as_bool).unwrap_or(false);
+    let copy = match p.get("copy") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("select.float", "`copy` must be a boolean")),
+    };
     // A name for the History step that drops the piece: short and not blank, else the default.
-    let step_name = p.get("stepName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= 64).map(str::to_string);
+    let step_name = match p.get("stepName") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() && value.chars().count() <= 64 => Some(value.trim().to_string()),
+        Some(_) => return Err(bad("select.float", "`stepName` must be a non-empty string of at most 64 characters")),
+    };
     let background = s.tools.background;
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
     if floating(st).is_none() {

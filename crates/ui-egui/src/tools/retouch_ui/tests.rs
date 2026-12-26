@@ -304,16 +304,85 @@ fn sample_all_layers_is_each_tools_own() {
 }
 
 #[test]
-fn object_selection_click_falls_back_to_quick_selection() {
-    // A click cannot be a rectangle: it selects at the cursor instead of looking dead.
+fn select_subject_uses_each_selection_tools_mode_and_sample_all_setting() {
+    for tool in [Tool::MagicWand, Tool::QuickSelection, Tool::ObjectSelection] {
+        let mut app = app();
+        app.ui.selection_mode = 2; // Subtract
+        select_subject(&mut app, tool, true, "no subject");
+        let (id, params) = app.session.journal.last().unwrap();
+        assert_eq!(id, "select.subject", "{tool:?}");
+        assert_eq!(params["mode"], "subtract", "{tool:?}");
+        assert_eq!(params["sampleAllLayers"], true, "{tool:?}");
+    }
+}
+
+#[test]
+fn object_selection_click_falls_back_to_quick_selection_and_honours_combine_mode() {
+    // A click cannot be a rectangle: it falls back to a Quick Selection dab, using the
+    // Object Selection toolbar mode rather than hard-coding Add for every ordinary click.
+    for (mode, expected) in [(0, "replace"), (1, "add"), (2, "subtract"), (3, "intersect")] {
+        let mut app = app();
+        app.ui.tool = Tool::ObjectSelection;
+        app.ui.tool_options.object_finder = false;
+        app.ui.selection_mode = mode;
+        let m = egui::Modifiers::NONE;
+        tool_event(&mut app, ToolEvent::Down { x: 50.0, y: 30.0, pressure: 1.0 }, m);
+        tool_event(&mut app, ToolEvent::Up { x: 50.0, y: 30.0 }, m);
+        assert!(!app.ui.status_error, "{}", app.ui.status);
+        let (id, params) = app.session.journal.last().unwrap();
+        assert_eq!(id, "select.quick");
+        assert_eq!(params["mode"], expected, "toolbar mode {mode}");
+    }
+
+    // Keyboard modifiers still override the toolbar choice.
     let mut app = app();
     app.ui.tool = Tool::ObjectSelection;
     app.ui.tool_options.object_finder = false;
-    let m = egui::Modifiers::NONE;
-    tool_event(&mut app, ToolEvent::Down { x: 50.0, y: 30.0, pressure: 1.0 }, m);
-    tool_event(&mut app, ToolEvent::Up { x: 50.0, y: 30.0 }, m);
-    assert!(!app.ui.status_error, "{}", app.ui.status);
-    assert_eq!(app.session.journal.last().map(|(id, _)| id.as_str()), Some("select.quick"));
+    app.ui.selection_mode = 0;
+    app.run("select.rect", json!({"x": 5, "y": 5, "width": 10, "height": 10})).unwrap();
+    let mods = egui::Modifiers::SHIFT | egui::Modifiers::ALT;
+    tool_event(&mut app, ToolEvent::Down { x: 50.0, y: 30.0, pressure: 1.0 }, mods);
+    tool_event(&mut app, ToolEvent::Up { x: 50.0, y: 30.0 }, mods);
+    assert_eq!(app.session.journal.last().unwrap().1["mode"], "intersect");
+}
+
+#[test]
+fn object_selection_options_bar_exposes_selection_combine_controls() {
+    use crate::theme::ThemeKind;
+    use egui::vec2;
+    use egui_kittest::kittest::Queryable;
+
+    let mut app = app();
+    app.ui.tool = Tool::ObjectSelection;
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(1400.0, 60.0)).build_ui_state(
+        |ui, app: &mut PhotocraftApp| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                return;
+            }
+            crate::panels::options_bar(app, ui);
+        },
+        app,
+    );
+    PhotocraftApp::setup_context(&h.ctx, ThemeKind::Studio);
+    h.run_steps(4);
+    h.get_by_label("New selection");
+    h.get_by_label("Object Finder");
+    h.get_by_label("Sample All Layers");
+}
+
+#[test]
+fn object_finder_click_uses_the_object_selection_toolbar_mode() {
+    let mut app = app();
+    app.ui.tool = Tool::ObjectSelection;
+    app.ui.tool_options.object_finder = true;
+    app.ui.selection_mode = 3; // Intersect
+    app.run("select.rect", json!({"x": 5, "y": 5, "width": 10, "height": 10})).unwrap();
+
+    finish_object_selection(&mut app, [50.0, 30.0], [50.0, 30.0], egui::Modifiers::NONE);
+    let (id, params) = app.session.journal.last().unwrap();
+    assert_eq!(id, "select.object");
+    assert_eq!(params["mode"], "intersect");
+    assert_eq!(params["point"], json!([50.0, 30.0]));
 }
 
 #[test]
@@ -321,12 +390,15 @@ fn object_selection_rect_runs_object_selection_and_reports() {
     let mut app = app();
     app.run("paint.pencil", json!({"points": [[20, 10], [20, 50]], "size": 8, "color": "#ff0000"})).unwrap();
     app.ui.tool = Tool::ObjectSelection;
+    app.ui.selection_mode = 3; // Intersect
     let m = egui::Modifiers::NONE;
     tool_event(&mut app, ToolEvent::Down { x: 5.0, y: 5.0, pressure: 1.0 }, m);
     tool_event(&mut app, ToolEvent::Move { x: 60.0, y: 55.0, pressure: 1.0 }, m);
     tool_event(&mut app, ToolEvent::Up { x: 60.0, y: 55.0 }, m);
     assert!(!app.ui.status_error, "{}", app.ui.status);
-    assert_eq!(app.session.journal.last().map(|(id, _)| id.as_str()), Some("select.object"));
+    let (id, params) = app.session.journal.last().unwrap();
+    assert_eq!(id, "select.object");
+    assert_eq!(params["mode"], "intersect");
 }
 
 #[test]
@@ -1201,4 +1273,23 @@ fn history_brush_options_bar_shows_source_name() {
     h.state_mut().run("paint.pencil", json!({"points": [[10, 10]], "size": 1, "color": "#0000ff"})).unwrap();
     h.run_steps(4);
     h.get_by_label("The History Brush source was deleted: set a new source in the History panel");
+}
+
+#[test]
+fn rejected_queued_remove_keeps_strokes_available_for_retry() {
+    let mut app = app();
+    app.run("layer.new.layer", json!({"name": "Target"})).unwrap();
+    app.ui.tool = Tool::Remove;
+    app.ui.tool_options.remove_after_each_stroke = false;
+    remove_pending_add(&mut app, &[[20.0, 20.0, 1.0], [40.0, 20.0, 1.0]]);
+    assert_eq!(app.remove_pending.len(), 1);
+    assert!(app.remove_trail.is_some());
+
+    // The target identity is unchanged, but the engine now refuses pixel edits.
+    app.run("layer.lockLayers", json!({"pixels": true})).unwrap();
+    assert!(remove_pending_commit(&mut app));
+    assert!(app.ui.status_error, "the refusal is visible: {}", app.ui.status);
+    assert_eq!(app.remove_pending.len(), 1, "a rejected job must not discard queued strokes");
+    assert!(app.remove_trail.is_some(), "the queued preview remains visible");
+    assert!(app.remove_pending_target.is_some(), "the queue remains attached to its original target");
 }

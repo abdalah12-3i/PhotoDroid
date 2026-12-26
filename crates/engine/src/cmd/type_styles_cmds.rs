@@ -360,14 +360,19 @@ fn sample(s: &Session, p: &Value) -> Option<(CharStyle, ParagraphStyle, LayerId,
 
 /// Character / paragraph style state of the target: (char id, char override, para id, para
 /// override), over the whole target (mixed ids → None).
-fn current(s: &Session, p: &Value) -> Option<Value> {
-    let st = s.active()?;
+fn current(s: &Session, p: &Value) -> Result<Option<Value>> {
+    let Some(st) = s.active() else { return Ok(None) };
+    // An empty selection of type layers is a normal "no current style" state. Once a
+    // target is specified, invalid layer/range parameters must reach the caller.
+    if targets(s, p)?.is_empty() {
+        return Ok(None);
+    }
     let styles = &st.doc.text_styles;
-    let tr = target_ranges(s, p).ok()?;
+    let tr = target_ranges(s, p)?;
     let (mut chars, mut paras) = (Vec::new(), Vec::new());
     let (mut c_over, mut p_over) = (false, false);
     for (id, r) in &tr {
-        let t = text_of(&st.doc, *id)?;
+        let Some(t) = text_of(&st.doc, *id) else { return Ok(None) };
         let (a, b) = r.unwrap_or((0, t.text.len()));
         let pr = t.paragraph_runs();
         let mut at = 0;
@@ -393,7 +398,7 @@ fn current(s: &Session, p: &Value) -> Option<Value> {
         }
     }
     let one = |v: &Vec<u32>| (!v.is_empty() && v.iter().all(|x| *x == v[0])).then(|| v[0]);
-    Some(json!({ "character": one(&chars), "characterOverride": c_over, "paragraph": one(&paras), "paragraphOverride": p_over }))
+    Ok(Some(json!({ "character": one(&chars), "characterOverride": c_over, "paragraph": one(&paras), "paragraphOverride": p_over })))
 }
 
 // ---------- commands ----------
@@ -412,7 +417,7 @@ fn para_json(d: &ParagraphStyleDef, styles: &TextStyles) -> Value {
 
 fn list(s: &Session, p: &Value, paragraph: bool) -> Result<Value> {
     let st = styles(s)?;
-    let cur = current(s, p);
+    let cur = current(s, p)?;
     Ok(if paragraph {
         let mut v = vec![para_json(&st.basic, &st)];
         v.extend(st.paragraph.iter().map(|d| para_json(d, &st)));
@@ -572,8 +577,15 @@ fn prepare_options(mut st: TextStyles, p: &Value, paragraph: bool) -> Result<(Te
     let id = lookup_id(cmd, &st, p, paragraph, paragraph)?;
     let (ca, pa) = parse_attrs(cmd, p.get("attrs").unwrap_or(&Value::Null))?;
     let replace = p.get("replace").and_then(Value::as_bool).unwrap_or(false);
-    let clear: Vec<String> =
-        p.get("clear").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let clear: Vec<String> = match p.get("clear") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .enumerate()
+            .map(|(i, value)| value.as_str().map(str::to_owned).ok_or_else(|| bad(cmd, format!("clear[{i}] must be a string"))))
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(cmd, "`clear` must be an array of strings")),
+    };
     let name = p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     let merge = |dst: &mut StyleAttrs, src: StyleAttrs| {
         if replace {
@@ -644,7 +656,7 @@ fn apply(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> {
         Op { set_char: Some(r), clear_char: clear, ..Op::default() }
     };
     let n = commit(s, if paragraph { "Apply Paragraph Style" } else { "Apply Character Style" }, st, &target, op)?;
-    Ok(json!({ "id": id, "layers": n, "current": current(s, p) }))
+    Ok(json!({ "id": id, "layers": n, "current": current(s, p)? }))
 }
 
 fn clear_override(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> {
@@ -652,7 +664,7 @@ fn clear_override(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> 
     let target = target_ranges(s, p)?;
     let op = if paragraph { Op { clear_para: true, clear_char: true, ..Op::default() } } else { Op { clear_char: true, ..Op::default() } };
     let n = commit(s, "Clear Override", st, &target, op)?;
-    Ok(json!({ "layers": n, "current": current(s, p) }))
+    Ok(json!({ "layers": n, "current": current(s, p)? }))
 }
 
 fn redefine(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> {
@@ -681,7 +693,7 @@ fn redefine(s: &mut Session, p: &Value, paragraph: bool) -> Result<Value> {
     let target = [(layer, Some(span))];
     let op = if paragraph { Op { set_para: Some(Some(id).filter(|i| *i != 0)), ..Op::default() } } else { Op { set_char: Some(Some(id)), ..Op::default() } };
     let n = commit(s, if paragraph { "Redefine Paragraph Style" } else { "Redefine Character Style" }, st, &target, op)?;
-    Ok(json!({ "id": id, "layers": n, "current": current(s, p) }))
+    Ok(json!({ "id": id, "layers": n, "current": current(s, p)? }))
 }
 
 macro_rules! target_doc {

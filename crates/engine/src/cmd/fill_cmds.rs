@@ -96,6 +96,11 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
     let mode = mode(p)?;
     let opacity = opacity(p)?;
     let preserve = flag(p, "preserveTransparency", false)?;
+    if let Some(seed) = p.get("seed") {
+        if seed.as_u64().is_none() {
+            return Err(bad("`seed` must be a non-negative integer"));
+        }
+    }
     let channel = crate::channel_cmds::is_channel_target(p);
     let id = if channel { None } else { Some(layer_param(s, p)?) };
     let st = s.active().ok_or(EngineError::NoDocument)?;

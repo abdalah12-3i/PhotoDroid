@@ -41,6 +41,75 @@ fn listed(h: &Harness<'_, PhotocraftApp>) -> Vec<String> {
 }
 
 #[test]
+fn confirm_rejects_malformed_source_entries_instead_of_silently_dropping_them() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let fields = json!({
+        "__loadStack": true,
+        "__command": COMMAND,
+        "use": "files",
+        "files": ["first.png", 42, "third.png"],
+        "align": false,
+        "smartObject": false
+    }).as_object().unwrap().clone();
+    let error = confirm(&mut app, &fields).unwrap_err();
+    assert!(error.contains("Source file 1 must be a non-empty path"), "{error}");
+    assert!(app.session.documents().is_empty(), "invalid input must not create a document");
+}
+
+#[test]
+fn confirm_rejects_a_non_array_source_file_field() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let fields = json!({
+        "__loadStack": true,
+        "__command": COMMAND,
+        "use": "files",
+        "files": "first.png",
+        "align": false,
+        "smartObject": false
+    }).as_object().unwrap().clone();
+    let error = confirm(&mut app, &fields).unwrap_err();
+    assert!(error.contains("Source files must be a list"), "{error}");
+}
+
+#[test]
+fn confirm_rejects_malformed_source_mode_and_boolean_settings() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let base = json!({
+        "__loadStack": true,
+        "__command": COMMAND,
+        "use": "files",
+        "files": ["first.png"],
+        "align": false,
+        "smartObject": false
+    });
+    for (key, value, expected) in [
+        ("use", json!("automatic"), "Source mode"),
+        ("align", json!("yes"), "align must be true or false"),
+        ("smartObject", json!(1), "smartObject must be true or false"),
+    ] {
+        let mut fields = base.as_object().unwrap().clone();
+        fields.insert(key.into(), value);
+        let error = confirm(&mut app, &fields).unwrap_err();
+        assert!(error.contains(expected), "{key}: {error}");
+    }
+}
+
+#[test]
+fn statistics_confirm_rejects_an_unknown_stack_mode() {
+    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    let fields = json!({
+        "__loadStack": true,
+        "__command": STATISTICS,
+        "use": "files",
+        "files": ["first.png"],
+        "align": false,
+        "mode": "unexpected"
+    }).as_object().unwrap().clone();
+    let error = confirm(&mut app, &fields).unwrap_err();
+    assert!(error.contains("Stack mode is not supported"), "{error}");
+}
+
+#[test]
 fn statistics_menu_opens_a_source_file_list_with_stack_mode() {
     let (mut h, _) = harness(vec![]);
     let ctx = h.ctx.clone();

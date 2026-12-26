@@ -601,6 +601,40 @@ pub(super) fn draw_drag_preview(app: &mut PhotocraftApp, painter: &egui::Painter
         draw_marquee_readout(app, painter.ctx(), xf.to_screen(last[0] as f32, last[1] as f32), size_readout(app, r));
     }
     match d.tool {
+        Tool::SelectionBrush => {
+            // Preview the same soft-disk coverage model as select.brush, including pressure,
+            // hardness and opacity; this trail is separate from paint pixels.
+            let Some(st) = app.session.active() else { return };
+            let size = [st.doc.size.width, st.doc.size.height];
+            let doc_rect = xf.doc_rect(st.doc.bounds());
+            let options = &app.ui.tool_options;
+            let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
+            trail.feed_selection(
+                &d.points,
+                options.selection_brush_size,
+                options.selection_brush_hardness / 100.0,
+                options.selection_brush_opacity / 100.0,
+            );
+            trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(45, 130, 255, 105));
+        }
+        Tool::AdjustmentBrush => {
+            // Preview the same pressure-aware, soft-edged dab coverage that the adjustment
+            // command paints into its mask. A simple capsule ignores hardness and pressure.
+            let Some(st) = app.session.active() else { return };
+            let size = [st.doc.size.width, st.doc.size.height];
+            let doc_rect = xf.doc_rect(st.doc.bounds());
+            let options = &app.ui.tool_options;
+            let params = json!({
+                "size": options.adjustment_brush_size,
+                "hardness": options.adjustment_brush_hardness,
+                "opacity": options.adjustment_brush_opacity,
+                "flow": options.adjustment_brush_flow,
+            });
+            let base = &app.session.tools.brush;
+            let trail = app.trail.get_or_insert_with(|| crate::stroke_trail::Trail::new(size));
+            trail.feed_dabs(&d.points, || photocraft_engine::retouch_cmds::stroke_brush(base, &params));
+            trail.draw(painter, doc_rect, xf.flip, Color32::from_rgba_unmultiplied(166, 105, 255, 115));
+        }
         // The canvas shows the live stroke itself (`LiveStroke`); a stroke that couldn't start one
         // (Sample All Layers, say) keeps the trail.
         t if strokes_live(t) && app.live_stroke.is_some() => {

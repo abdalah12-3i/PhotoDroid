@@ -328,3 +328,44 @@ fn bucket_and_gradient_reject_non_numeric_opacity_without_editing() {
         assert!((px(&s, 5, 5)[0] - 128.0 / 255.0).abs() < 0.01, "{cmd}: null opacity is 100%");
     }
 }
+
+#[test]
+fn bucket_rejects_malformed_coordinates_options_and_colors_atomically() {
+    for params in [
+        json!({"x": "3", "y": 2}),
+        json!({"x": 2, "y": 2, "tolerance": "20"}),
+        json!({"x": 2, "y": 2, "contiguous": "yes"}),
+        json!({"x": 2, "y": 2, "antiAlias": 1}),
+        json!({"x": 2, "y": 2, "sampleAllLayers": "true"}),
+        json!({"x": 2, "y": 2, "contents": 7}),
+        json!({"x": 2, "y": 2, "color": [1, 0, "bad"]}),
+    ] {
+        let mut s = white(8);
+        let before = px(&s, 5, 5);
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("paint.bucket", params.clone()).is_err(), "{params}");
+        assert_eq!(px(&s, 5, 5), before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}
+
+#[test]
+fn gradient_rejects_malformed_geometry_options_and_stops_atomically() {
+    for params in [
+        json!({"from": ["bad", 0], "to": [19, 0]}),
+        json!({"from": [0, 0], "to": [19, 0], "style": "cone"}),
+        json!({"from": [0, 0], "to": [19, 0], "reverse": "yes"}),
+        json!({"from": [0, 0], "to": [19, 0], "dither": 0}),
+        json!({"from": [0, 0], "to": [19, 0], "smoothness": 101}),
+        json!({"from": [0, 0], "to": [19, 0], "colors": ["#fff", "#000"]}),
+        json!({"from": [0, 0], "to": [19, 0], "method": 2}),
+        json!({"from": [0, 0], "to": [19, 0], "mode": "not-a-mode"}),
+    ] {
+        let mut s = white(8);
+        let before = px(&s, 5, 5);
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("paint.gradient", params.clone()).is_err(), "{params}");
+        assert_eq!(px(&s, 5, 5), before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}

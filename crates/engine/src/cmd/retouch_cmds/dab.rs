@@ -114,6 +114,7 @@ fn tone_stroke(fmt: PixelFormat, toned: impl Fn([f32; 3]) -> [f32; 3] + 'static)
 }
 
 fn tone_range(p: &Value, cmd: &str) -> Result<ToneRange> {
+    super::checked_string(p, "range", cmd)?;
     match string(p, "range", "midtones") {
         "shadows" => Ok(ToneRange::Shadows),
         "midtones" => Ok(ToneRange::Midtones),
@@ -169,8 +170,11 @@ impl DabNeighborhood {
 impl DabTool {
     /// The tool for `cmd` and its history label.
     pub(super) fn parse(s: &Session, cmd: &str, p: &Value, stroke: &Stroke) -> Result<(Self, &'static str)> {
+        super::checked_bool(p, "sampleAllLayers", cmd)?;
         Ok(match cmd {
             "paint.dodge" | "paint.burn" => {
+                super::checked_bool(p, "protectTones", cmd)?;
+                super::checked_number(p, "exposure", cmd, 1.0, 100.0)?;
                 let burn = cmd == "paint.burn";
                 let tool = Self::Tone {
                     burn,
@@ -181,6 +185,8 @@ impl DabTool {
                 (tool, if burn { "Burn Tool" } else { "Dodge Tool" })
             }
             "paint.sponge" => {
+                super::checked_string(p, "mode", cmd)?;
+                super::checked_bool(p, "vibrance", cmd)?;
                 let saturate = match string(p, "mode", "desaturate") {
                     "desaturate" => false,
                     "saturate" => true,
@@ -189,6 +195,8 @@ impl DabTool {
                 (Self::Sponge { saturate, vibrance: flag(p, "vibrance", true) }, "Sponge Tool")
             }
             "paint.blur" | "paint.sharpen" => {
+                super::checked_number(p, "strength", cmd, 1.0, 100.0)?;
+                super::checked_bool(p, "protectDetail", cmd)?;
                 let sharpen = cmd == "paint.sharpen";
                 let tool = Self::Focus {
                     sharpen,
@@ -199,6 +207,8 @@ impl DabTool {
                 (tool, if sharpen { "Sharpen Tool" } else { "Blur Tool" })
             }
             "paint.smudge" => {
+                super::checked_number(p, "strength", cmd, 1.0, 100.0)?;
+                super::checked_bool(p, "fingerPainting", cmd)?;
                 let finger = flag(p, "fingerPainting", false).then_some(s.tools.foreground);
                 (Self::Smudge { strength: num(p, "strength", 50.0).clamp(1.0, 100.0) / 100.0, finger, max_size: stroke.brush.size }, "Smudge Tool")
             }

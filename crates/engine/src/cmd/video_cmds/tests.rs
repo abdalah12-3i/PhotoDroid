@@ -312,6 +312,13 @@ fn video_frames_to_layers_uses_the_footage_limit_for_a_single_page_layered_tiff(
 }
 
 #[test]
+fn image_sequence_collection_reports_directory_iteration_errors() {
+    let entries = [Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"))];
+    let error = image_sequence_files("scan", entries).unwrap_err().to_string();
+    assert!(error.contains("read dir entry `scan`") && error.contains("denied"), "{error}");
+}
+
+#[test]
 fn new_video_layer_from_image_sequence() {
     let dir = tmpdir("seq");
     write_png(&format!("{dir}/f01.png"), 16, 12, "#ff0000");

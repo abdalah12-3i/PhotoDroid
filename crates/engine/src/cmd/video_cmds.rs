@@ -385,25 +385,38 @@ fn tiff_page_error(display: &std::path::Path, name: &str, page: usize, error: ph
     }
 }
 
+fn is_image_path(path: &std::path::Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        Some("png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "tga" | "exr" | "pcraft" | "psd")
+    )
+}
+
+/// Collect a flat image sequence without silently dropping directory iteration failures.
+fn image_sequence_files(
+    path: &str,
+    entries: impl IntoIterator<Item = std::io::Result<std::path::PathBuf>>,
+) -> Result<Vec<std::path::PathBuf>> {
+    let mut files = Vec::new();
+    for entry in entries {
+        let file = entry.map_err(|e| EngineError::Other(format!("read dir entry `{path}`: {e}")))?;
+        if is_image_path(&file) {
+            files.push(file);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Load frames from `path`: a single image (1 frame, or every frame of an animated GIF or WebP), or a
 /// directory of images (sorted = an image sequence). Each becomes a full raster frame in the
 /// document's format.
 fn load_frames(path: &str, fmt: photocraft_color::PixelFormat, opts: &photocraft_io::ImportOptions) -> Result<Footage> {
     let p = std::path::Path::new(path);
-    let is_img = |f: &std::path::Path| {
-        matches!(
-            f.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
-            Some("png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "tga" | "exr" | "pcraft" | "psd")
-        )
-    };
     let files: Vec<std::path::PathBuf> = if p.is_dir() {
-        let mut v: Vec<_> = std::fs::read_dir(p)
-            .map_err(|e| EngineError::Other(format!("read dir `{path}`: {e}")))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|f| is_img(f))
-            .collect();
-        v.sort();
-        v
+        let entries = std::fs::read_dir(p).map_err(|e| EngineError::Other(format!("read dir `{path}`: {e}")))?;
+        let entries = entries.map(|entry| entry.map(|entry| entry.path()));
+        image_sequence_files(path, entries)?
     } else {
         vec![p.to_path_buf()]
     };

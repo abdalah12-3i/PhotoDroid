@@ -38,6 +38,22 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
+fn string_option<'a>(p: &'a Value, cmd: &str, key: &str, default: &'a str) -> Result<&'a str> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(value)) => Ok(value.as_str()),
+        Some(_) => Err(bad(cmd, format!("{key} must be a string"))),
+    }
+}
+
+fn bool_option(p: &Value, cmd: &str, key: &str, default: bool) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("{key} must be true or false"))),
+    }
+}
+
 /// The selected raster layers, bottom to top.
 fn selected_pixel_layers(s: &Session) -> Vec<LayerId> {
     let Some(st) = s.active() else { return Vec::new() };
@@ -63,24 +79,28 @@ fn auto_align(s: &mut Session, p: &Value) -> Result<Value> {
     if ids.len() < 2 {
         return Err(bad(cmd, "select two or more pixel layers"));
     }
-    let projection = p.get("projection").and_then(Value::as_str).unwrap_or("auto");
+    let projection = string_option(p, cmd, "projection", "auto")?;
     let layout = Layout::parse(projection)
         .ok_or_else(|| bad(cmd, format!("unknown projection `{projection}` (auto|perspective|cylindrical|spherical|collage|reposition)")))?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let doc = st.doc.clone();
-    let reference = match p.get("reference").and_then(Value::as_u64) {
-        Some(r) if ids.contains(&LayerId(r)) => LayerId(r),
-        Some(r) => return Err(bad(cmd, format!("reference {r} is not a selected pixel layer"))),
-        // As in Photoshop, a locked layer stays put: it becomes the reference (#7080).
-        None => ids.iter().copied().find(|id| pinned(&doc, *id)).unwrap_or(ids[0]),
+    let reference = match p.get("reference") {
+        None | Some(Value::Null) => ids.iter().copied().find(|id| pinned(&doc, *id)).unwrap_or(ids[0]),
+        Some(value) => {
+            let reference = value.as_u64().ok_or_else(|| bad(cmd, "reference must be a selected pixel-layer ID"))?;
+            if !ids.contains(&LayerId(reference)) {
+                return Err(bad(cmd, format!("reference {reference} is not a selected pixel layer")));
+            }
+            LayerId(reference)
+        }
     };
     let ref_idx = ids.iter().position(|i| *i == reference).unwrap_or(0);
     let area = doc.bounds();
     let surfs: Vec<&Surface> = ids.iter().map(|id| doc.layer(*id).and_then(|l| l.surface()).ok_or(EngineError::NoLayer(*id))).collect::<Result<_>>()?;
     let images: Vec<(&Surface, Rect)> = surfs.iter().map(|s| (*s, area)).collect();
     let focal35 = doc.metadata.exif.as_ref().and_then(|e| photocraft_algo::exif::read(e).focal_length_35mm);
-    let geometric = p.get("geometricCorrection").and_then(Value::as_bool).unwrap_or(false);
-    let registration = p.get("registration").and_then(Value::as_str).unwrap_or("auto");
+    let geometric = bool_option(p, cmd, "geometricCorrection", false)?;
+    let registration = string_option(p, cmd, "registration", "auto")?;
     if !matches!(registration, "auto" | "features" | "intensity") {
         return Err(bad(cmd, "`registration` must be auto|features|intensity"));
     }
@@ -96,7 +116,11 @@ fn auto_align(s: &mut Session, p: &Value) -> Result<Value> {
             "intensity",
         ),
     };
-    let interp = Interp::parse(p.get("interpolation").and_then(Value::as_str).unwrap_or("bicubic"));
+    let interpolation = string_option(p, cmd, "interpolation", "bicubic")?;
+    if !matches!(interpolation, "bicubic" | "bilinear" | "nearest" | "nearestNeighbor") {
+        return Err(bad(cmd, "interpolation must be bicubic, bilinear, nearest or nearestNeighbor"));
+    }
+    let interp = Interp::parse(interpolation);
     let planar = matches!(al.layout, Layout::Perspective | Layout::Collage | Layout::Reposition);
     let mut inliers = vec![0usize; ids.len()];
     for &(a, b, n) in &al.pairs {
@@ -185,11 +209,11 @@ fn auto_blend(s: &mut Session, p: &Value) -> Result<Value> {
     if ids.len() < 2 {
         return Err(bad(cmd, "select two or more pixel layers"));
     }
-    let method = p.get("method").and_then(Value::as_str).unwrap_or("panorama");
+    let method = string_option(p, cmd, "method", "panorama")?;
     if !matches!(method, "panorama" | "stack") {
         return Err(bad(cmd, "`method` must be panorama|stack"));
     }
-    let seamless = p.get("seamlessTones").and_then(Value::as_bool).unwrap_or(true);
+    let seamless = bool_option(p, cmd, "seamlessTones", true)?;
     let halo = match p.get("haloControl") {
         None | Some(Value::Null) => pyramid::StackFusion::default().halo,
         Some(v) => match v.as_f64() {
@@ -197,7 +221,7 @@ fn auto_blend(s: &mut Session, p: &Value) -> Result<Value> {
             _ => return Err(bad(cmd, format!("`haloControl` must be a number from 0 to {}", pyramid::HALO_MAX))),
         },
     };
-    let want_depth = p.get("depthMap").and_then(Value::as_bool).unwrap_or(false);
+    let want_depth = bool_option(p, cmd, "depthMap", false)?;
     if want_depth && method != "stack" {
         return Err(bad(cmd, "`depthMap` needs `method`: stack"));
     }

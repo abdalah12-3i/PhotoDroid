@@ -1,5 +1,5 @@
 use super::paths::{same_file, write_file};
-use super::{Document, EngineError, Layer, LayerContent, Result, Session, Value, f64_param, flattened_checked, json, str_param};
+use super::{Document, EngineError, Layer, LayerContent, Result, Session, Value, flattened_checked, json, str_param};
 
 /// Whether saving `doc` as a TIFF writes Photoshop layer data (anything beyond a lone
 /// Background layer). The UI asks before such a save when the "ask before saving layered TIFF"
@@ -78,9 +78,15 @@ impl SaveOpts {
     pub(crate) fn from_params(s: &Session, p: &Value, cmd: &str) -> Result<Self> {
         let file_handling = &s.prefs().file_handling;
         Ok(SaveOpts {
-            quality: f64_param(p, "quality"),
+            quality: match p.get("quality") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_f64().filter(|quality| quality.is_finite()).ok_or_else(|| EngineError::BadParams {
+                    cmd: cmd.into(),
+                    msg: format!("`quality` must be a finite number, got {value}"),
+                })?),
+            },
             jpeg_format: jpeg_format_param(p, cmd)?,
-            tiff_layers: p.get("tiffLayers").and_then(Value::as_bool).unwrap_or(false),
+            tiff_layers: tiff_bool_param(p, "tiffLayers", cmd)?.unwrap_or(false),
             tga_bits: tga_bits_param(p, cmd)?,
             dpx_bits: dpx_bits_param(p, cmd)?,
             tiff_compression: tiff_compression_param(p, cmd)?,

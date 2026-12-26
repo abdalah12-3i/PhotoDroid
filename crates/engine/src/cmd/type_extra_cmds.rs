@@ -485,16 +485,36 @@ fn detach_from_path(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn warp_text(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "type.warpText";
-    let style = p.get("style").and_then(Value::as_str).unwrap_or("arc");
-    let psd =
-        photocraft_text::warp::psd_style(style).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("unknown warp style \"{style}\"") })?;
-    let f = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).unwrap_or(d).clamp(-100.0, 100.0) as f32;
+    let style = match p.get("style") {
+        None | Some(Value::Null) => "arc",
+        Some(Value::String(value)) => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`style` must be a warp style name")),
+    };
+    let psd = photocraft_text::warp::psd_style(style).ok_or_else(|| bad(cmd, format!("unknown warp style \"{style}\"")))?;
+    let number = |key: &str, default: f64| -> Result<f32> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(default as f32),
+            Some(value) => {
+                let n = value.as_f64().filter(|n| n.is_finite() && (-100.0..=100.0).contains(n))
+                    .ok_or_else(|| bad(cmd, format!("`{key}` must be finite and between -100 and 100")))?;
+                Ok(n as f32)
+            }
+        }
+    };
+    let horizontal = match p.get("orientation") {
+        None | Some(Value::Null) => true,
+        Some(Value::String(value)) if value == "horizontal" => true,
+        Some(Value::String(value)) if value == "vertical" => false,
+        Some(_) => return Err(bad(cmd, "`orientation` must be horizontal or vertical")),
+    };
+    let (bend, horizontal_distortion, vertical_distortion) =
+        (number("bend", 50.0)?, number("horizontalDistortion", 0.0)?, number("verticalDistortion", 0.0)?);
     let warp = (psd != "warpNone").then(|| TextWarp {
         style: psd.into(),
-        value: f("bend", 50.0),
-        horizontal_distortion: f("horizontalDistortion", 0.0),
-        vertical_distortion: f("verticalDistortion", 0.0),
-        horizontal: p.get("orientation").and_then(Value::as_str) != Some("vertical"),
+        value: bend,
+        horizontal_distortion,
+        vertical_distortion,
+        horizontal,
     });
     let out = json!({"warp": warp});
     with_text_targets(s, p, "Warp Text", |t, _| {
@@ -677,7 +697,17 @@ fn toggle_opentype(s: &mut Session, p: &Value, tag: &'static str) -> Result<Valu
         0
     };
     let cur = representative.and_then(|id| st.doc.layer(id)).is_some_and(|l| matches!(&l.content, LayerContent::Text(t) if feature_on_at(t, start_char, tag)));
-    let on = p.get("on").and_then(Value::as_bool).unwrap_or(!cur);
+    let on = match p.get("on") {
+        None | Some(Value::Null) => !cur,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("type.openType", "`on` must be a boolean")),
+    };
+    if let Some(value) = p.get("range") {
+        let range = value.as_array().filter(|a| a.len() == 2).ok_or_else(|| bad("type.openType", "`range` must be [start, end] character indexes"))?;
+        let start = range[0].as_u64().ok_or_else(|| bad("type.openType", "range start must be a non-negative character index"))?;
+        let end = range[1].as_u64().ok_or_else(|| bad("type.openType", "range end must be a non-negative character index"))?;
+        if end < start { return Err(bad("type.openType", "range end cannot be before range start")); }
+    }
     with_text_targets(s, p, "Change OpenType Feature", |t, (a, b)| {
         style_range(t, a.min(b), a.max(b), &|st| set_feature(st, tag, on));
         Ok(())
@@ -690,7 +720,11 @@ fn toggle_opentype(s: &mut Session, p: &Value, tag: &'static str) -> Result<Valu
 fn paste_lorem(s: &mut Session, p: &Value) -> Result<Value> {
     // Into the layer `with_text` edits: an explicit "layer" (an error unless it is a type layer),
     // else the active layer when it is a type layer.
-    let new = p.get("new").and_then(Value::as_bool) == Some(true);
+    let new = match p.get("new") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("type.pasteLorem", "`new` must be a boolean")),
+    };
     if !new && (explicit_layer(s, p)?.is_some() || has_text(s).is_ok()) {
         let caret = with_text(s, p, "Paste Lorem Ipsum", |t, _| {
             let at = p.get("at").and_then(Value::as_u64).map_or(t.text.len(), |c| byte_index(&t.text, c as usize));
@@ -702,7 +736,12 @@ fn paste_lorem(s: &mut Session, p: &Value) -> Result<Value> {
     // No type layer active: a paragraph text box over most of the canvas.
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let (w, h) = (d.doc.size.width as f64, d.doc.size.height as f64);
-    let size = p.get("size").and_then(Value::as_f64).unwrap_or((h / 20.0 * 72.0 / f64::from(d.doc.resolution_dpi)).clamp(6.0, 72.0));
+    let default_size = (h / 20.0 * 72.0 / f64::from(d.doc.resolution_dpi)).clamp(6.0, 72.0);
+    let size = match p.get("size") {
+        None | Some(Value::Null) => default_size,
+        Some(value) => value.as_f64().filter(|n| n.is_finite() && (0.1..=1296.0).contains(n))
+            .ok_or_else(|| bad("type.pasteLorem", "`size` must be between 0.1 and 1296 pt"))?,
+    };
     let r = s.execute("type.create", json!({"box": [w * 0.1, h * 0.1, w * 0.8, h * 0.8], "text": LOREM_IPSUM, "size": size}))?;
     Ok(json!({"layer": r["layer"]}))
 }

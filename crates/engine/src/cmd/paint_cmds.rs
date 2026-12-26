@@ -30,9 +30,37 @@ fn color(v: Option<&Value>, d: [f32; 4]) -> [f32; 4] {
         _ => d,
     }
 }
-fn point(p: &Value, k: &str) -> Option<(f32, f32)> {
-    let a = p.get(k)?.as_array()?;
-    Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))
+fn checked_bool(p: &Value, key: &str, default: bool, cmd: &str) -> Result<bool> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a boolean") }),
+    }
+}
+
+fn checked_number(p: &Value, key: &str, default: f32, min: f32, max: f32, cmd: &str) -> Result<f32> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => {
+            let n = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be finite") })?;
+            if n < f64::from(min) || n > f64::from(max) {
+                return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be between {min} and {max}") });
+            }
+            Ok(n as f32)
+        }
+    }
+}
+
+fn validate_color(value: &Value, cmd: &str) -> Result<()> {
+    let valid = match value {
+        Value::Array(a) if (3..=4).contains(&a.len()) => a.iter().all(|v| v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=1.0).contains(&n))),
+        Value::String(s) => {
+            let h = s.strip_prefix('#').unwrap_or(s);
+            matches!(h.len(), 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        _ => false,
+    };
+    if valid { Ok(()) } else { Err(EngineError::BadParams { cmd: cmd.into(), msg: "`color` must be #RRGGBB, #RRGGBBAA or 3/4 normalized components".into() }) }
 }
 
 /// `opacity` (1..100 %) as a coverage in 0.01..=1, clamped like the Magic Eraser's: a value
@@ -56,13 +84,19 @@ fn fill_mode(p: &Value) -> Result<FillMode> {
 }
 
 fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "paint.bucket";
     let fg = s.tools.foreground;
+    if let Some(value) = p.get("color").filter(|v| !v.is_null()) { validate_color(value, CMD)?; }
     let c = color(p.get("color"), fg);
-    let (x, y) = (f(p, "x", 0.0).floor() as i32, f(p, "y", 0.0).floor() as i32);
-    let (tol, contiguous, aa) = (f(p, "tolerance", 32.0), b(p, "contiguous", true), b(p, "antiAlias", true));
-    let opacity = opacity(p, "paint.bucket")?;
+    let x = checked_number(p, "x", 0.0, -1_000_000.0, 1_000_000.0, CMD)?.floor() as i32;
+    let y = checked_number(p, "y", 0.0, -1_000_000.0, 1_000_000.0, CMD)?.floor() as i32;
+    let tol = checked_number(p, "tolerance", 32.0, 0.0, 255.0, CMD)?;
+    let contiguous = checked_bool(p, "contiguous", true, CMD)?;
+    let aa = checked_bool(p, "antiAlias", true, CMD)?;
+    let sample_all = checked_bool(p, "sampleAllLayers", false, CMD)?;
+    let opacity = opacity(p, CMD)?;
     let mode = fill_mode(p)?;
-    let all = b(p, "sampleAllLayers", false) && crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels;
+    let all = sample_all && crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels;
     // Other visible layers can define the region, but the fill still writes only to the target.
     let region = if all {
         let (area, img) = crate::selection_cmds::sample_rgba8(s, true)?;
@@ -73,7 +107,13 @@ fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
         None
     };
     // Fill source: foreground colour (default) or a pattern (the Paint Bucket "Fill" dropdown).
-    let source = p.get("contents").or_else(|| p.get("source")).and_then(Value::as_str).unwrap_or("foreground");
+    let source_value = p.get("contents").or_else(|| p.get("source"));
+    let source = match source_value {
+        None | Some(Value::Null) => "foreground",
+        Some(Value::String(value)) if matches!(value.as_str(), "foreground" | "pattern") => value.as_str(),
+        Some(Value::String(value)) => return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown bucket contents `{value}` (foreground|pattern)") }),
+        Some(_) => return Err(EngineError::BadParams { cmd: CMD.into(), msg: "`contents` must be a string".into() }),
+    };
     let pattern = if source == "pattern" {
         let pat = crate::pattern_cmds::resolve_param(s, "paint.bucket", p)?;
         let tile = photocraft_compose::pattern::Tile::new(&pat)
@@ -117,15 +157,46 @@ fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
-    let from = point(p, "from").ok_or_else(|| EngineError::BadParams { cmd: "paint.gradient".into(), msg: "missing from".into() })?;
-    let to = point(p, "to").ok_or_else(|| EngineError::BadParams { cmd: "paint.gradient".into(), msg: "missing to".into() })?;
-    let shape = match p.get("style").and_then(Value::as_str).unwrap_or("linear") {
-        "radial" => GradientShape::Radial,
-        "angle" => GradientShape::Angle,
-        "reflected" => GradientShape::Reflected,
-        "diamond" => GradientShape::Diamond,
-        _ => GradientShape::Linear,
+    const CMD: &str = "paint.gradient";
+    let checked_point = |key: &str| -> Result<(f32, f32)> {
+        let value = p.get(key).and_then(Value::as_array).filter(|a| a.len() == 2).ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: format!("missing or invalid `{key}` [x, y]") })?;
+        let x = value[0].as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: format!("`{key}.x` must be finite and within ±1000000") })?;
+        let y = value[1].as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0).ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: format!("`{key}.y` must be finite and within ±1000000") })?;
+        Ok((x as f32, y as f32))
     };
+    let from = checked_point("from")?;
+    let to = checked_point("to")?;
+    let shape = match p.get("style") {
+        None | Some(Value::Null) => GradientShape::Linear,
+        Some(Value::String(s)) => match s.as_str() {
+            "linear" => GradientShape::Linear,
+            "radial" => GradientShape::Radial,
+            "angle" => GradientShape::Angle,
+            "reflected" => GradientShape::Reflected,
+            "diamond" => GradientShape::Diamond,
+            _ => return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient style `{s}`") }),
+        },
+        Some(_) => return Err(EngineError::BadParams { cmd: CMD.into(), msg: "`style` must be a string".into() }),
+    };
+    checked_bool(p, "reverse", false, CMD)?;
+    checked_bool(p, "dither", true, CMD)?;
+    checked_number(p, "smoothness", 100.0, 0.0, 100.0, CMD)?;
+    if let Some(value) = p.get("colors").filter(|v| !v.is_null()) {
+        let colors = value.as_array().filter(|a| (2..=1024).contains(&a.len())).ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`colors` must contain 2..=1024 colors".into() })?;
+        for color in colors { validate_color(color, CMD)?; }
+    }
+    if let Some(value) = p.get("method").filter(|v| !v.is_null()) {
+        let name = value.as_str().ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`method` must be a string".into() })?;
+        if !matches!(name, "classic" | "perceptual" | "linear" | "smooth") {
+            return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient method `{name}`") });
+        }
+    }
+    if let Some(value) = p.get("mode").filter(|v| !v.is_null()) {
+        let name = value.as_str().ok_or_else(|| EngineError::BadParams { cmd: CMD.into(), msg: "`mode` must be a blend-mode name".into() })?;
+        if blend_from_str(name).map_or(true, |m| m == photocraft_color::BlendMode::PassThrough) {
+            return Err(EngineError::BadParams { cmd: CMD.into(), msg: format!("unknown gradient blend mode `{name}`") });
+        }
+    }
     let (fg, bg) = (s.tools.foreground, s.tools.background);
     // A preset (`gradient`), explicit `stops`, or the current gradient (Gradients panel); the
     // legacy `colors` list spaces its colours evenly. Explicit `transparency` applies to all.

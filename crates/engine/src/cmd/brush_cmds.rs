@@ -56,36 +56,86 @@ pub(crate) const MAX_COORD: f64 = 1_000_000.0;
 /// Parse `points`: arrays `[x, y, pressure?, tiltX?, tiltY?, rotation?, timeMs?, wheel?]` or
 /// objects `{"x":…, "y":…, "pressure":…, "tiltX":…, …, "time":…}`.
 pub fn parse_points(p: &Value, cmd: &str) -> Result<Vec<StrokePoint>> {
-    let arr = p.get("points").and_then(Value::as_array).ok_or_else(|| bad(cmd, "missing `points`"))?;
-    let pts: Vec<StrokePoint> = arr
-        .iter()
-        .filter_map(|v| match v {
-            Value::Array(a) => {
-                let g = |i: usize| a.get(i).and_then(Value::as_f64);
-                let mut sp = StrokePoint::new(g(0)?, g(1)?, g(2).unwrap_or(1.0) as f32);
-                sp.tilt_x = g(3).unwrap_or(0.0) as f32;
-                sp.tilt_y = g(4).unwrap_or(0.0) as f32;
-                sp.rotation = g(5).unwrap_or(0.0) as f32;
-                sp.time = g(6).unwrap_or(0.0);
-                sp.wheel = g(7).unwrap_or(1.0) as f32;
-                Some(sp)
-            }
-            Value::Object(_) => serde_json::from_value(v.clone()).ok(),
-            _ => None,
-        })
-        .collect();
-    if pts.is_empty() {
-        return Err(bad(cmd, "`points` is empty"));
+    const MAX_POINTS: usize = 1_000_000;
+    let arr = p.get("points").and_then(Value::as_array).ok_or_else(|| bad(cmd, "missing or invalid `points` array"))?;
+    if arr.is_empty() || arr.len() > MAX_POINTS {
+        return Err(bad(cmd, format!("`points` must contain 1..={MAX_POINTS} samples")));
     }
-    check_coords(&pts, cmd)?;
+    let mut pts = Vec::with_capacity(arr.len());
+    for (index, value) in arr.iter().enumerate() {
+        let point = match value {
+            Value::Array(a) => {
+                if !(2..=8).contains(&a.len()) {
+                    return Err(bad(cmd, format!("point {index} must contain 2..=8 values")));
+                }
+                let number = |i: usize, default: f64, name: &str| -> Result<f64> {
+                    match a.get(i) {
+                        None => Ok(default),
+                        Some(v) => v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, format!("point {index} {name} must be finite"))),
+                    }
+                };
+                StrokePoint {
+                    x: number(0, 0.0, "x")?,
+                    y: number(1, 0.0, "y")?,
+                    pressure: number(2, 1.0, "pressure")? as f32,
+                    tilt_x: number(3, 0.0, "tiltX")? as f32,
+                    tilt_y: number(4, 0.0, "tiltY")? as f32,
+                    rotation: number(5, 0.0, "rotation")? as f32,
+                    time: number(6, 0.0, "time")?,
+                    wheel: number(7, 1.0, "wheel")? as f32,
+                }
+            }
+            Value::Object(_) => serde_json::from_value::<StrokePoint>(value.clone())
+                .map_err(|e| bad(cmd, format!("point {index} is invalid: {e}")))?,
+            _ => return Err(bad(cmd, format!("point {index} must be an array or object"))),
+        };
+        let valid = point.x.is_finite()
+            && point.y.is_finite()
+            && point.x.abs() <= MAX_COORD
+            && point.y.abs() <= MAX_COORD
+            && point.pressure.is_finite()
+            && (0.0..=1.0).contains(&point.pressure)
+            && point.tilt_x.is_finite()
+            && (-90.0..=90.0).contains(&point.tilt_x)
+            && point.tilt_y.is_finite()
+            && (-90.0..=90.0).contains(&point.tilt_y)
+            && point.rotation.is_finite()
+            && (0.0..=360.0).contains(&point.rotation)
+            && point.time.is_finite()
+            && point.time >= 0.0
+            && point.wheel.is_finite()
+            && (0.0..=1.0).contains(&point.wheel);
+        if !valid {
+            return Err(bad(cmd, format!("point {index} has coordinates or stylus values outside their supported ranges")));
+        }
+        pts.push(point);
+    }
     Ok(pts)
 }
 
 /// A stroke runs dab by dab along its length: an absurd coordinate would mean billions of dabs.
 /// Shared by the painting and the retouch tools' `points` (#976).
 pub(crate) fn check_coords(pts: &[StrokePoint], cmd: &str) -> Result<()> {
-    if pts.iter().any(|q| !(q.x.abs() <= MAX_COORD && q.y.abs() <= MAX_COORD)) {
-        return Err(bad(cmd, format!("point coordinates must be finite and within ±{MAX_COORD}")));
+    let valid = |q: &StrokePoint| {
+        q.x.is_finite()
+            && q.y.is_finite()
+            && q.x.abs() <= MAX_COORD
+            && q.y.abs() <= MAX_COORD
+            && q.pressure.is_finite()
+            && (0.0..=1.0).contains(&q.pressure)
+            && q.tilt_x.is_finite()
+            && (-90.0..=90.0).contains(&q.tilt_x)
+            && q.tilt_y.is_finite()
+            && (-90.0..=90.0).contains(&q.tilt_y)
+            && q.rotation.is_finite()
+            && (0.0..=360.0).contains(&q.rotation)
+            && q.time.is_finite()
+            && q.time >= 0.0
+            && q.wheel.is_finite()
+            && (0.0..=1.0).contains(&q.wheel)
+    };
+    if pts.iter().any(|q| !valid(q)) {
+        return Err(bad(cmd, format!("stroke coordinates or stylus values are outside their supported ranges (coordinates ±{MAX_COORD})")));
     }
     Ok(())
 }
@@ -196,11 +246,48 @@ fn find_preset<'a>(s: &'a Session, name: &str, cmd: &str) -> Result<&'a BrushPre
 /// params; colours from the session; seed from `seed` or the points.
 pub fn resolve_brush(s: &Session, p: &Value, cmd: &str) -> Result<BrushSettings> {
     let mut b = s.tools.brush.clone();
-    if let Some(name) = p.get("preset").and_then(Value::as_str) {
+    if let Some(value) = p.get("preset").filter(|v| !v.is_null()) {
+        let name = value.as_str().ok_or_else(|| bad(cmd, "`preset` must be a brush preset name"))?;
         b = find_preset(s, name, cmd)?.picked_over(&s.tools.brush);
     }
-    if let Some(patch) = p.get("brush").filter(|v| v.is_object()) {
-        b = merge_brush(&b, patch, cmd)?;
+    if let Some(value) = p.get("brush").filter(|v| !v.is_null()) {
+        let patch = value.as_object().ok_or_else(|| bad(cmd, "`brush` must be an object"))?;
+        let _ = patch;
+        b = merge_brush(&b, value, cmd)?;
+    }
+    for (key, min, max) in [
+        ("size", 0.5_f64, f64::from(photocraft_paint::MAX_BRUSH_SIZE)),
+        ("hardness", 0.0, 1.0),
+        ("opacity", 0.0, 1.0),
+        ("flow", 0.0, 1.0),
+        ("spacing", 0.01, 10.0),
+        ("smoothing", 0.0, 1.0),
+    ] {
+        if let Some(value) = p.get(key).filter(|v| !v.is_null()) {
+            let n = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
+            if !(min..=max).contains(&n) {
+                return Err(bad(cmd, format!("`{key}` must be between {min} and {max}")));
+            }
+        }
+    }
+    if p.get("erase").is_some_and(|v| !v.is_null() && !v.is_boolean()) {
+        return Err(bad(cmd, "`erase` must be a boolean"));
+    }
+    if let Some(value) = p.get("color").filter(|v| !v.is_null()) {
+        match value {
+            Value::Array(a) if (3..=4).contains(&a.len()) => {
+                if a.iter().any(|v| v.as_f64().filter(|n| n.is_finite() && (0.0..=1.0).contains(n)).is_none()) {
+                    return Err(bad(cmd, "`color` components must be finite numbers from 0 to 1"));
+                }
+            }
+            Value::String(h) => {
+                let h = h.strip_prefix('#').unwrap_or(h);
+                if !matches!(h.len(), 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(bad(cmd, "`color` must be #RRGGBB, #RRGGBBAA or 3/4 normalized components"));
+                }
+            }
+            _ => return Err(bad(cmd, "`color` must be #RRGGBB, #RRGGBBAA or 3/4 normalized components")),
+        }
     }
     // A library preset's tips stay on disk until a stroke uses them (#1843).
     s.load_brush_tips(&mut b).map_err(|e| bad(cmd, e))?;
@@ -428,7 +515,7 @@ fn with_blend_mode(mut b: BrushSettings, p: &Value) -> BrushSettings {
 pub fn paint_stroke(s: &mut Session, p: &Value) -> Result<Value> {
     let pts = parse_points(p, "paint.stroke")?;
     let brush = with_blend_mode(resolve_brush(s, p, "paint.stroke")?, p);
-    let label = if brush.erase && !clear_mode(p) { "Eraser" } else { "Brush Tool" };
+    let label = p.get("historyName").and_then(Value::as_str).unwrap_or_else(|| if brush.erase && !clear_mode(p) { "Eraser" } else { "Brush Tool" });
     if flag(p, "fill", false) {
         return fill_region(s, p, label, brush, pts);
     }
@@ -806,6 +893,9 @@ fn mixer_clean(s: &mut Session, _: &Value) -> Result<Value> {
 /// foreground colour is left alone. Over transparency or off the canvas nothing is loaded.
 fn mixer_load_pixel(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "paint.mixerLoad";
+    if p.get("sampleAllLayers").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "sampleAllLayers must be a boolean"));
+    }
     let coord = |k: &str| {
         let v = p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
         v.ok_or_else(|| bad(cmd, format!("`{k}` must be a finite number (document pixels)")))
@@ -851,6 +941,15 @@ fn color_replacement_setup(s: &Session, p: &Value) -> Result<(Stroke, ReplaceSet
         && crate::color_channels::explicit(p, s.active().map_or(0, |st| crate::channel_cmds::color_count(&st.doc)))?.is_none()
     {
         return Err(bad(cmd, format!("Color Replacement paints layer pixels only (`target` {t} is not \"pixels\")")));
+    }
+    if p.get("antiAlias").is_some_and(|v| !v.is_boolean()) {
+        return Err(bad(cmd, "antiAlias must be a boolean"));
+    }
+    if let Some(value) = p.get("tolerance") {
+        let tolerance = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad(cmd, "tolerance must be a finite number"))?;
+        if !(0.0..=100.0).contains(&tolerance) {
+            return Err(bad(cmd, "tolerance must be between 0 and 100"));
+        }
     }
     let pts = parse_points(p, cmd)?;
     let brush = resolve_brush(s, p, cmd)?;

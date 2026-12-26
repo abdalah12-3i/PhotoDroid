@@ -9,10 +9,13 @@ use super::{GradientChoices, LayerContent, PaintChange, PhotocraftApp, Tokens, T
 
 /// Options bar for vector tools; false for other tools.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bool {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if !(is_shape_tool(tool)
         || matches!(
             tool,
-            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::PathSelection | Tool::DirectSelection
+            Tool::Pen | Tool::FreeformPen | Tool::CurvaturePen | Tool::AddAnchorPoint | Tool::DeleteAnchorPoint | Tool::ConvertPoint | Tool::PathSelection | Tool::DirectSelection
         ))
     {
         return false;
@@ -40,6 +43,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             &crate::i18n::fmt(
                 tl!("Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath"),
                 &[("shift", &shift), ("alt", &alt)],
+            ),
+        );
+        return true;
+    }
+    if tool == Tool::ConvertPoint {
+        let shift = crate::shortcuts::pretty("Alt");
+        lbl(
+            ui,
+            &crate::i18n::fmt(
+                tl!("Click an anchor to switch between corner and smooth · Drag a handle to reshape it · {alt} keeps handle movement independent"),
+                &[("alt", &shift)],
             ),
         );
         return true;
@@ -72,6 +86,8 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         if tool == Tool::Pen {
             crate::widgets::vline(ui, 22.0);
             crate::widgets::checkbox(ui, &mut o.pen_auto_add_delete, tl!("Auto Add/Delete"));
+            crate::widgets::vline(ui, 22.0);
+            crate::widgets::checkbox(ui, &mut o.pen_rubber_band, tl!("Rubber Band"));
         }
         let enter = crate::shortcuts::pretty("Enter");
         match tool {
@@ -79,6 +95,17 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 crate::widgets::vline(ui, 22.0);
                 lbl(ui, tl!("Curve Fit:"));
                 crate::widgets::value_field(ui, &mut o.curve_fit, 0.5..=10.0, "px", 58.0);
+                crate::widgets::vline(ui, 22.0);
+                crate::widgets::checkbox(ui, &mut o.freeform_magnetic, tl!("Magnetic"));
+                if o.freeform_magnetic {
+                    lbl(ui, tl!("Width:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_width, 1.0..=256.0, "px", 58.0);
+                    lbl(ui, tl!("Contrast:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_contrast, 1.0..=100.0, "%", 58.0);
+                    lbl(ui, tl!("Frequency:"));
+                    crate::widgets::value_field(ui, &mut o.magnetic_frequency, 0.0..=100.0, "", 52.0);
+                    crate::widgets::checkbox(ui, &mut o.magnetic_pressure, tl!("Stylus Pressure"));
+                }
                 let alt = crate::shortcuts::pretty("Alt");
                 lbl(ui, &crate::i18n::fmt(tl!("Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close"), &[("alt", &alt)]));
             }
@@ -137,7 +164,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
     // Photoshop-style arrowhead settings at the right of Line options.
     if tool == Tool::Line {
         crate::widgets::vline(ui, 22.0);
-        ui.menu_image_button(crate::icons::image("settings", 18.0, t.icon), |ui| {
+        let settings = crate::icons::button(
+            ui,
+            "settings",
+            crate::mobile::touch_control_size(ui.ctx(), 24.0),
+            false,
+            tl!("Arrowhead options"),
+        );
+        egui::Popup::menu(&settings).show(|ui| {
             let o = &mut app.ui.tool_options;
             ui.set_min_width(170.0);
             ui.label(tl!("Arrowheads"));

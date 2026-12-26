@@ -49,7 +49,8 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // Past states can be dragged onto the trash; the oldest one can't be deleted. With
             // Allow Non-Linear History a later (dimmed) state can be deleted too.
             let sense = if (is_redo && !non_linear) || i == 0 { Sense::click() } else { Sense::click_and_drag() };
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense);
+            let row_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), sense);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &e));
             if resp.drag_started() {
                 ui.ctx().data_mut(|d| d.insert_temp(history_drag_key(), HistoryDrag::State(i)));
@@ -118,7 +119,7 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         let can_delete = can_click || can_drop;
         let can_new = app.session.is_enabled("history.newDocument");
         widgets::panel_footer(ui, |ui| {
-            let trash = ui.add_enabled_ui(can_delete, |ui| icons::button(ui, "trash", 26.0, false, tl!("Delete current state"))).inner;
+            let trash = ui.add_enabled_ui(can_delete, |ui| icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Delete current state"))).inner;
             if trash.clicked() {
                 footer_cmd = Some(match selected_snap {
                     Some(id) => ("history.deleteSnapshot", json!({"snapshot": id})),
@@ -138,14 +139,14 @@ pub(super) fn history(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // ⌥-click opens New Snapshot (name, From) instead, as in Photoshop; with History
             // Options › Show New Snapshot Dialog by Default a plain click does too.
             let dialog_by_default = photocraft_engine::history_options_cmds::show_new_snapshot_dialog(&app.session);
-            if ui.add_enabled_ui(can_snap, |ui| icons::button(ui, "scan", 26.0, false, tl!("Create new snapshot"))).inner.clicked() {
+            if ui.add_enabled_ui(can_snap, |ui| icons::button(ui, "scan", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Create new snapshot"))).inner.clicked() {
                 if dialog_by_default || ui.input(|i| i.modifiers.alt) {
                     snapshot_dialog = true;
                 } else {
                     footer_cmd = Some(("history.newSnapshot", json!({})));
                 }
             }
-            if ui.add_enabled_ui(can_new, |ui| icons::button(ui, "file-plus", 26.0, false, tl!("Create new document from current state"))).inner.clicked() {
+            if ui.add_enabled_ui(can_new, |ui| icons::button(ui, "file-plus", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Create new document from current state"))).inner.clicked() {
                 footer_cmd = Some(("history.newDocument", json!({})));
             }
         });
@@ -282,7 +283,8 @@ fn snapshot_rows(app: &mut PhotocraftApp, ui: &mut egui::Ui, selected: Option<u6
     let mut cmd = None;
     let ctx = ui.ctx().clone();
     for snap in &snaps {
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click_and_drag());
+        let row_height = crate::mobile::touch_control_size(ui.ctx(), 38.0);
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click_and_drag());
         let is_selected = selected == Some(snap.id);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &snap.name));
         if resp.drag_started() {

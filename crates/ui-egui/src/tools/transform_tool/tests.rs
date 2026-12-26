@@ -4061,3 +4061,18 @@ fn a_waiting_new_layer_click_keeps_the_layer_it_was_made_on() {
     assert_eq!(at(new), at(placed) + 1, "the new layer sits right above the layer selected at the click: {order:?}");
     assert_eq!(st.active_layer, Some(new));
 }
+
+
+/// Free Transform canvas handles keep mouse precision on desktop and a 44-point reach on phones.
+#[test]
+fn transform_handle_tolerance_is_touch_sized_on_phone_and_precise_on_desktop() {
+    let mut app = app_with_square(64, photocraft_geom::Rect::new(8, 8, 24, 24));
+    let zoom = f64::from(app.point_zoom()).max(0.01);
+
+    app.phone_layout = false;
+    assert!((handle_tolerance(&app) - HANDLE_PX / zoom).abs() < 1e-9);
+
+    app.phone_layout = true;
+    assert!((handle_tolerance(&app) - crate::mobile::PHONE_CANVAS_HANDLE_RADIUS / zoom).abs() < 1e-9);
+    assert!((handle_tolerance(&app) * zoom - 22.0).abs() < 1e-9);
+}

@@ -1,0 +1,10 @@
+[package]
+name = "photocraft-ai"
+description = "On-device AI task planning and model lifecycle primitives for PIXO"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

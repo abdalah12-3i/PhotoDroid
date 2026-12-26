@@ -593,6 +593,9 @@ fn play_owned(app: &mut PhotocraftApp, params: &Value, suspended: Option<Value>,
 /// Execute the actual menu command, not a synthetic keystroke. Fit is deferred
 /// until canvas layout, so it uses the dimensions after all preceding action steps.
 pub(crate) fn run_view(app: &mut PhotocraftApp, id: &str, params: Value) -> Result<Value, String> {
+    if params.as_object().is_some_and(|object| !object.is_empty()) {
+        return Err(format!("{id} does not accept parameters"));
+    }
     app.sync_views();
     let i = app.session.active_index().ok_or("no document")?;
     let v = app.ui.views.get_mut(i).ok_or("no document view")?;
@@ -1662,7 +1665,9 @@ fn move_row(app: &mut PhotocraftApp, source: DragRow, to: usize) {
     if let Some(step) = source.step {
         params["step"] = json!(step);
     }
-    if app.run("actions.move", params).is_err() {
+    if let Err(error) = app.run("actions.move", params) {
+        app.ui.status = error;
+        app.ui.status_error = true;
         return;
     }
     if source.step.is_some() {
@@ -1678,7 +1683,10 @@ fn move_row(app: &mut PhotocraftApp, source: DragRow, to: usize) {
         let list = &app.session.actions.list;
         let neighbour = to.checked_sub(1).and_then(|j| list.get(j)).or_else(|| list.get(to + 1)).and_then(|a| a.set.clone());
         if list.get(to).is_some_and(|a| a.set != neighbour) {
-            let _ = app.run("actions.assignSet", json!({"action": to, "set": neighbour}));
+            if let Err(error) = app.run("actions.assignSet", json!({"action": to, "set": neighbour})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
     }
 }
@@ -1965,7 +1973,10 @@ fn action_context_menu(app: &mut PhotocraftApp, response: &egui::Response, index
                 ("gray", tl!("Gray")),
             ] {
                 if ui.selectable_label(swatch == id, label).clicked() {
-                    let _ = app.run("actions.setColor", json!({"action": index, "color": id}));
+                    if let Err(error) = app.run("actions.setColor", json!({"action": index, "color": id})) {
+                        app.ui.status = error;
+                        app.ui.status_error = true;
+                    }
                     ui.close();
                 }
             }
@@ -2147,10 +2158,16 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         save_set = save_set.take().or(empty_save);
     });
     if let Some((action, step)) = toggled {
-        let _ = app.run("actions.toggle", json!({"action": action, "step": step}));
+        if let Err(error) = app.run("actions.toggle", json!({"action": action, "step": step})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     if let Some((action, step)) = dialog_toggled {
-        let _ = app.run("actions.dialog", json!({"action": action, "step": step}));
+        if let Err(error) = app.run("actions.dialog", json!({"action": action, "step": step})) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     }
     if let Some((set, toggle, pick)) = set_toggled {
         // The rest of the folder row selects the set, for New Action and Play.
@@ -2187,7 +2204,10 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let recording_now = app.session.actions.recording.is_some();
         if crate::icons::button(ui, "square", 24.0, false, tl!("Stop playing/recording")).clicked() && !playback::stop(app) && recording_now {
-            let _ = app.run("actions.stop", json!({}));
+            if let Err(error) = app.run("actions.stop", json!({})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         let (r, rec) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
         if rec.hovered() {

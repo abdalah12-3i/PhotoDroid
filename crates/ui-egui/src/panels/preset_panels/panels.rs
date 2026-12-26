@@ -343,7 +343,8 @@ pub fn shape_picker(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let groups = photocraft_engine::presets::shapes::all_groups(&app.session);
     let cur = app.ui.presets_ui.shape().to_string();
     let ctx = ui.ctx().clone();
-    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 22.0), Sense::click());
+    let picker_target = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(picker_target.max(36.0), picker_target), Sense::click());
     ui.painter().rect_filled(r, 3.0, t.field);
     ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
     if let Some(sh) = groups.iter().flat_map(|g| g.items.iter()).find(|s| s.name == cur) {
@@ -358,14 +359,20 @@ pub fn shape_picker(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::icons::paint(ui, Rect::from_center_size(pos2(r.right() - 8.0, r.center().y), vec2(10.0, 10.0)), "chevron-down", 9.0, t.text_dim);
     let resp = resp.on_hover_text(&cur);
     egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_width(232.0);
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        let popup_width = crate::mobile::window_width(ui.ctx(), 232.0);
+        ui.set_width(popup_width);
+        let popup_height = (ui.ctx().content_rect().height() - 32.0).max(96.0).min(320.0);
+        egui::ScrollArea::vertical().max_height(popup_height).show(ui, |ui| {
+            if crate::mobile::gestures_on(ui.ctx()) {
+                ui.spacing_mut().interact_size.y = 44.0;
+            }
             for g in &groups {
                 ui.label(egui::RichText::new(&g.name).color(t.text_dim).size(11.0));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
                     for sh in &g.items {
-                        let (cr, cresp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+                        let cell_size = crate::mobile::touch_control_size(ui.ctx(), 32.0);
+                        let (cr, cresp) = ui.allocate_exact_size(vec2(cell_size, cell_size), Sense::click());
                         let on = sh.name == cur;
                         ui.painter().rect_filled(
                             cr,
@@ -494,7 +501,8 @@ pub fn tool_presets_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             empty(ui, if only { tl!("No presets for the current tool.") } else { tl!("No tool presets.") });
         }
         for (name, tool) in &items {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+            let row_height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
             if selected.as_deref() == Some(name) {
                 ui.painter().rect_filled(r, 0.0, t.row_selected);
             } else if resp.hovered() {
@@ -523,12 +531,13 @@ pub fn tool_presets_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         crate::widgets::checkbox(ui, &mut app.ui.presets_ui.current_tool_only, tl!("Current Tool Only"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "trash", 24.0, false, tl!("Delete tool preset")).clicked()
+            let action_size = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            if crate::icons::button(ui, "trash", action_size, false, tl!("Delete tool preset")).clicked()
                 && let Some(n) = selected.clone()
             {
                 action = Some(("tool.presets.edit".into(), json!({"action": "delete", "preset": n})));
             }
-            if crate::icons::button(ui, "plus", 24.0, false, tl!("Create new tool preset")).clicked() {
+            if crate::icons::button(ui, "plus", action_size, false, tl!("Create new tool preset")).clicked() {
                 action = Some(("tool.presets.new".into(), new_tool_preset_params(app, cur)));
             }
         });
@@ -553,6 +562,9 @@ pub fn tool_presets_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 
 pub fn clone_source_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let cs = app.session.presets.clone.clone();
     let slot = cs.active().clone();
     let mut action: Option<Value> = None;
@@ -568,7 +580,8 @@ pub fn clone_source_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     &[("n", &(i + 1).to_string()), ("key", &crate::shortcuts::pretty("Alt"))],
                 ),
             };
-            let r = crate::icons::button(ui, "stamp", 30.0, cs.active == i, &tip);
+            let button_size = crate::mobile::touch_control_size(ui.ctx(), 30.0);
+            let r = crate::icons::button(ui, "stamp", button_size, cs.active == i, &tip);
             if set {
                 let d = r.rect.right_bottom() - vec2(6.0, 6.0);
                 ui.painter().circle_filled(d, 2.5, t.accent);
@@ -606,7 +619,8 @@ pub fn clone_source_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         }
         // The W/H chain: with it on, a new W or H scales the other by the same factor.
         let icon = if slot.linked { "link" } else { "unlink" };
-        if crate::icons::button(ui, icon, 22.0, slot.linked, tl!("Maintain aspect ratio")).clicked() {
+        let control_size = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+        if crate::icons::button(ui, icon, control_size, slot.linked, tl!("Maintain aspect ratio")).clicked() {
             action = Some(json!({"linked": !slot.linked}));
         }
         ui.end_row();
@@ -624,15 +638,16 @@ pub fn clone_source_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             action = Some(json!({"rotation": rot}));
         }
         ui.horizontal(|ui| {
-            if crate::icons::button(ui, "arrow-left-right", 22.0, slot.flip_h, tl!("Flip Horizontal")).clicked() {
+            let control_size = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+            if crate::icons::button(ui, "arrow-left-right", control_size, slot.flip_h, tl!("Flip Horizontal")).clicked() {
                 action = Some(json!({"flipH": !slot.flip_h}));
             }
-            if crate::icons::button(ui, "rotate-cw", 22.0, false, tl!("Reset Transform")).clicked() {
+            if crate::icons::button(ui, "rotate-cw", control_size, false, tl!("Reset Transform")).clicked() {
                 run(app, "cloneSource.resetTransform", json!({}));
             }
         });
         ui.horizontal(|ui| {
-            if crate::icons::button(ui, "scaling", 22.0, slot.flip_v, tl!("Flip Vertical")).clicked() {
+            if crate::icons::button(ui, "scaling", control_size, slot.flip_v, tl!("Flip Vertical")).clicked() {
                 action = Some(json!({"flipV": !slot.flip_v}));
             }
         });

@@ -63,6 +63,9 @@ pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, xf: &ViewXform) {
 
 /// The Crop tool's controls in the bar.
 fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, more: &mut task_bar::MoreMenu) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     // Generative Expand (#41) goes here, before the preset dropdown.
     let before_ratio = crop_ui::preset_ratio(app);
     // Its own id: the options bar shows the same dropdown.
@@ -71,7 +74,8 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, more: &mut task_bar::Mor
         crop_ui::apply_ratio(app);
     }
     let armed = app.crop.straighten.armed;
-    if crate::icons::button_with_icon_size_tip(ui, STRAIGHTEN_ICON, task_bar::BUTTON, 14.0, armed, tl!("Straighten"), false).clicked() {
+    let straighten_size = crate::mobile::touch_control_size(ui.ctx(), task_bar::BUTTON);
+    if crate::icons::button_with_icon_size_tip(ui, STRAIGHTEN_ICON, straighten_size, 14.0, armed, tl!("Straighten"), false).clicked() {
         crate::crop_straighten::toggle(app);
     }
     more.show(ui);
