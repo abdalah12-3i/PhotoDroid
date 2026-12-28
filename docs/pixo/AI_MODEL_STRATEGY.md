@@ -107,3 +107,18 @@ before measurements would unnecessarily increase APK size and maintenance cost.
 The official ONNX Runtime mobile guidance notes that accelerator performance is model-
 and-device-specific, and that graph partitioning can make NNAPI slower. This is why PIXO
 must measure on the minimum supported device rather than assume GPU/NPU always wins.
+
+
+## Implementation checkpoint — 2026-12-28
+
+The repository currently contains AI planning and image-preparation primitives, not an end-to-end inference feature. In particular, the Android application has no connected ONNX Runtime/LiteRT session, no verified model installer, and no UI command that can invoke neural inference. The U²-Netp model is catalogued and its preprocessing/mask code is covered by crate tests, but no model bytes are shipped and no prediction can yet be executed by the editor.
+
+The next implementation milestone is a small, isolated Android inference adapter plus a secure opt-in model installer. It must:
+- verify the downloaded U²-Netp file's exact length and SHA-256 before atomic installation;
+- keep downloads user initiated, cancellable and removable;
+- expose a runtime capability check and a truthful unavailable state;
+- allocate sessions only on tool entry and release native sessions/buffers on tool exit or low-memory;
+- return a preview mask without modifying the source image;
+- run on both supported Android ABIs and be measured on a low-memory ARM32-class device before enabling the UI.
+
+Do not expose a working AI button until these conditions and the actual inference tests pass.
