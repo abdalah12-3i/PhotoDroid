@@ -99,7 +99,8 @@ fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
     let all = sample_all && crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels;
     // Other visible layers can define the region, but the fill still writes only to the target.
     let region = if all {
-        let (area, img) = crate::selection_cmds::sample_rgba8(s, true)?;
+        let state = s.active().ok_or(EngineError::NoDocument)?;
+        let (area, img) = crate::selection_cmds::sample_rgba8_doc(&state.doc, state.active_layer, true)?;
         let region = photocraft_algo::selection::wand_region(&img, area, (x, y), tol, contiguous, aa);
         drop(img);
         region
