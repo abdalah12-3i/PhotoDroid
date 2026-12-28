@@ -57,7 +57,7 @@ fn file_commands_reject_malformed_paths_instead_of_opening_a_picker() {
     }
     for id in ["file.open", "file.saveAs"] {
         let result = invoke(&mut app, &ctx, id, json!({"path": "   "}));
-        assert!(matches!(result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
+        assert!(matches!(&result, Err(error) if error.contains("path must be a non-empty string")), "{id}: {result:?}");
     }
 }
 
