@@ -486,7 +486,7 @@ pub(crate) fn placement(cmd: &str, p: &Value) -> Result<(f32, f32, bool, (f32, f
         Some(Value::Bool(value)) => *value,
         Some(_) => return Err(bad(cmd, "`link` must be a boolean")),
     };
-    Ok(((scale / 100.0).clamp(0.01, 10.0), angle, link, phase))
+    Ok((((scale / 100.0).clamp(0.01, 10.0)) as f32, angle, link, phase))
 }
 
 /// The edit of `layer.newFillLayer.pattern`: a Pattern Fill layer of `pat` placed as `p` asks,
