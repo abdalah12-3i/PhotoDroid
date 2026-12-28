@@ -122,6 +122,8 @@ pub fn tool_icon(t: Tool) -> &'static str {
         Tool::SingleRowMarquee => "marquee-row",
         Tool::SingleColumnMarquee => "marquee-column",
         Tool::Brush => "brush",
+        Tool::AdjustmentBrush => "sliders-horizontal",
+        Tool::SelectionBrush => "paintbrush",
         Tool::Pencil => "pencil",
         Tool::MixerBrush => "palette",
         Tool::ColorReplacement => "brush-replace",
