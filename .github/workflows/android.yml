@@ -74,7 +74,6 @@ jobs:
 
   apk:
     name: Build the arm64 APK
-    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
