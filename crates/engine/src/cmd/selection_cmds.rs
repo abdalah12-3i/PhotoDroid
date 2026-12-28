@@ -1147,6 +1147,7 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
                         }
                     }
                 } else {
+                    let total = out.len().max(1);
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         use rayon::prelude::*;
@@ -1156,8 +1157,6 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
                             }
                         });
                     }
-                    #[cfg(target_arch = "wasm32")]
-                    let total = out.len().max(1);
                     for (index, (value, pixel)) in out.iter_mut().zip(&pixels).enumerate() {
                         if index & 8191 == 0 {
                             interrupt.check().map_err(|_| EngineError::Cancelled)?;
