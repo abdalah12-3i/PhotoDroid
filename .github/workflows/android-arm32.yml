@@ -1,8 +1,7 @@
 name: Android ARM32
 
 on:
-  # PR updates only schedule a no-op workflow so older in-flight runs are cancelled.
-  # All jobs remain disabled until PIXO 1.0 is complete.
+  # Pull requests run validation and an APK build for this ABI.
   pull_request:
   workflow_dispatch:
 
@@ -22,7 +21,6 @@ env:
 jobs:
   host-tests:
     name: Host tests (protocol and saved-layout code)
-    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -44,7 +42,6 @@ jobs:
   # type layer.
   ui-tests:
     name: Interface tests (touch gestures and the phone layout)
-    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -75,7 +72,6 @@ jobs:
 
   apk:
     name: Build the armeabi-v7a APK
-    if: false # PIXO 1.0 development pause: no builds until release scope is complete.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
