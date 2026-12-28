@@ -497,7 +497,7 @@ fn magnetic_freeform_pen_commits_a_vector_work_path() {
     app.ui.tool = Tool::FreeformPen;
     app.ui.tool_options.freeform_magnetic = true;
     tool_event(&mut app, ToolEvent::Down { x: 52.0, y: 37.0, pressure: 1.0 }, Modifiers::NONE);
-    for (x, y) in [[70.0, 37.0], [95.0, 37.0], [115.0, 37.0], [133.0, 37.0]] {
+    for [x, y] in [[70.0, 37.0], [95.0, 37.0], [115.0, 37.0], [133.0, 37.0]] {
         tool_event(&mut app, ToolEvent::Move { x, y, pressure: 1.0 }, Modifiers::NONE);
     }
     tool_event(&mut app, ToolEvent::Up { x: 133.0, y: 37.0 }, Modifiers::NONE);
