@@ -342,6 +342,7 @@ fn object_at_point(s: &mut Session, p: &Value, (x, y): (f32, f32)) -> Result<Val
     // A cache miss can require repeated, finer GrabCut passes over a large document.
     // Run it as a cancellable job so a tap does not freeze the UI on older phones.
     let doc = std::sync::Arc::clone(&d.doc);
+    let doc_for_apply = std::sync::Arc::clone(&doc);
     let layer = d.active_layer;
     crate::jobs::run(
         s,
@@ -361,7 +362,7 @@ fn object_at_point(s: &mut Session, p: &Value, (x, y): (f32, f32)) -> Result<Val
         },
         move |s, region| {
             if let Some(region) = &region {
-                s.object_finder.insert(&doc, target, std::sync::Arc::clone(region));
+                s.object_finder.insert(&doc_for_apply, target, std::sync::Arc::clone(region));
             }
             let out = apply(s, "Object Selection", region.as_deref(), selection_mode)?;
             if let Some(active) = s.active() {
@@ -678,7 +679,7 @@ fn refine_edge(s: &mut Session, p: &Value) -> Result<Value> {
                         (matting::masked_copy_surface(&pixels, selected_region, selected_region.content_bounds()), None)
                     };
                     interrupt.check().map_err(|_| EngineError::Cancelled)?;
-                    Ok((name, source_name, content, mask))
+                    Ok::<_, EngineError>((name, source_name, content, mask))
                 })?)
             } else {
                 None
