@@ -1,6 +1,9 @@
 use super::tool::Tool;
 use super::{Deserialize, Serialize};
 
+fn eighty() -> f32 { 80.0 }
+fn hundred() -> f32 { 100.0 }
+
 /// Options-bar state for tools (Photoshop keeps these per tool).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
