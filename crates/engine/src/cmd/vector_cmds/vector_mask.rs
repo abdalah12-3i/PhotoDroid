@@ -67,7 +67,7 @@ pub(super) fn vector_mask_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(value) = p.get(key)
             && !value.is_boolean()
         {
-            return Err(bad(CMD, format!("\`{key}\` must be a boolean")));
+            return Err(bad(CMD, format!("`{key}` must be a boolean")));
         }
     }
     // Same range as a pixel mask's feather (`layer.layerMask.edit`), checked before any edit (#4201).
