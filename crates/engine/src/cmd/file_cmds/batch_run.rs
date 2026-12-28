@@ -17,7 +17,7 @@ pub(crate) fn batch_inputs(p: &Value, cmd: &str) -> Result<Vec<String>> {
                     .map(str::to_string)
                     .ok_or_else(|| EngineError::BadParams {
                         cmd: cmd.into(),
-                        msg: format!("\\"input[{index}]\\" must be a non-empty file path"),
+                        msg: format!("\"input[{index}]\" must be a non-empty file path"),
                     })
             })
             .collect(),
