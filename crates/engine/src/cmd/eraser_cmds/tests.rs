@@ -266,7 +266,8 @@ fn bench_magic_eraser_24mp() {
     }
     // Phase breakdown.
     let t0 = std::time::Instant::now();
-    let (area, img) = crate::selection_cmds::sample_rgba8(&s, false).unwrap();
+    let active = s.active().unwrap();
+    let (area, img) = crate::selection_cmds::sample_rgba8_doc(&active.doc, active.active_layer, false).unwrap();
     let t1 = t0.elapsed().as_secs_f64() * 1000.0;
     let region = sel::wand_region(&img, area, (10, 10), 32.0, true, true).unwrap();
     let t2 = t0.elapsed().as_secs_f64() * 1000.0;
