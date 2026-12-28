@@ -440,6 +440,7 @@ fn stops_strip(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [
 /// The selected stop's fields under the strip: a colour stop's colour (an inline picker opened
 /// from its swatch), an opacity stop's opacity, a midpoint's position; Location and Delete.
 fn stop_fields(ui: &mut egui::Ui, fill: &Fill, id: egui::Id, fg: [f32; 4], bg: [f32; 4]) -> Option<Fill> {
+    let phone = crate::mobile::gestures_on(ui.ctx());
     let t = Tokens::get(ui.ctx());
     let selection_key = selection_key(id);
     let selected = selection(ui, id, fill);
