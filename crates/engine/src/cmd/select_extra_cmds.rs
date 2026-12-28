@@ -423,7 +423,7 @@ mod tests {
         assert!(s.active().unwrap().isolated_layers.is_empty());
     }
 
-    fn rect_sel() -> Session {
+    pub(super) fn rect_sel() -> Session {
         let mut s = Session::new();
         s.execute("file.new", json!({"width": 100, "height": 100})).unwrap();
         s.execute("select.rect", json!({"x": 20, "y": 30, "width": 20, "height": 10})).unwrap();
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn sky_and_isolation_reject_malformed_options_without_state_changes() {
-        let mut s = rect_sel();
+        let mut s = tests::rect_sel();
         let before = s.active().unwrap().doc.clone();
         let history = s.active().unwrap().history.entries();
         for params in [
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn transform_selection_rejects_malformed_frames_matrices_and_interpolation_atomically() {
-        let mut s = rect_sel();
+        let mut s = tests::rect_sel();
         let before = s.active().unwrap().doc.clone();
         let history = s.active().unwrap().history.entries();
         for params in [
