@@ -765,9 +765,9 @@ fn row_wise_pad_and_crop_match_per_sample_ones() {
         .collect();
     for pad in [0, 1, 5, 40] {
         for outside_empty in [false, true] {
-            let padded = pad_mask(&m, w, h, pad, outside_empty);
+            let padded = pad_mask(&m, w, h, pad, outside_empty, &photocraft_raster::Interrupt::NONE).unwrap();
             assert_eq!(padded, old_pad_mask(&m, w, h, pad, outside_empty), "pad {pad} {outside_empty}");
-            assert_eq!(crop_mask(&padded, w + 2 * pad, pad, w, h), m, "pad {pad}");
+            assert_eq!(crop_mask(&padded, w + 2 * pad, pad, w, h, &photocraft_raster::Interrupt::NONE).unwrap(), m, "pad {pad}");
         }
     }
 }
@@ -957,7 +957,7 @@ fn grow_and_similar_reject_malformed_parameters_without_history_changes() {
         ("sampleAllLayers", Value::Null),
     ];
     for command in ["select.grow", "select.similar"] {
-        for (key, value) in cases {
+        for (key, value) in &cases {
             let mut s = session();
             s.execute("select.rect", json!({"x": 5, "y": 5, "width": 8, "height": 8})).unwrap();
             let before = s.active().unwrap().history.past_len();
