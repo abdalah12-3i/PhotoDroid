@@ -424,7 +424,7 @@ fn commit(app: &mut PhotocraftApp) {
         return;
     }
     let o = &app.ui.tool_options;
-    let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode };
+    let mode = if m.mode.is_empty() { "replace".to_owned() } else { m.mode.clone() };
     let p = json!({"points": m.path.clone(), "trace": false, "mode": mode, "antiAlias": o.anti_alias, "feather": o.feather});
     if let Err(error) = app.run("select.magneticLasso", p) {
         // Keep the user's carefully traced outline available for correction or another commit.
