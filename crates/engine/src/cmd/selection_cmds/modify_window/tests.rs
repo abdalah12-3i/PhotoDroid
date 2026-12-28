@@ -4,7 +4,7 @@ use crate::selection_cmds::{crop_mask, pad_mask, touches_edge};
 use photocraft_algo::selection::{self as sel, SelectionMode};
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_geom::Size;
-use photocraft_raster::Surface;
+use photocraft_raster::{Interrupt, Surface};
 use serde_json::json;
 
 fn document(w: u32, h: u32, selection: Surface) -> Document {
@@ -18,9 +18,9 @@ fn full_canvas_reference(doc: &Document, op: &str, radius: f32, at_bounds: bool)
     let m = sel::mask_from_surface(doc.selection.as_ref(), canvas);
     let (w, h) = (canvas.width() as usize, canvas.height() as usize);
     let reach = if op == "feather" { sel::feather_reach(radius) } else { radius.ceil() as usize };
-    let pad = if touches_edge(&m, w, h) { reach + 2 } else { 0 };
+    let pad = if touches_edge(&m, w, h, &Interrupt::NONE).unwrap() { reach + 2 } else { 0 };
     let (pw, ph) = (w + 2 * pad, h + 2 * pad);
-    let padded = if pad == 0 { m } else { pad_mask(&m, w, h, pad, op == "border" || at_bounds) };
+    let padded = if pad == 0 { m } else { pad_mask(&m, w, h, pad, op == "border" || at_bounds, &Interrupt::NONE).unwrap() };
     let out = match op {
         "expand" => sel::expand(&padded, pw, ph, radius),
         "contract" => sel::contract(&padded, pw, ph, radius),
@@ -29,7 +29,7 @@ fn full_canvas_reference(doc: &Document, op: &str, radius: f32, at_bounds: bool)
         "feather" => sel::feather(&padded, pw, ph, radius),
         _ => panic!("unknown modify operation: {op}"),
     };
-    let out = if pad == 0 { out } else { crop_mask(&out, pw, pad, w, h) };
+    let out = if pad == 0 { out } else { crop_mask(&out, pw, pad, w, h, &Interrupt::NONE).unwrap() };
     sel::combine(None, &out, canvas, SelectionMode::Replace)
 }
 
