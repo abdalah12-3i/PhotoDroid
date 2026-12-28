@@ -171,7 +171,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
             false,
             tl!("Arrowhead options"),
         );
-        egui::Popup::menu(&settings).show(|ui| {
+        if let Some(popup) = egui::Popup::menu(&settings).show(|ui| {
             let o = &mut app.ui.tool_options;
             ui.set_min_width(170.0);
             ui.label(tl!("Arrowheads"));
@@ -192,9 +192,9 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
                 ui.label(tl!("Concavity"));
                 ui.add(egui::DragValue::new(&mut o.arrow_concavity).range(0.0..=100.0).suffix(" %"));
             });
-        })
-        .response
-        .on_hover_text(tl!("Arrowhead options"));
+        }) {
+            popup.response.on_hover_text(tl!("Arrowhead options"));
+        }
     }
     true
 }
