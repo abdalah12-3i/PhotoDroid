@@ -466,7 +466,7 @@ fn settings_tab(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     widgets::hairline(ui);
     ui.add_space(6.0);
-    let preview_row = |ui: &mut egui::Ui, b: &mut BrushSettings| {
+    let mut preview_row = |ui: &mut egui::Ui, b: &mut BrushSettings| {
         let preview_size = if phone {
             vec2((ui.available_width() * 0.62).clamp(80.0, 190.0), 56.0)
         } else {
