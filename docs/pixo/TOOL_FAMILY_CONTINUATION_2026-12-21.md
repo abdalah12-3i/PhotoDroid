@@ -867,3 +867,43 @@ Findings:
 - Run Android build workflow, retrieve APK artifact, install and test on a real device; measure memory/performance on constrained hardware.
 
 No verified behavioral defect was established in this pass, so no runtime behavior was changed. The audit and verification checklist remains open.
+
+
+## AI foundation and validation reactivation — 2026-12-28
+
+### AI source audit
+
+Inspected:
+- `crates/ai/src/lib.rs`
+- `crates/ai/Cargo.toml`
+- `docs/pixo/AI_MODEL_CATALOG.md`
+- `docs/pixo/AI_MODEL_STRATEGY.md`
+- `crates/algo/src/inpaint.rs`
+- `crates/algo/src/segment.rs`
+- Android manifest, Gradle configuration, Android Rust crate entry point and platform services.
+
+Confirmed:
+- `photocraft-ai` is a runtime-independent foundation crate and is already a workspace member.
+- Model metadata/lifecycle, backend selection, U²-Netp preprocessing, saliency-mask resize/application, and overlap tile planning exist with unit tests.
+- U²-Netp manifest pins source URL, expected byte length, SHA-256, license and attribution; model weights are not bundled in the APK.
+- Classical segmentation and content-aware inpainting are present in `photocraft-algo`, but neither is neural inference.
+- Android currently has no ONNX Runtime/LiteRT dependency, no native inference session adapter, no model download/checksum installer, and no UI-to-AI command bridge. The Android app crate does not yet depend on `photocraft-ai`.
+- Therefore no neural AI feature is currently usable in the editor. The existing U²-Netp preprocessing code is not proof of inference integration.
+
+### AI integration status and safe order
+
+1. Keep AI optional and lazy; do not load model weights at startup.
+2. Add a verified model-package installer (temporary file, byte-length and SHA-256 checks, atomic promotion, cancellation and deletion).
+3. Implement and benchmark a real Android inference adapter for the chosen runtime/ABI before selecting it as supported.
+4. Connect U²-Netp output to a previewable non-destructive mask/new layer; preserve source RGB and document history.
+5. Add neural inpainting and super-resolution only after independently validating licensed model artifacts, tensor contracts, operator support and low-memory behavior.
+6. Gate every AI action on installed model + working runtime; otherwise leave the manual tools available and explain why AI is unavailable.
+
+No inference adapter or model installer was added in this source-only pass. Do not mark AI as integrated or release-ready.
+
+### CI and APK validation
+
+- The Android workflow previously had `if: false` on host tests, UI tests and APK build, so pull-request runs were intentionally skipped.
+- Removed those three job-level disables. The workflow now schedules host tests (including `cargo test -p photocraft-ai`), focused UI tests, Android native build and debug/release APK packaging according to available signing secrets.
+- Workflow execution is still pending; no test, build or APK result is claimed here.
+- Real-device testing and performance/memory measurements remain outstanding.
