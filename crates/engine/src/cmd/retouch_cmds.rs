@@ -145,6 +145,16 @@ pub(super) fn checked_string(p: &Value, key: &str, cmd: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validate a numeric tool option before the permissive UI/default reader consumes it.
+pub(super) fn checked_number(p: &Value, key: &str, cmd: &str, min: f32, max: f32) -> Result<f32> {
+    let value = match p.get(key) {
+        None | Some(Value::Null) => return Ok((min + max) * 0.5),
+        Some(value) => value.as_f64().filter(|n| n.is_finite() && *n >= f64::from(min) && *n <= f64::from(max))
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be finite and between {min} and {max}")))? as f32,
+    };
+    Ok(value)
+}
+
 
 /// The brush a retouching stroke paints with: the tool's brush (`base`, its tip, hardness and
 /// shape dynamics) with the shared params of `p` applied. UI previews of a stroke (the Spot Healing
