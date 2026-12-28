@@ -962,7 +962,7 @@ fn grow_and_similar_reject_malformed_parameters_without_history_changes() {
             s.execute("select.rect", json!({"x": 5, "y": 5, "width": 8, "height": 8})).unwrap();
             let before = s.active().unwrap().history.past_len();
             let mut params = json!({});
-            params.as_object_mut().unwrap().insert(key.into(), value.clone());
+            params.as_object_mut().unwrap().insert((*key).into(), value.clone());
             let error = s.execute(command, params).unwrap_err();
             assert!(error.to_string().contains(key), "unexpected {command} error: {error}");
             assert_eq!(s.active().unwrap().history.past_len(), before, "{command} {key} must not create history");
