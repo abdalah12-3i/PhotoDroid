@@ -750,7 +750,7 @@ fn image_assets_reject_malformed_toggle_and_output_directory() {
     ] {
         let before = s.file_menu.image_assets.clone();
         let err = s.execute("file.generate.imageAssets", params.clone()).unwrap_err();
-        assert!(matches!(err, EngineError::BadParams { cmd, .. } if cmd == "file.generate.imageAssets"), "{params}: {err}");
+        assert!(matches!(err, EngineError::BadParams { ref cmd, .. } if cmd == "file.generate.imageAssets"), "{params}: {err}");
         assert_eq!(s.file_menu.image_assets, before, "invalid input must not toggle Generator: {params}");
     }
 }
