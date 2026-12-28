@@ -1157,6 +1157,7 @@ fn grow_similar(s: &mut Session, p: &Value, contiguous: bool) -> Result<Value> {
                             }
                         });
                     }
+                    #[cfg(target_arch = "wasm32")]
                     for (index, (value, pixel)) in out.iter_mut().zip(&pixels).enumerate() {
                         if index & 8191 == 0 {
                             interrupt.check().map_err(|_| EngineError::Cancelled)?;
