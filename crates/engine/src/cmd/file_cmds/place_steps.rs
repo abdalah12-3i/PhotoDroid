@@ -176,7 +176,7 @@ impl PlaceSteps {
         }
         if self.input.frame.is_none() {
             let pixels = (scaled_w.round().max(1.0) as u64).checked_mul(scaled_h.round().max(1.0) as u64).unwrap_or(u64::MAX);
-            let required = pixels.checked_mul(self.input.fmt.bytes_per_pixel()).unwrap_or(u64::MAX);
+            let required = pixels.checked_mul(self.input.fmt.bytes_per_pixel() as u64).unwrap_or(u64::MAX);
             let budget = if cfg!(target_os = "android") { 256 << 20 } else { super::super::image_cmds::MAX_RESAMPLE_BYTES };
             if required > budget {
                 return Err(EngineError::BadParams {
