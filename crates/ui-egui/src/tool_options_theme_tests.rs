@@ -12,7 +12,7 @@ use crate::state::Tool;
 use crate::theme::ThemeKind;
 
 /// The tools whose options bar used to be a hint outside the Pro themes.
-const TOOLS: [Tool; 11] = [
+const TOOLS: [Tool; 15] = [
     Tool::Crop,
     Tool::PerspectiveCrop,
     Tool::RectMarquee,
