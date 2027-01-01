@@ -215,6 +215,8 @@ pub fn option_keys(tool: Tool) -> &'static [&'static str] {
         Tool::PerspectiveCrop => reset!(crop_width, crop_height, crop_resolution, crop_resolution_unit, perspective_crop_grid),
         Tool::Eyedropper => reset!(eyedropper_size, eyedropper_sample, eyedropper_ring),
         Tool::Brush => reset!(brush_clear),
+        Tool::AdjustmentBrush => reset!(adjustment_brush_kind, adjustment_brush_size, adjustment_brush_hardness, adjustment_brush_opacity, adjustment_brush_flow, adjustment_brush_erase),
+        Tool::SelectionBrush => reset!(selection_brush_size, selection_brush_hardness, selection_brush_opacity),
         Tool::Pencil => reset!(pencil_auto_erase, pencil_clear),
         Tool::Eraser => reset!(eraser_mode),
         Tool::Remove => reset!(remove_new_layer, remove_after_each_stroke),

@@ -40,6 +40,9 @@ fn opt(ui: &mut egui::Ui, text: &str) {
 
 /// The options bar for the Eyedropper tool.
 pub fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     let o = &mut app.ui.tool_options;
     opt(ui, tl!("Sample Size:"));
     widgets::dropdown(ui, "eyedropper-size", tl!("Size"), &mut o.eyedropper_size, &size_options(), 130.0);

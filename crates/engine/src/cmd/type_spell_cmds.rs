@@ -71,19 +71,41 @@ fn text(doc: &Document, id: LayerId) -> Option<&str> {
     }
 }
 
-/// The user dictionary plus `ignore` words, lowercased.
-fn accepted(s: &Session, p: &Value) -> HashSet<String> {
+/// The user dictionary plus checked ignore words, lowercased.
+fn accepted(s: &Session, p: &Value) -> Result<HashSet<String>> {
     let mut set: HashSet<String> = s.prefs().user_dictionary.iter().map(|w| w.to_lowercase()).collect();
-    if let Some(a) = p.get("ignore").and_then(Value::as_array) {
-        set.extend(a.iter().filter_map(Value::as_str).map(str::to_lowercase));
+    match p.get("ignore") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(words)) => {
+            for (index, word) in words.iter().enumerate() {
+                let word = word.as_str().filter(|word| !word.is_empty())
+                    .ok_or_else(|| bad("edit.checkSpelling", format!("ignore[{index}] must be a non-empty string")))?;
+                set.insert(word.to_lowercase());
+            }
+        }
+        Some(_) => return Err(bad("edit.checkSpelling", "ignore must be an array of words")),
     }
-    set
+    Ok(set)
+}
+
+fn suggestions_limit(p: &Value, cmd: &str) -> Result<usize> {
+    match p.get("suggestions") {
+        None | Some(Value::Null) => Ok(5),
+        Some(value) => value.as_u64().and_then(|value| usize::try_from(value).ok())
+            .filter(|value| *value <= 100)
+            .ok_or_else(|| bad(cmd, "suggestions must be an integer from 0 to 100")),
+    }
 }
 
 fn layers_param(s: &Session, p: &Value) -> Result<Vec<LayerId>> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let all = type_layers(&st.doc);
-    if p.get("allLayers").and_then(Value::as_bool) == Some(false) || p.get("layer").is_some() {
+    let all_layers = match p.get("allLayers") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("edit.checkSpelling", "allLayers must be true or false")),
+    };
+    if !all_layers || p.get("layer").is_some_and(|value| !value.is_null()) {
         let active = layer_param(s, p)?;
         Ok(all.into_iter().filter(|id| *id == active).collect())
     } else {
@@ -94,8 +116,8 @@ fn layers_param(s: &Session, p: &Value) -> Result<Vec<LayerId>> {
 fn list(s: &Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let dict = Dictionary::english();
-    let ok = accepted(s, p);
-    let max = p.get("suggestions").and_then(Value::as_u64).unwrap_or(5) as usize;
+    let ok = accepted(s, p)?;
+    let max = suggestions_limit(p, "edit.checkSpelling")?;
     let mut out = Vec::new();
     for id in layers_param(s, p)? {
         let Some(t) = text(&st.doc, id) else { continue };
@@ -119,9 +141,14 @@ fn list(s: &Session, p: &Value) -> Result<Value> {
 fn change(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.checkSpelling";
     let id = layer_param(s, p)?;
-    let start = p.get("start").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "`change` needs `start`"))? as usize;
-    let end = p.get("end").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "`change` needs `end`"))? as usize;
-    let to = p.get("replace").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`change` needs `replace`"))?.to_string();
+    let start = p.get("start").and_then(Value::as_u64).and_then(|value| usize::try_from(value).ok()).ok_or_else(|| bad(cmd, "change needs a valid non-negative start"))?;
+    let end = p.get("end").and_then(Value::as_u64).and_then(|value| usize::try_from(value).ok()).ok_or_else(|| bad(cmd, "change needs a valid non-negative end"))?;
+    let to = p.get("replace").and_then(Value::as_str).ok_or_else(|| bad(cmd, "change needs a string replace"))?.to_string();
+    if let Some(value) = p.get("word").filter(|value| !value.is_null()) {
+        if !value.is_string() {
+            return Err(bad(cmd, "word must be a string when supplied"));
+        }
+    }
     let doc = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
     let t = text(&doc, id).ok_or_else(|| bad(cmd, format!("layer {} is not a type layer", id.0)))?;
     check_text_unlocked(&doc, id)?;
@@ -145,8 +172,8 @@ fn change(s: &mut Session, p: &Value) -> Result<Value> {
 /// Replaces every whole-word, case-sensitive occurrence of `word` in the checked layers.
 fn change_all(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.checkSpelling";
-    let word = p.get("word").and_then(Value::as_str).filter(|w| !w.is_empty()).ok_or_else(|| bad(cmd, "`changeAll` needs `word`"))?.to_string();
-    let to = p.get("replace").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`changeAll` needs `replace`"))?.to_string();
+    let word = p.get("word").and_then(Value::as_str).filter(|w| !w.is_empty()).ok_or_else(|| bad(cmd, "changeAll needs a non-empty word"))?.to_string();
+    let to = p.get("replace").and_then(Value::as_str).ok_or_else(|| bad(cmd, "changeAll needs a string replace"))?.to_string();
     let doc = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
     let plan: Vec<(LayerId, Vec<(usize, usize)>)> = layers_param(s, p)?
         .into_iter()
@@ -195,7 +222,8 @@ fn add_word(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn remove_word(s: &mut Session, p: &Value) -> Result<Value> {
-    let word = p.get("word").and_then(Value::as_str).unwrap_or("").to_string();
+    let word = p.get("word").and_then(Value::as_str).filter(|word| !word.trim().is_empty())
+        .ok_or_else(|| bad("edit.checkSpelling", "removeFromDictionary needs a non-empty word"))?.to_string();
     let removed = s.edit_prefs(|pr| {
         let n = pr.user_dictionary.len();
         pr.user_dictionary.retain(|w| !w.eq_ignore_ascii_case(&word));
@@ -212,24 +240,30 @@ pub(crate) fn records(p: &Value) -> bool {
 
 /// The step a recorded Check Spelling becomes: `{"allLayers"}`, `false` when it checked one layer.
 pub(crate) fn recorded_step(p: &Value) -> Value {
-    let one_layer = p.get("allLayers").and_then(Value::as_bool) == Some(false) || p.get("layer").is_some();
+    let one_layer = p.get("allLayers").and_then(Value::as_bool) == Some(false)
+        || p.get("layer").is_some_and(|value| !value.is_null());
     json!({ "allLayers": !one_layer })
 }
 
 fn check_spelling(s: &mut Session, p: &Value) -> Result<Value> {
-    match p.get("action").and_then(Value::as_str).unwrap_or("list") {
+    let action = match p.get("action") {
+        None | Some(Value::Null) => "list",
+        Some(Value::String(action)) => action.as_str(),
+        Some(_) => return Err(bad("edit.checkSpelling", "action must be a supported spelling action")),
+    };
+    match action {
         "list" | "check" => list(s, p),
         "change" => change(s, p),
         "changeAll" => change_all(s, p),
         "add" | "addToDictionary" => add_word(s, p),
         "removeFromDictionary" => remove_word(s, p),
         "suggest" => {
-            let w = p.get("word").and_then(Value::as_str).unwrap_or("");
-            let ok = accepted(s, p);
+            let w = p.get("word").and_then(Value::as_str).filter(|word| !word.is_empty())
+                .ok_or_else(|| bad("edit.checkSpelling", "suggest needs a non-empty word"))?;
+            let ok = accepted(s, p)?;
+            let max = suggestions_limit(p, "edit.checkSpelling")?;
             let d = Dictionary::english();
-            Ok(
-                json!({ "word": w, "correct": d.check(w, &ok), "suggestions": d.suggest(w, p.get("suggestions").and_then(Value::as_u64).unwrap_or(5) as usize) }),
-            )
+            Ok(json!({ "word": w, "correct": d.check(w, &ok), "suggestions": d.suggest(w, max) }))
         }
         other => Err(bad("edit.checkSpelling", format!("unknown action {other:?}"))),
     }
@@ -244,18 +278,37 @@ fn insert_text(s: &mut Session, p: &Value) -> Result<Value> {
     let t = text(&doc, id).ok_or_else(|| bad(cmd, format!("layer {} is not a type layer", id.0)))?;
     check_text_unlocked(&doc, id)?;
     let n = t.chars().count();
-    let (a, b) = match (p.get("range").and_then(Value::as_array), p.get("at").and_then(Value::as_u64)) {
-        (Some(r), _) if r.len() == 2 => {
-            let x = r[0].as_u64().unwrap_or(0) as usize;
-            let y = r[1].as_u64().unwrap_or(x as u64) as usize;
-            (x.min(y).min(n), x.max(y).min(n))
+    let range = match p.get("range") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(range)) if range.len() == 2 => {
+            let start = range[0].as_u64().and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| bad(cmd, "range start must be a valid non-negative character index"))?;
+            let end = range[1].as_u64().and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| bad(cmd, "range end must be a valid non-negative character index"))?;
+            Some((start, end))
         }
-        (_, Some(at)) => (at as usize, at as usize),
-        _ => (n, n),
+        Some(_) => return Err(bad(cmd, "range must contain exactly two non-negative character indices")),
     };
-    let (a, b) = (a.min(n), b.min(n));
+    let at = match p.get("at") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().and_then(|value| usize::try_from(value).ok())
+            .ok_or_else(|| bad(cmd, "at must be a valid non-negative character index"))?),
+    };
+    if range.is_some() && at.is_some() {
+        return Err(bad(cmd, "give either range or at, not both"));
+    }
+    let (a, b) = match (range, at) {
+        (Some((start, end)), None) => (start.min(end).min(n), start.max(end).min(n)),
+        (None, Some(at)) => (at.min(n), at.min(n)),
+        (None, None) => (n, n),
+        _ => unreachable!(),
+    };
     let (ba, bb) = (byte_at(t, a), byte_at(t, b));
-    let label = p.get("label").and_then(Value::as_str).unwrap_or("Insert Glyph").to_string();
+    let label = match p.get("label") {
+        None | Some(Value::Null) => "Insert Glyph",
+        Some(Value::String(label)) if !label.trim().is_empty() => label.as_str(),
+        Some(_) => return Err(bad(cmd, "label must be a non-empty string")),
+    }.to_string();
     s.edit(&label, |doc, _| {
         let (dpi, format) = (doc.resolution_dpi, doc.pixel_format());
         if let Some(LayerContent::Text(t)) = doc.layer_mut(id).map(|l| &mut l.content) {
@@ -496,4 +549,37 @@ mod tests {
         assert_eq!(s.execute("type.info", json!({"layer": id})).unwrap()["text"], "x\ny");
         assert_eq!(s.execute("type.caret", json!({"layer": id, "index": inserted["caret"]})).unwrap()["index"], inserted["caret"]);
     }
+
+    #[test]
+    fn spelling_check_rejects_malformed_filters_and_action_options() {
+        let (mut s, _) = session("Teh quick");
+        for params in [
+            json!({"ignore": "Teh"}),
+            json!({"ignore": ["Teh", 7]}),
+            json!({"suggestions": "5"}),
+            json!({"suggestions": 101}),
+            json!({"allLayers": "false"}),
+            json!({"action": 7}),
+            json!({"action": "suggest", "word": 7}),
+            json!({"action": "removeFromDictionary"}),
+        ] {
+            assert!(s.execute("edit.checkSpelling", params.clone()).is_err(), "{params}");
+        }
+    }
+
+    #[test]
+    fn insert_glyph_rejects_malformed_positions_and_labels() {
+        let (mut s, id) = session("Hello");
+        for params in [
+            json!({"layer": id, "text": "!", "range": [0]}),
+            json!({"layer": id, "text": "!", "range": ["0", 1]}),
+            json!({"layer": id, "text": "!", "at": "2"}),
+            json!({"layer": id, "text": "!", "at": 1, "range": [0, 1]}),
+            json!({"layer": id, "text": "!", "label": 7}),
+        ] {
+            assert!(s.execute("type.insertText", params.clone()).is_err(), "{params}");
+            assert_eq!(text_of(&s, id), "Hello");
+        }
+    }
+
 }

@@ -191,7 +191,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let Some(t) = app.ui.transform.clone() else { return };
     let bar = ui.available_rect_before_wrap();
     let warping = t.warp.is_some();
-    let buttons_w = if warping { WARP_ACTIONS_W } else { ACTIONS_W };
+    // The desktop icon buttons are compact, but on a phone they are also the actual hit
+    // targets. Match the phone's 44-point touch target instead of merely enlarging the glyph.
+    let button_size = action_button_size(app, ui);
+    let scale = button_size / 26.0;
+    let buttons_w = (if warping { WARP_ACTIONS_W } else { ACTIONS_W }) * scale;
     let split = (bar.right() - buttons_w).max(bar.left());
     let fields = egui::Rect::from_min_max(bar.min, egui::pos2(split, bar.bottom()));
     let mut row = ui.new_child(egui::UiBuilder::new().id_salt("transform-fields").max_rect(fields).layout(egui::Layout::left_to_right(egui::Align::Center)));
@@ -207,7 +211,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let start = row.min_rect().right().min(split);
     let actions = egui::Rect::from_min_max(egui::pos2(start, bar.top()), egui::pos2(start + buttons_w, bar.bottom()));
     let mut btns = ui.new_child(egui::UiBuilder::new().id_salt("transform-actions").max_rect(actions).layout(egui::Layout::right_to_left(egui::Align::Center)));
-    transform_actions(app, &mut btns, warping, t.content_aware.is_none());
+    transform_actions(app, &mut btns, warping, t.content_aware.is_none(), button_size);
 }
 
 fn transform_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: &TransformSession) {
@@ -259,7 +263,11 @@ pub(super) fn matching_anchor(quad: [[f64; 2]; 4], pivot: [f64; 2]) -> Option<us
 /// Toggle Reference Point: the unlabelled check box Photoshop puts before the 3×3 grid (#11098).
 fn reference_point_toggle(ui: &mut egui::Ui, on: &mut bool) -> bool {
     let tk = crate::theme::Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 14.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(14.0, 14.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(14.0, 14.0));
     if resp.clicked() {
         *on = !*on;
     }
@@ -335,7 +343,11 @@ pub(crate) fn set_position(s: &mut TransformSession, relative: bool, xy: [f64; 2
 /// Y (#11679). On, X and Y are the reference point's offset from where the box started.
 fn relative_position_toggle(ui: &mut egui::Ui, on: &mut bool) {
     let tk = crate::theme::Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 18.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(18.0, 18.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(18.0, 18.0));
     if resp.clicked() {
         *on = !*on;
     }
@@ -355,7 +367,11 @@ fn relative_position_toggle(ui: &mut egui::Ui, on: &mut bool) {
 fn anchor_grid_widget(ui: &mut egui::Ui, current_anchor: Option<usize>, enabled: bool) -> Option<usize> {
     let size = egui::vec2(16.0, 16.0);
     // Greyed and inert while Toggle Reference Point is off, as in Photoshop (#11098).
-    let (rect, resp) = ui.allocate_exact_size(size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), size.x);
+    let hit_size = if phone { egui::vec2(target, target) } else { size };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let rect = egui::Rect::from_center_size(hit_rect.center(), size);
     let tk = crate::theme::Tokens::get(ui.ctx());
     let painter = ui.painter();
     painter.rect_stroke(rect, 1.0, egui::Stroke::new(1.0, tk.card_border), egui::StrokeKind::Inside);
@@ -367,8 +383,14 @@ fn anchor_grid_widget(ui: &mut egui::Ui, current_anchor: Option<usize>, enabled:
             let cx = rect.min.x + (col as f32 + 0.5) * (rect.width() / 3.0);
             let cy = rect.min.y + (row as f32 + 0.5) * (rect.height() / 3.0);
             let pt_rect = egui::Rect::from_center_size(egui::pos2(cx, cy), egui::vec2(3.5, 3.5));
-            if resp.clicked() && pointer.is_some_and(|p| (p.x - cx).abs() <= 3.0 && (p.y - cy).abs() <= 3.0) {
-                clicked = Some(idx);
+            if resp.clicked() {
+                if let Some(p) = pointer {
+                    let col_at_pointer = ((p.x - hit_rect.left()) / hit_rect.width().max(1.0) * 3.0).floor().clamp(0.0, 2.0) as usize;
+                    let row_at_pointer = ((p.y - hit_rect.top()) / hit_rect.height().max(1.0) * 3.0).floor().clamp(0.0, 2.0) as usize;
+                    if col_at_pointer == col && row_at_pointer == row {
+                        clicked = Some(idx);
+                    }
+                }
             }
             let color = if current_anchor == Some(idx) { tk.accent } else { tk.text_dim };
             painter.rect_filled(pt_rect, 0.5, if enabled { color } else { color.gamma_multiply(0.4) });
@@ -431,7 +453,7 @@ pub(crate) fn position_size_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, t
     lbl(ui, "W:");
     let rw = crate::widgets::value_field_extent(ui, &mut w, -wlim_u..=wlim_u, suffix, size_w, places, units, side_w).accessible_name(tl!("Width"));
     let link = !app.ui.transform_unlinked;
-    if crate::icons::button(ui, if link { "link" } else { "unlink" }, 22.0, link, tl!("Maintain aspect ratio")).clicked() {
+    if crate::icons::button(ui, if link { "link" } else { "unlink" }, crate::mobile::touch_control_size(ui.ctx(), 22.0), link, tl!("Maintain aspect ratio")).clicked() {
         app.ui.transform_unlinked = link;
     }
     lbl(ui, "H:");
@@ -490,7 +512,7 @@ fn warp_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, w: &Warp) {
     // cylinder keeps them greyed, as the reference does: its handles are its only controls).
     let preset = w.style.is_preset();
     ui.add_enabled_ui(preset, |ui| {
-        let orient = crate::icons::button(ui, "arrow-left-right", 26.0, w.vertical, tl!("Vertical"));
+        let orient = crate::icons::button(ui, "arrow-left-right", crate::mobile::touch_control_size(ui.ctx(), 26.0), w.vertical, tl!("Vertical"));
         orient.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, preset, "Change warp orientation"));
         if orient.clicked()
             && let Some(Some(cur)) = app.ui.transform.as_mut().map(|t| t.warp.as_mut())
@@ -613,7 +635,11 @@ pub(super) fn warp_grid_id(mesh: &BezierMesh) -> &'static str {
 
 /// One of the three Split icons. `on` is the armed tool: the line then follows the pointer.
 fn split_icon(ui: &mut egui::Ui, kind: &str, tip: &str, on: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 22.0);
+    let hit_size = if phone { vec2(target, target) } else { vec2(22.0, 22.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, egui::Sense::click());
+    let rect = egui::Rect::from_center_size(hit_rect.center(), vec2(22.0, 22.0));
     let ink = crate::icons::button_chrome(ui, rect, on, resp.hovered());
     let c = rect.center();
     let stroke = Stroke::new(1.15, ink);
@@ -643,28 +669,32 @@ fn split_icon(ui: &mut egui::Ui, kind: &str, tip: &str, on: bool) -> egui::Respo
 
 /// Warp switch, cancel and commit, kept on the right of the options bar.
 /// `mode_switch`: the Free Transform / Warp switch (not for Content-Aware Scale, which only scales).
-fn transform_actions(app: &mut PhotocraftApp, ui: &mut egui::Ui, warping: bool, mode_switch: bool) {
+fn action_button_size(app: &PhotocraftApp, ui: &egui::Ui) -> f32 {
+    if crate::mobile::active(app, ui.ctx()) { 44.0 } else { 26.0 }
+}
+
+fn transform_actions(app: &mut PhotocraftApp, ui: &mut egui::Ui, warping: bool, mode_switch: bool, button_size: f32) {
     ui.add_space(8.0);
     let commit_tip = if warping {
         crate::i18n::fmt(tl!("Commit warp ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))])
     } else {
         crate::i18n::fmt(tl!("Commit transform ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))])
     };
-    let commit_btn = crate::icons::button(ui, "check", 26.0, false, &commit_tip);
+    let commit_btn = crate::icons::button(ui, "check", button_size, false, &commit_tip);
     let label = "Commit transform";
     commit_btn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!(label)));
     if commit_btn.clicked() {
         commit(app);
     }
     let cancel_tip = if warping { tl!("Cancel warp (Esc)") } else { tl!("Cancel transform (Esc)") };
-    let cancel_btn = crate::icons::button(ui, "ban", 26.0, false, cancel_tip);
+    let cancel_btn = crate::icons::button(ui, "ban", button_size, false, cancel_tip);
     let label = "Cancel transform";
     cancel_btn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!(label)));
     if cancel_btn.clicked() {
         cancel(app);
     }
     if warping {
-        let reset = crate::icons::button(ui, "undo-2", 26.0, false, tl!("Reset"));
+        let reset = crate::icons::button(ui, "undo-2", button_size, false, tl!("Reset"));
         reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Reset warp"));
         if reset.clicked() {
             reset_warp(app);
@@ -674,7 +704,7 @@ fn transform_actions(app: &mut PhotocraftApp, ui: &mut egui::Ui, warping: bool, 
         return;
     }
     crate::widgets::vline(ui, 22.0);
-    let mode = crate::icons::button(ui, "grid-3x3", 26.0, warping, tl!("Switch between free transform and warp modes"));
+    let mode = crate::icons::button(ui, "grid-3x3", button_size, warping, tl!("Switch between free transform and warp modes"));
     mode.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Switch between free transform and warp modes"));
     if mode.clicked() {
         if warping {

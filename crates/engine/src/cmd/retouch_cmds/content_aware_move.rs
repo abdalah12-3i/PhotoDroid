@@ -204,6 +204,8 @@ fn landed_mask(cov: &[f32], area: Rect, inv: &Homography, rect: Rect) -> Vec<boo
 }
 
 fn plan(s: &Session, p: &Value, margin: i32) -> Result<Plan> {
+    super::checked_string(p, "mode", CMD)?;
+    super::checked_bool(p, "sampleAllLayers", CMD)?;
     let mode = match string(p, "mode", "move") {
         "move" => Mode::Move,
         "extend" => Mode::Extend,

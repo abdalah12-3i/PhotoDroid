@@ -84,6 +84,7 @@ pub(crate) use filter_preview::{ensure_filter_preview, filter_channel_preview, f
 pub(crate) use gesture::constrained_polygon_point;
 pub use gesture::{commit_crop, commit_polygon, polygon_cancel_stale, polygon_replaces_selection, polygon_retract};
 pub(crate) use gesture::{finish_gesture, polygon_close_reach, selection_mode};
+pub use gesture::try_commit_crop;
 pub(crate) use navigator::NavigatorCache;
 #[cfg(test)]
 use navigator::navigator_waits_for_drag;
@@ -1681,7 +1682,7 @@ fn draw_default_tool_cursor(app: &mut PhotocraftApp, ui: &mut egui::Ui, input: &
                 pipette_cursor(ui.ctx(), p)
             }
         }
-        t if t.is_brushlike() || t == Tool::QuickSelection => {
+        t if t.is_brushlike() || t == Tool::QuickSelection || t == Tool::SelectionBrush => {
             // Preferences › Cursors: brush tip outline (normal = the 50% contour, or
             // full size), precise crosshair, or the standard pointer.
             use photocraft_engine::prefs::PaintingCursor;
@@ -1692,11 +1693,21 @@ fn draw_default_tool_cursor(app: &mut PhotocraftApp, ui: &mut egui::Ui, input: &
             } else {
                 let painting = app.drag.is_some();
                 let brush = &app.session.tools.brush;
-                let full = (brush.size / 2.0 * xf.zoom).max(1.0);
+                let brush_size = match tool {
+                    Tool::AdjustmentBrush => app.ui.tool_options.adjustment_brush_size,
+                    Tool::SelectionBrush => app.ui.tool_options.selection_brush_size,
+                    _ => brush.size,
+                };
+                let full = (brush_size / 2.0 * xf.zoom).max(1.0);
                 match cur.painting {
                     PaintingCursor::Standard => egui::CursorIcon::Default,
                     PaintingCursor::Precise => crate::tool_cursor::crosshair(painter, p, 6.0, 0.0),
                     _ if painting && cur.show_only_crosshair_while_painting => crate::tool_cursor::crosshair(painter, p, 5.0, 0.0),
+                    _ if tool == Tool::AdjustmentBrush || tool == Tool::SelectionBrush => {
+                        // Dedicated mask/selection brushes own their cursor size, independent of the pixel Brush tip.
+                        let radius = if cur.painting == PaintingCursor::NormalTip { full * 0.5 } else { full };
+                        crate::tool_cursor::circle(painter, p, radius, cur.show_crosshair_in_brush_tip)
+                    }
                     // The Pencil (and the Eraser in Pencil mode): the outline of the
                     // whole pixels its dab fills, on the pixel grid. A round tip is a
                     // disc, a tiny one the whole square (#2662). The Block-mode Eraser:

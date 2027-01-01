@@ -198,6 +198,8 @@ const LINK_W: f32 = 20.0;
 /// sections (Character/Paragraph/Type Options for type, Appearance/Shape for shapes), then Quick
 /// Actions, all with the same collapsible headers (#155).
 pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
+    if crate::mobile::gestures_on(ui.ctx()) { ui.spacing_mut().interact_size.y = 44.0; }
+    let link_w = crate::mobile::touch_control_size(ui.ctx(), LINK_W);
     let mut run: Vec<(String, Value)> = Vec::new();
     if let Some(s) = layer.surface() {
         let bb = frame(layer, app.layer_frame_bounds(layer, s));
@@ -208,13 +210,13 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
             let link_key = egui::Id::unique("layer-props-link");
             let linked = ui.data(|d| d.get_temp::<bool>(link_key)).unwrap_or(true);
             // Two label+field columns with the link toggle between them, filling the panel.
-            let w = ((ui.available_width() - 2.0 * (LABEL_W + LABEL_GAP) - LINK_W - 2.0 * LABEL_GAP) / 2.0).max(36.0);
+            let w = ((ui.available_width() - 2.0 * (LABEL_W + LABEL_GAP) - link_w - 2.0 * LABEL_GAP) / 2.0).max(36.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = LABEL_GAP;
                 if let Some(v) = field(ui, ("w", layer.id.0), ("W", "X"), "Width", (bb[2] - bb[0]) as f32, w, (u, dw, bb[2] - bb[0]), tw) {
                     run.extend(transform_params(layer.id.0, bb, Some(v), None, linked, tw).map(|p| ("edit.transform".to_string(), p)));
                 }
-                if crate::icons::button(ui, if linked { "link" } else { "unlink" }, LINK_W, linked, tl!("Link width and height")).clicked() {
+                if crate::icons::button(ui, if linked { "link" } else { "unlink" }, link_w, linked, tl!("Link width and height")).clicked() {
                     ui.data_mut(|d| d.insert_temp(link_key, !linked));
                 }
                 if let Some(v) = field(ui, ("h", layer.id.0), ("H", "Y"), "Height", (bb[3] - bb[1]) as f32, w, (u, dh, bb[3] - bb[1]), th) {
@@ -227,7 +229,7 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
                 if let Some(v) = field(ui, ("x", layer.id.0), ("X", "W"), "X", bb[0] as f32, w, (u, dw, dw), 0.5) {
                     run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": (v - bb[0] as f32).round() as i32, "dy": 0})));
                 }
-                ui.add_space(LINK_W + LABEL_GAP);
+                ui.add_space(link_w + LABEL_GAP);
                 if let Some(v) = field(ui, ("y", layer.id.0), ("Y", "H"), "Y", bb[1] as f32, w, (u, dh, dh), 0.5) {
                     run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": 0, "dy": (v - bb[1] as f32).round() as i32})));
                 }
@@ -284,11 +286,13 @@ fn align_and_distribute(app: &PhotocraftApp, ui: &mut egui::Ui, run: &mut Vec<(S
             let id = format!("layer.align.{kind}");
             let on = app.session.is_enabled(&id);
             let label = photocraft_engine::commands::find(&id).map_or(kind, |c| c.label);
-            let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), if on { Sense::click() } else { Sense::hover() });
+            let hit_size = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+            let (r, resp) = ui.allocate_exact_size(vec2(hit_size, hit_size), if on { Sense::click() } else { Sense::hover() });
             if resp.hovered() && on {
                 ui.painter().rect_filled(r, t.radius_sm, t.hover);
             }
-            align_glyph(ui, r, kind, if on { t.icon } else { t.text_faint });
+            let glyph_rect = Rect::from_center_size(r.center(), vec2(24.0, 24.0));
+            align_glyph(ui, glyph_rect, kind, if on { t.icon } else { t.text_faint });
             let tip = crate::i18n::fmt(tl!("Align {what}"), &[("what", tl!(&label))]);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &tip));
             if resp.on_hover_text(tip).clicked() {

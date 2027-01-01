@@ -1186,3 +1186,39 @@ fn a_layers_array_sets_every_listed_boards_background_in_one_step() {
     assert!(s.execute("layer.artboard.set", json!({"layers": [a.0]})).is_err());
     assert_eq!(s.active().unwrap().history.entries().len(), n);
 }
+
+#[test]
+fn artboard_commands_reject_malformed_rectangles_and_switches_atomically() {
+    let mut s = session(8);
+    for params in [
+        json!({"rect": [0, 0, "bad", 50]}),
+        json!({"rect": [0, 0, 50]}),
+        json!({"rect": [0, 0, 50, 50, 1]}),
+        json!({"preset": 12}),
+        json!({"name": 4}),
+        json!({"width": "100"}),
+    ] {
+        let before = doc(&s).clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("layer.new.artboard", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s), &before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    let id = s.execute("layer.new.artboard", json!({"rect": [0, 0, 50, 50]})).unwrap()["layer"].as_u64().unwrap();
+    let before = doc(&s).clone();
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"layer": id, "moveContents": "false"}),
+        json!({"layer": id, "preset": 8}),
+        json!({"layer": id, "name": false}),
+    ] {
+        assert!(s.execute("layer.artboard.set", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s), &before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    for params in [json!({"layer": id, "side": 2}), json!({"layer": id, "duplicate": "yes"})] {
+        assert!(s.execute("layer.artboard.addBeside", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s), &before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}

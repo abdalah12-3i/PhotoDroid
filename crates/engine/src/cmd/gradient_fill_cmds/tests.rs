@@ -386,3 +386,17 @@ fn stop_rejects_huge_indices_without_panicking() {
     assert_eq!(midpoints, vec![0.25]);
     assert_eq!(s.active().unwrap().history.past_len(), h + 1);
 }
+
+#[test]
+fn gradient_stop_kind_rejects_wrong_types_without_editing() {
+    let mut s = session(8, "white");
+    s.execute(CREATE, json!({"from": [0, 0], "to": [48, 0], "stops": [[0, "#000000"], [1, "#ffffff"]]})).unwrap();
+    let before = active_fill(&s);
+    let history = s.active().unwrap().history.past_len();
+    for kind in [json!(4), json!("texture"), json!(false)] {
+        let params = json!({"action": "midpoint", "kind": kind, "index": 0, "location": 0.5});
+        assert!(s.execute(STOP, params.clone()).is_err(), "{params}");
+        assert_eq!(active_fill(&s), before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+}

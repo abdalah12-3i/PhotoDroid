@@ -104,6 +104,15 @@ fn quick_selection_add_subtract_undo() {
 }
 
 #[test]
+fn quick_selection_intersect_respects_existing_selection() {
+    let mut s = two_regions(8);
+    s.execute("select.quick", json!({"points": [[20, 50]], "size": 8})).unwrap();
+    s.execute("select.quick", json!({"points": [[100, 50]], "size": 8, "mode": "intersect"})).unwrap();
+    assert!(cov(&s, 10, 50) < 0.5, "left region must be excluded by intersection");
+    assert!(cov(&s, 130, 50) < 0.5, "disjoint regions should have an empty intersection");
+}
+
+#[test]
 fn quick_selection_subtract_from_select_all_and_enhance() {
     let mut s = two_regions(8);
     s.execute("select.all", json!({})).unwrap();
@@ -710,4 +719,72 @@ fn refine_edge_rejects_excessive_scratch_before_changing_selection() {
     let error = s.execute("select.refineEdge", json!({"feather": 1000})).expect_err("scratch limit");
     assert!(error.to_string().contains("not enough memory"), "{error}");
     assert_eq!(s.active().unwrap().doc.selection, before);
+}
+
+
+#[test]
+fn smart_selection_commands_reject_malformed_inputs_without_mutating_document_or_history() {
+    let mut s = two_regions(8);
+    s.execute("select.rect", json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.entries();
+    let invalid = [
+        ("select.quick", json!({"points": [[1, 2], ["bad", 3]]})),
+        ("select.quick", json!({"points": [[1, 2]], "size": "large"})),
+        ("select.quick", json!({"points": [[1, 2]], "mode": "replace-ish"})),
+        ("select.quick", json!({"points": [[1, 2]], "enhanceEdge": 1})),
+        ("select.object", json!({"point": ["x", 2]})),
+        ("select.object", json!({"rect": [1, 2, "wide", 4]})),
+        ("select.object", json!({"point": [1, 2], "mode": "xor"})),
+        ("select.object", json!({"point": [1, 2], "sampleAllLayers": "yes"})),
+        ("select.subject", json!({"mode": "xor"})),
+        ("select.subject", json!({"sampleAllLayers": 0})),
+        ("select.focusArea", json!({"range": 2.0})),
+        ("select.focusArea", json!({"noise": "low"})),
+        ("select.focusArea", json!({"mode": "xor"})),
+    ];
+    for (command, params) in invalid {
+        assert!(s.execute(command, params.clone()).is_err(), "{command}: {params}");
+        assert_eq!(*s.active().unwrap().doc, *before, "{command}: document changed");
+        assert_eq!(s.active().unwrap().history.entries(), history, "{command}: history changed");
+    }
+}
+
+#[test]
+fn smart_selection_accepts_documented_boundary_values_and_negative_object_rectangles() {
+    let mut s = two_regions(8);
+    s.execute("select.quick", json!({"points": [[20, 50]], "size": 1, "mode": "new"})).unwrap();
+    assert!(s.active().unwrap().doc.selection.is_some());
+    s.execute("select.deselect", json!({})).unwrap();
+    s.execute("select.object", json!({"rect": [120, 90, -100, -70], "sampleAllLayers": true})).unwrap();
+    assert!(s.active().unwrap().doc.selection.is_some());
+    s.execute("select.deselect", json!({})).unwrap();
+    s.execute("select.focusArea", json!({"range": 0, "noise": 1, "sampleAllLayers": true})).unwrap();
+}
+
+
+#[test]
+fn select_and_mask_rejects_malformed_options_without_mutating_document_or_history() {
+    let mut s = two_regions(8);
+    s.execute("select.rect", json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.entries();
+    for params in [
+        json!({"radius": "soft"}),
+        json!({"radius": 251}),
+        json!({"smartRadius": "yes"}),
+        json!({"smooth": -1}),
+        json!({"feather": 1001}),
+        json!({"contrast": "high"}),
+        json!({"shiftEdge": 101}),
+        json!({"decontaminate": 1}),
+        json!({"amount": 101}),
+        json!({"output": 7}),
+        json!({"target": "pixels"}),
+        json!({"sampleAllLayers": "all"}),
+    ] {
+        assert!(s.execute("select.refineEdge", params.clone()).is_err(), "{params}");
+        assert_eq!(*s.active().unwrap().doc, *before, "{params}");
+        assert_eq!(s.active().unwrap().history.entries(), history, "{params}");
+    }
 }

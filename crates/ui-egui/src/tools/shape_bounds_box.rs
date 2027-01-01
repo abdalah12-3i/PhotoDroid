@@ -151,14 +151,17 @@ fn hit(app: &PhotocraftApp, p: [f64; 2]) -> Option<[i8; 2]> {
     }
     let (layers, r) = selection(app)?;
     let zoom = zoom(app);
-    let tol = GRAB_PX / zoom;
+    let handle_px = crate::mobile::canvas_hit_radius(app.phone_layout, GRAB_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
+    let edge_px = crate::mobile::canvas_hit_radius(app.phone_layout, EDGE_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
+    let pick_px = crate::mobile::canvas_hit_radius(app.phone_layout, PICK_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS);
+    let tol = handle_px / zoom;
     handles(r)
         .into_iter()
         .map(|(h, at)| (h, (at[0] - p[0]).hypot(at[1] - p[1])))
         .filter(|(_, d)| *d <= tol)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(h, _)| h)
-        .or_else(|| edge_hit(r, p, EDGE_PX / zoom, LINE_PX / zoom).filter(|_| !on_other_shape(app, &layers, p, PICK_PX / zoom)))
+        .or_else(|| edge_hit(r, p, edge_px / zoom, LINE_PX / zoom).filter(|_| !on_other_shape(app, &layers, p, pick_px / zoom)))
 }
 
 /// Whether the topmost shape at document point `p` is one the box doesn't hold, picked as Path

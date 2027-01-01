@@ -502,15 +502,22 @@ fn layer_based(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let id = s.edit("New Layer Based Slice", |doc, _| {
         let id = doc.slices.next_id().ok_or_else(exhausted_id)?;
-        let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let text = |k: &str| -> Result<String> {
+            match p.get(k) {
+                None | Some(Value::Null) => Ok(String::new()),
+                Some(Value::String(value)) => Ok(value.clone()),
+                Some(_) => Err(bad(cmd, format!("`{k}` must be a string"))),
+            }
+        };
+        let (name, url, alt) = (text("name")?, text("url")?, text("alt")?);
         doc.slices.list.push(Slice {
             id,
             origin: SliceOrigin::Layer,
             layer: Some(layer),
             rect,
-            name: text("name"),
-            url: text("url"),
-            alt: text("alt"),
+            name,
+            url,
+            alt,
             ..Default::default()
         });
         Ok(id)
@@ -519,7 +526,11 @@ fn layer_based(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn lock(s: &mut Session, p: &Value) -> Result<Value> {
-    let on = p.get("on").and_then(Value::as_bool).unwrap_or(!s.file_menu.slices_locked);
+    let on = match p.get("on") {
+        None | Some(Value::Null) => !s.file_menu.slices_locked,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad("view.lockSlices", "`on` must be a boolean")),
+    };
     s.file_menu.slices_locked = on;
     Ok(json!({"locked": on}))
 }

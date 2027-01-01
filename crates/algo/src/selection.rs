@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use photocraft_color::PixelFormat;
 use photocraft_geom::{Rect, TILE_SIZE, TileCoord};
-use photocraft_raster::Surface;
+use photocraft_raster::{Cancelled, Interrupt, Surface};
 use serde::{Deserialize, Serialize};
 
 use crate::photo_util::{par_map, par_rows};
@@ -355,17 +355,35 @@ pub fn wand_region_by(
     within: Option<&[f32]>,
     distance: ColorDistance,
 ) -> Option<Region> {
+    wand_region_by_with_interrupt(img, area, seed, tolerance, contiguous, anti_alias, within, distance, &Interrupt::NONE).ok().flatten()
+}
+
+/// Interruptible Magic Wand flood fill / global colour match. Cancellation is checked during
+/// scanline growth and full-resolution fringe reconstruction, not only between stages.
+#[allow(clippy::too_many_arguments)]
+pub fn wand_region_by_with_interrupt(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+    distance: ColorDistance,
+    interrupt: &Interrupt,
+) -> Result<Option<Region>, Cancelled> {
+    interrupt.check()?;
     if !area.contains(seed.0, seed.1) {
-        return None;
+        return Ok(None);
     }
     let (w, h) = (area.width() as usize, area.height() as usize);
     if w.checked_mul(h).is_none_or(|n| n > img.len()) {
-        return None;
+        return Ok(None);
     }
     let within = within.filter(|_| contiguous).filter(|m| m.len() >= w * h);
     let inside = |i: usize| within.is_none_or(|m| m.get(i).is_some_and(|v| *v >= 0.5));
     if !inside((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize) {
-        return None;
+        return Ok(None);
     }
     let target = img[(seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize];
     let tol = (tolerance + 1e-3).floor().max(0.0) as i32;
@@ -377,7 +395,13 @@ pub fn wand_region_by(
     if contiguous {
         // Span fill: fill a run, then scan the rows above and below it for new seeds.
         let mut stack = vec![((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize)];
+        let mut visited = 0usize;
         while let Some((x, y)) = stack.pop() {
+            if visited & 255 == 0 {
+                interrupt.check()?;
+                interrupt.progress((visited as f32 / (w.saturating_mul(h).max(1) as f32)).min(0.45));
+            }
+            visited += 1;
             let row = y * w;
             if marks[row + x] != 0 {
                 continue;
@@ -385,9 +409,11 @@ pub fn wand_region_by(
             let (mut l, mut r) = (x, x);
             while l > 0 && marks[row + l - 1] == 0 && similar(img[row + l - 1]) && inside(row + l - 1) {
                 l -= 1;
+                if l & 1023 == 0 { interrupt.check()?; }
             }
             while r + 1 < w && marks[row + r + 1] == 0 && similar(img[row + r + 1]) && inside(row + r + 1) {
                 r += 1;
+                if r & 1023 == 0 { interrupt.check()?; }
             }
             marks[row + l..=row + r].fill(255);
             (bx0, bx1, by0, by1) = (bx0.min(l), bx1.max(r), by0.min(y), by1.max(y));
@@ -398,6 +424,7 @@ pub fn wand_region_by(
                 let nrow = ny * w;
                 let mut in_run = false;
                 for nx in l..=r {
+                    if nx & 1023 == 0 { interrupt.check()?; }
                     let ok = marks[nrow + nx] == 0 && similar(img[nrow + nx]) && inside(nrow + nx);
                     if ok && !in_run {
                         stack.push((nx, ny));
@@ -409,9 +436,12 @@ pub fn wand_region_by(
     } else {
         let scan = |y: usize, row: &mut [u8]| -> Option<(usize, usize)> {
             let mut span: Option<(usize, usize)> = None;
-            for (x, m) in row.iter_mut().enumerate() {
+            for (x, mark) in row.iter_mut().enumerate() {
+                if x & 4095 == 0 && interrupt.cancelled() {
+                    return None;
+                }
                 if similar(img[y * w + x]) {
-                    *m = 255;
+                    *mark = 255;
                     span = Some(span.map_or((x, x), |(a, _)| (a, x)));
                 }
             }
@@ -424,15 +454,18 @@ pub fn wand_region_by(
         };
         #[cfg(target_arch = "wasm32")]
         let spans: Vec<Option<(usize, usize)>> = marks.chunks_mut(w).enumerate().map(|(y, row)| scan(y, row)).collect();
-        for (y, sp) in spans.iter().enumerate() {
-            if let Some((a, b)) = sp {
+        interrupt.check()?;
+        for (y, span) in spans.iter().enumerate() {
+            if let Some((a, b)) = span {
                 (bx0, bx1, by0, by1) = (bx0.min(*a), bx1.max(*b), by0.min(y), by1.max(y));
             }
         }
     }
+    interrupt.check()?;
     if bx0 == usize::MAX {
-        return None;
+        return Ok(None);
     }
+    interrupt.progress(0.55);
     // One pixel of fringe for anti-aliasing, clamped to the area.
     let pad = anti_alias as usize;
     let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
@@ -441,16 +474,18 @@ pub fn wand_region_by(
     let at = |x: usize, y: usize| marks[y * w + x];
     let mut mask = vec![0u8; bw * (y1 - y0)];
     let fill_row = |yy: usize, out: &mut [u8]| {
+        if interrupt.cancelled() { return; }
         let y = y0 + yy;
-        for (xx, o) in out.iter_mut().enumerate() {
+        for (xx, output) in out.iter_mut().enumerate() {
+            if xx & 1023 == 0 && interrupt.cancelled() { return; }
             let x = x0 + xx;
             let v = at(x, y);
-            *o = v;
+            *output = v;
             // Same rule as `magic_wand`: the region stays fully selected; a pixel just outside
             // it gets a fringe by how far its colour is past the tolerance.
             if anti_alias && v == 0 && touches_region(x, y, w, h, |nx, ny| at(nx, ny) != 0) {
                 let p = img[y * w + x];
-                *o = fringe_coverage((distance.rgb(p, target) - tol) as f32, f32::from(p[3].min(target[3])));
+                *output = fringe_coverage((distance.rgb(p, target) - tol) as f32, f32::from(p[3].min(target[3])));
             }
         }
     };
@@ -461,8 +496,10 @@ pub fn wand_region_by(
     }
     #[cfg(target_arch = "wasm32")]
     mask.chunks_mut(bw).enumerate().for_each(|(yy, row)| fill_row(yy, row));
+    interrupt.check()?;
+    interrupt.progress(1.0);
     let bbox = Rect::new(area.x0 + x0 as i32, area.y0 + y0 as i32, area.x0 + x1 as i32, area.y0 + y1 as i32);
-    Some(Region { bbox, mask })
+    Ok(Some(Region { bbox, mask }))
 }
 
 /// Combines a [`Region`] with the current selection, touching only the region's box (outside it
@@ -704,12 +741,40 @@ pub fn quantize_lab8(lab: [f32; 3]) -> [f32; 3] {
 /// transparent. With `localized` (Localized Color
 /// Clusters: a radius in pixels and the sample positions) coverage also fades with the distance
 /// to the nearest sample, reaching 0 at the radius, so only nearby matching colours are selected.
-pub fn color_range_lab(lab: &[[f32; 4]], w: usize, range: &LabRange, fuzziness: f32, grid8: bool, localized: Option<(f32, &[(f32, f32)])>) -> Vec<f32> {
+pub fn color_range_lab(
+    lab: &[[f32; 4]],
+    w: usize,
+    range: &LabRange,
+    fuzziness: f32,
+    grid8: bool,
+    localized: Option<(f32, &[(f32, f32)])>,
+) -> Vec<f32> {
+    color_range_lab_with_interrupt(lab, w, range, fuzziness, grid8, localized, &Interrupt::NONE).unwrap_or_default()
+}
+
+/// Cancellable Color Range coverage. The scan checks the interrupt at row and chunk boundaries,
+/// allowing large sampled-colour jobs to stop without waiting for the complete canvas pass.
+pub fn color_range_lab_with_interrupt(
+    lab: &[[f32; 4]],
+    w: usize,
+    range: &LabRange,
+    fuzziness: f32,
+    grid8: bool,
+    localized: Option<(f32, &[(f32, f32)])>,
+    interrupt: &Interrupt,
+) -> Result<Vec<f32>, Cancelled> {
+    interrupt.check()?;
     let w = w.max(1);
     let localized = localized.filter(|(_, at)| !at.is_empty());
     let mut out = vec![0.0f32; lab.len()];
-    par_rows(&mut out, w, 1, |y, row| {
-        for (x, m) in row.iter_mut().enumerate() {
+    let fill_row = |y: usize, row: &mut [f32]| -> Result<(), Cancelled> {
+        if y & 7 == 0 {
+            interrupt.check()?;
+        }
+        for (x, coverage_out) in row.iter_mut().enumerate() {
+            if x & 4095 == 0 {
+                interrupt.check()?;
+            }
             let Some(&[l, a, b, alpha]) = lab.get(y * w + x) else { continue };
             if alpha.is_nan() || alpha <= 0.0 {
                 continue;
@@ -723,10 +788,24 @@ pub fn color_range_lab(lab: &[[f32; 4]], w: usize, range: &LabRange, fuzziness: 
                     at.iter().map(|&(sx, sy)| (1.0 - ((px - sx).powi(2) + (py - sy).powi(2)).sqrt() / radius.max(1.0)).clamp(0.0, 1.0)).fold(0.0f32, f32::max);
                 k *= near;
             }
-            *m = k;
+            *coverage_out = k;
         }
-    });
-    out
+        Ok(())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        out.par_chunks_mut(w).enumerate().try_for_each(|(y, row)| fill_row(y, row))?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        for (y, row) in out.chunks_mut(w).enumerate() {
+            fill_row(y, row)?;
+        }
+    }
+    interrupt.check()?;
+    interrupt.progress(1.0);
+    Ok(out)
 }
 
 /// Hue (degrees, 0..360) and chroma (max − min) of an RGB colour.
@@ -847,37 +926,44 @@ pub use marquee::{combine_sparse, combine_surfaces, ellipse_surface};
 /// Grows the selection by `r` pixels.
 /// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn expand(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Expand)
+    expand_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn expand_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Expand, interrupt)
 }
 
 /// Shrinks the selection by `r` pixels.
-/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn contract(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Contract)
+    contract_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn contract_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Contract, interrupt)
 }
 
 /// Select › Modify › Border: a soft band `2r` wide centred on the selection edge, as in
-/// Photoshop. A pixel `D` away (centre to centre) from the nearest pixel on the other side of the
-/// edge is selected `1 − (D − 1) / r`: fully at the edge, fading to nothing `r` pixels out on
-/// either side (measured on Photoshop 27.11, Border 4: 63, 127, 191, 255 | 255, 191, 127, 63
-/// across a straight edge, the same along the inside of a corner). It used to be a hard band
-/// `r` wide.
-/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
+/// Photoshop. A pixel `D` away from the nearest pixel on the other side of the edge is selected
+/// `1 − (D − 1) / r`, fading to nothing `r` pixels out on either side.
 pub fn border(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    morphology::modify(m, w, h, r, morphology::Kind::Border)
+    border_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn border_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    morphology::modify_with_interrupt(m, w, h, r, morphology::Kind::Border, interrupt)
 }
 
-/// Smooth: removes specks and rounds corners (box average of radius `round(r)`, edges
-/// replicated, then re-thresholded). Parallel and independent of the radius (#211).
+/// Smooth: removes specks and rounds corners (box average, then re-thresholded).
 pub fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    crate::selection_blur::smooth(m, w, h, r)
+    smooth_with_interrupt(m, w, h, r, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn smooth_with_interrupt(m: &[f32], w: usize, h: usize, r: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    crate::selection_blur::smooth_with_interrupt(m, w, h, r, interrupt)
 }
 
-/// Feather: Gaussian blur of the mask with sigma = radius, as in Photoshop (kernel truncated at 3σ, zero
-/// beyond the canvas). Parallel, confined to the selection's bounds, and independent of the
-/// radius (#211).
+/// Feather: Gaussian blur of the mask, truncated at 3σ and confined to the selection bounds.
 pub fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
-    crate::selection_blur::feather(m, w, h, radius)
+    feather_with_interrupt(m, w, h, radius, &Interrupt::NONE).unwrap_or_default()
+}
+pub fn feather_with_interrupt(m: &[f32], w: usize, h: usize, radius: f32, interrupt: &Interrupt) -> Result<Vec<f32>, Cancelled> {
+    crate::selection_blur::feather_with_interrupt(m, w, h, radius, interrupt)
 }
 
 /// How far [`feather`] spreads, in pixels (`⌈3σ⌉` with σ = `radius`, 0 when it changes nothing).

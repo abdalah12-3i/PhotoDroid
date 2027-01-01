@@ -93,12 +93,12 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) -> bool {
     ui.label(egui::RichText::new(tl!("Transform Symmetry")).color(Tokens::get(ui.ctx()).text_dim));
     widgets::vline(ui, 22.0);
     let tip = crate::i18n::fmt(tl!("Commit transform ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]);
-    let commit_btn = icons::button(ui, "check", 26.0, false, &tip);
+    let commit_btn = icons::button(ui, "check", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, &tip);
     commit_btn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Commit transform"));
     if commit_btn.clicked() {
         commit(app);
     }
-    let cancel = icons::button(ui, "ban", 26.0, false, tl!("Cancel transform (Esc)"));
+    let cancel = icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Cancel transform (Esc)"));
     cancel.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cancel transform"));
     if cancel.clicked() {
         app.ui.symmetry_transform = None;
@@ -111,7 +111,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) -> bool {
 pub fn cursor(app: &PhotocraftApp, xf: &ViewXform, p: [f64; 2]) -> Option<egui::CursorIcon> {
     let t = app.ui.symmetry_transform.as_ref().filter(|t| app.session.active_index() == Some(t.document))?;
     let size = app.session.active().map(|s| [f64::from(s.doc.size.width), f64::from(s.doc.size.height)]).unwrap_or([1.0, 1.0]);
-    let tol = 8.0 / f64::from(xf.zoom.max(0.001));
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 8.0, 20.0) / f64::from(xf.zoom.max(0.001));
     let distance = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
     Some(match t.gesture {
         Some(Gesture::Move { .. }) => egui::CursorIcon::Move,
@@ -244,10 +244,10 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
         return true;
     };
     let size = app.session.active().map(|s| [f64::from(s.doc.size.width), f64::from(s.doc.size.height)]).unwrap_or([1.0, 1.0]);
+    let tol = crate::mobile::canvas_hit_radius(app.phone_layout, 8.0, 20.0) / f64::from(xf.zoom.max(0.001));
     let Some(t) = &mut app.ui.symmetry_transform else {
         return false;
     };
-    let tol = 8.0 / f64::from(xf.zoom.max(0.001));
     let distance = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
     match ev {
         ToolEvent::Down { x, y, .. } => {

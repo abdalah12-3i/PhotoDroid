@@ -1,5 +1,51 @@
 use super::*;
 
+/// Layers to Files validates option types before reading the document or writing outputs.
+#[test]
+fn layers_to_files_rejects_malformed_options_before_writing() {
+    let s = Session::new();
+    for (key, value) in [
+        ("format", json!(42)),
+        ("trim", json!("yes")),
+        ("visibleOnly", json!(0)),
+        ("prefix", json!(false)),
+    ] {
+        let mut wrote = false;
+        let mut params = json!({});
+        params[key] = value;
+        let error = export_layers_report_with(&s, &params, |_, _| {
+            wrote = true;
+            Ok(())
+        }).unwrap_err();
+        assert!(error.to_string().contains(key), "{key}: {error}");
+        assert!(!wrote, "{key}: invalid options must be rejected before output");
+    }
+}
+
+/// Save quality is optional, but a supplied nonnumeric/nonfinite value must not be silently dropped.
+#[test]
+fn save_options_reject_malformed_quality_values() {
+    let s = Session::new();
+    for value in [json!("high"), json!(true), json!([])] {
+        let error = SaveOpts::from_params(&s, &json!({"quality": value}), "file.saveACopy").unwrap_err();
+        assert!(error.to_string().contains("quality"), "{error}");
+    }
+    assert_eq!(SaveOpts::from_params(&s, &json!({}), "file.saveACopy").unwrap().quality, None);
+    assert_eq!(SaveOpts::from_params(&s, &json!({"quality": 8.5}), "file.saveACopy").unwrap().quality, Some(8.5));
+}
+
+/// A malformed TIFF Layers checkbox is an error, not a silent fallback to flattened TIFF.
+#[test]
+fn save_options_reject_malformed_tiff_layers_checkbox() {
+    let s = Session::new();
+    for value in [json!("true"), json!(1), json!([])] {
+        let error = SaveOpts::from_params(&s, &json!({"tiffLayers": value}), "file.saveACopy").unwrap_err();
+        assert!(error.to_string().contains("tiffLayers"), "{error}");
+    }
+    assert!(!SaveOpts::from_params(&s, &json!({}), "file.saveACopy").unwrap().tiff_layers);
+    assert!(SaveOpts::from_params(&s, &json!({"tiffLayers": true}), "file.saveACopy").unwrap().tiff_layers);
+}
+
 // Named Batch action regression adapted from #7170 by @HirthikBalaji.
 /// Named action lookup retains the original #7170 behavior while rejecting recursive Batch calls.
 #[test]
@@ -2696,6 +2742,124 @@ fn trimming_an_empty_layer_keeps_a_valid_nonzero_canvas() {
 }
 
 #[test]
+fn image_processor_rejects_malformed_options_before_creating_output() {
+    let dir = tmp("image-processor-strict-options");
+    let input = join(&dir, "in");
+    std::fs::create_dir_all(&input).unwrap();
+    let _image = png(&input, "source.png", 12, 8, "#336699");
+    let cases = [
+        json!({"format": 7}),
+        json!({"format": ""}),
+        json!({"format": "gif"}),
+        json!({"width": "large"}),
+        json!({"width": -1}),
+        json!({"height": -1}),
+        json!({"height": 1e100}),
+        json!({"convertToSrgb": "yes"}),
+        json!({"quality": -1}),
+        json!({"quality": 13}),
+        json!({"quality": "high"}),
+    ];
+    for (index, options) in cases.into_iter().enumerate() {
+        let output = join(&dir, &format!("must-not-exist-{index}"));
+        let mut params = json!({"input": input, "output": output, "format": "png"});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let error = Session::new().execute("file.scripts.imageProcessor", params).unwrap_err().to_string();
+        assert!(!error.is_empty(), "{index}: malformed options must return an actionable error");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: invalid settings must fail before processing");
+    }
+    // The Image Processor dialog uses 0×0 to mean no resize bounds.
+    let output = join(&dir, "zero-means-unset");
+    let result = Session::new().execute("file.scripts.imageProcessor", json!({
+        "input": input, "output": output, "format": "png", "width": 0, "height": 0
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
+    // Explicit null quality keeps the same optional/default behavior as SaveOpts.
+    let output = join(&dir, "null-quality");
+    let result = Session::new().execute("file.scripts.imageProcessor", json!({
+        "input": input, "output": output, "format": "png", "quality": null
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
+}
+
+#[test]
+fn file_automation_rejects_malformed_fit_mode_statistics_and_stack_options() {
+    let dir = tmp("strict-file-automation-options");
+    let input = join(&dir, "input");
+    std::fs::create_dir_all(&input).unwrap();
+    let image = png(&input, "source.png", 12, 8, "#336699");
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 24, "height": 16})).unwrap();
+    let original = (doc(&s).size.width, doc(&s).size.height);
+    for options in [
+        json!({"width": "wide"}),
+        json!({"height": 0}),
+        json!({"dontEnlarge": "no"}),
+        json!({"resample": 9}),
+    ] {
+        let error = s.execute("file.automate.fitImage", options).unwrap_err().to_string();
+        assert!(error.contains("file.automate.fitImage"), "{error}");
+        assert_eq!((doc(&s).size.width, doc(&s).size.height), original);
+    }
+    for options in [
+        json!({"to": "rgb", "from": 9}),
+        json!({"to": "rgb", "from": "unknown-mode"}),
+        json!({"to": "rgb", "from": ["rgb", false]}),
+    ] {
+        let mut params = json!({"to": "rgb"});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.automate.conditionalModeChange", params).is_err());
+        assert_eq!(doc(&s).mode, photocraft_doc::ColorMode::Rgb);
+    }
+    for options in [
+        json!({"mode": 8}),
+        json!({"align": "yes"}),
+    ] {
+        let mut params = json!({"input": [image.clone()]});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.scripts.statistics", params).is_err());
+        assert_eq!(s.documents().len(), 1, "invalid statistics settings must fail before loading a stack");
+    }
+    for options in [
+        json!({"align": "yes"}),
+        json!({"createSmartObject": 1}),
+    ] {
+        let mut params = json!({"paths": [image.clone()]});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(s.execute("file.scripts.loadFilesIntoStack", params).is_err());
+        assert_eq!(s.documents().len(), 1, "invalid stack settings must fail before adding a document");
+    }
+}
+
+#[test]
+fn batch_rejects_malformed_format_and_empty_output_before_writing() {
+    let dir = tmp("batch-strict-format-output");
+    let input_dir = join(&dir, "in");
+    std::fs::create_dir_all(&input_dir).unwrap();
+    let input = png(&input_dir, "source.png", 8, 6, "#336699");
+    for (index, options) in [
+        json!({"format": 42}),
+        json!({"format": ""}),
+        json!({"format": "."}),
+        json!({"quality": -1}),
+        json!({"quality": 13}),
+        json!({"output": ""}),
+    ].into_iter().enumerate() {
+        let output = join(&dir, &format!("out-{index}"));
+        let mut params = json!({"input": [input.clone()], "output": output, "format": "png", "steps": []});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(Session::new().execute("file.automate.batch", params).is_err(), "{index}");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: no output should be created");
+    }
+    // A leading dot and uppercase extension are normalized consistently.
+    let output = join(&dir, "normalized");
+    let result = Session::new().execute("file.automate.batch", json!({
+        "input": [input], "output": output, "format": ".PNG", "steps": []
+    })).unwrap();
+    assert_eq!(result["errors"], json!([]), "{result}");
+}
+
+#[test]
 fn load_files_into_stack_and_image_processor_and_batch() {
     let dir = tmp("batch");
     let input = join(&dir, "in");
@@ -3121,6 +3285,9 @@ fn selected_cube_validation_is_explicit_and_never_mutates_the_document() {
         json!({"layers": [a, "oops"]}),
         json!({"layers": [u64::MAX]}),
         json!({"layers": [raster]}),
+        json!({"title": 7}),
+        json!({"path": ""}),
+        json!({"path": 42}),
     ] {
         assert!(s.execute("file.export.colorLookupTables", params.clone()).is_err(), "{params}");
         assert_eq!(s.active().unwrap().revision, rev, "{params}: export must be read-only");

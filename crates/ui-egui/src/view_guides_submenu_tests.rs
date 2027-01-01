@@ -35,6 +35,41 @@ fn vertical(app: &PhotocraftApp) -> Vec<f64> {
 }
 
 #[test]
+fn view_overlay_toggles_reject_malformed_parameters_without_mutating_state() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    for id in ["view.rulers", "view.show.grid", "view.show.guides", "view.snap", "view.lockGuides"] {
+        let before = (
+            app.ui.extras.rulers,
+            app.ui.extras.grid,
+            app.ui.extras.guides,
+            app.ui.extras.snap,
+            app.ui.extras.lock_guides,
+            app.ui.view.extras,
+        );
+        for params in [json!("bad"), json!({"on": "yes"}), json!({"on": 1}), json!({"on": []})] {
+            assert!(crate::menus::invoke(&mut app, &ctx, id, params).is_err(), "{id}");
+            assert_eq!(
+                (
+                    app.ui.extras.rulers,
+                    app.ui.extras.grid,
+                    app.ui.extras.guides,
+                    app.ui.extras.snap,
+                    app.ui.extras.lock_guides,
+                    app.ui.view.extras,
+                ),
+                before,
+                "{id} changed after invalid input"
+            );
+        }
+    }
+    crate::menus::invoke(&mut app, &ctx, "view.lockGuides", json!({"on": true})).unwrap();
+    assert!(app.ui.extras.lock_guides);
+    crate::menus::invoke(&mut app, &ctx, "view.lockGuides", json!({"on": false})).unwrap();
+    assert!(!app.ui.extras.lock_guides);
+}
+
+#[test]
 fn guides_submenu_lists_the_nine_rows_in_order() {
     let app = app();
     let path = vec!["View".to_string(), "Guides".to_string()];

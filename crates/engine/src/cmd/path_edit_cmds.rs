@@ -332,6 +332,8 @@ mod tests {
         assert_eq!(s.active().unwrap().history.undo_label(), Some("Drag Anchor Points"));
         assert!(s.undo());
         assert_eq!(work(&s), before);
+        assert!(s.redo());
+        assert_eq!(work(&s).subpaths[0].knots[1].anchor, photocraft_geom::Point::new(65.0, 7.0));
     }
 
     #[test]
@@ -361,6 +363,10 @@ mod tests {
         assert!(k.smooth && k.in_ctrl != k.anchor && k.out_ctrl != k.anchor, "{k:?}");
         s.execute("path.convertPoint", json!({"subpath": 0, "knot": 1, "curvature": true})).unwrap();
         assert_eq!(work(&s), before);
+        assert!(s.undo());
+        assert_ne!(work(&s), before, "undo restores the first conversion");
+        assert!(s.redo());
+        assert_eq!(work(&s), before, "redo restores the second conversion");
         assert!(s.execute("path.convertPoint", json!({"subpath": 0, "knot": 9, "curvature": true})).is_err());
     }
 

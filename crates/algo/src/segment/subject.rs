@@ -62,9 +62,12 @@ pub fn select_subject_with(sampler: &dyn Sampler, canvas: Rect, ctl: &Interrupt)
     }
     let step = super::scale_for(canvas, WORK_PX);
     let img = sampler.rgb_scaled(canvas, step);
+    ctl.check()?;
+    ctl.progress(0.08);
     let (w, h) = (img.w, img.h);
     let sal = saliency(&img);
     ctl.check()?;
+    ctl.progress(0.30);
     let t = otsu(&sal).clamp(0.15, 0.85);
     let mut trimap = vec![PR_BG; w * h];
     let mut any_fg = false;
@@ -86,6 +89,7 @@ pub fn select_subject_with(sampler: &dyn Sampler, canvas: Rect, ctl: &Interrupt)
         return Ok(None);
     }
     let Some((fg, bg)) = grabcut::grabcut_with(&img, &mut trimap, 6, ctl)? else { return Ok(None) };
+    ctl.progress(0.58);
     let low: Vec<bool> = trimap.iter().map(|v| *v == PR_FG || *v == grabcut::FG).collect();
     let low = keep_main_and_nearby(&low, w, h);
     if !low.iter().any(|v| *v) {
@@ -93,8 +97,13 @@ pub fn select_subject_with(sampler: &dyn Sampler, canvas: Rect, ctl: &Interrupt)
     }
     let (low, fg, bg) = backdrop_pass(&img, &low, ctl)?.unwrap_or((low, fg, bg));
     ctl.check()?;
+    ctl.progress(0.82);
     let low = super::fill_holes_by_model(&low, &img, &fg, &bg, 0.002, 0.05);
-    super::finish_region_with(sampler, canvas, step, &low, w, h, Some((&fg, &bg)), ctl)
+    ctl.check()?;
+    ctl.progress(0.90);
+    let result = super::finish_region_with(sampler, canvas, step, &low, w, h, Some((&fg, &bg)), ctl)?;
+    ctl.progress(1.0);
+    Ok(result)
 }
 
 /// Step 5: GrabCut again with a background model that only knows the backdrop. A colour model

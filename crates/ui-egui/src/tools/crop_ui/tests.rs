@@ -2002,3 +2002,18 @@ fn info_size_returns_to_the_selection_after_cancel_or_commit() {
     ensure_frame(&mut app);
     assert_eq!(info_size(&app), None);
 }
+
+
+/// Finger-sized crop handles use a 44-point reach on phones without changing desktop precision.
+#[test]
+fn crop_handle_tolerance_is_touch_sized_on_phone_and_precise_on_desktop() {
+    let mut app = app(SampleType::U8);
+    let zoom = f64::from(app.point_zoom()).max(0.01);
+
+    app.phone_layout = false;
+    assert!((tolerance(&app) - 8.0 / zoom).abs() < 1e-9);
+
+    app.phone_layout = true;
+    assert!((tolerance(&app) - crate::mobile::PHONE_CANVAS_HANDLE_RADIUS / zoom).abs() < 1e-9);
+    assert!((tolerance(&app) * zoom - 22.0).abs() < 1e-9);
+}

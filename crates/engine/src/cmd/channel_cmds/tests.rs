@@ -995,6 +995,26 @@ fn apply_image_and_calculations_fail_gracefully_never_panic() {
 }
 
 #[test]
+fn apply_image_and_calculations_reject_malformed_options_and_source_specs() {
+    let mut s = session();
+    for (cmd, params) in [
+        ("image.applyImage", json!({"opacity": "50"})),
+        ("image.applyImage", json!({"preserveTransparency": "true"})),
+        ("image.applyImage", json!({"source": "active"})),
+        ("image.applyImage", json!({"mask": "alpha"})),
+        ("image.calculations", json!({"opacity": "50"})),
+        ("image.calculations", json!({"source1": "active"})),
+        ("image.calculations", json!({"source2": 7})),
+        ("image.calculations", json!({"result": 7})),
+        ("image.calculations", json!({"name": 7})),
+    ] {
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}
+
+#[test]
 fn channel_target_layer_mask_and_vector_mask() {
     let mut s = session();
     // Initially the layer has no mask: targeting mask or vectorMask fails.
@@ -1255,4 +1275,47 @@ fn merge_channels_waits_for_three_grayscale_documents() {
     assert!(s.is_enabled("channel.merge"));
     s.execute("channel.merge", json!({"mode": "lab"})).unwrap();
     assert_eq!(s.documents().len(), 2, "the three of one size merged; the other is left");
+#[test]
+fn channel_creation_visibility_and_apply_image_reject_malformed_options() {
+    let mut s = session();
+    for params in [
+        json!({"fill": "mystery"}),
+        json!({"fill": 2}),
+        json!({"name": 7}),
+        json!({"indicates": "unknown"}),
+        json!({"indicates": 1}),
+        json!({"opacity": "80"}),
+    ] {
+        let before = doc(&s).clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("channel.new", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s), &before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    for params in [
+        json!({"solidity": "80"}),
+        json!({"fromSelection": "true"}),
+        json!({"name": []}),
+    ] {
+        let before = doc(&s).clone();
+        let history = s.active().unwrap().history.past_len();
+        assert!(s.execute("channel.newSpot", params.clone()).is_err(), "{params}");
+        assert_eq!(doc(&s), &before);
+        assert_eq!(s.active().unwrap().history.past_len(), history);
+    }
+    s.execute("channel.new", json!({})).unwrap();
+    let before = s.active().unwrap().channel_view.clone();
+    assert!(s.execute("channel.setVisible", json!({"channel": "composite", "visible": "false"})).is_err());
+    assert_eq!(s.active().unwrap().channel_view, before);
+    for params in [
+        json!({"blending": 7}),
+        json!({"scale": "1.5"}),
+        json!({"scale": 3}),
+        json!({"offset": "10"}),
+        json!({"offset": 300}),
+    ] {
+        assert!(refs::Blending::parse(&params).is_err(), "{params}");
+    }
+}
+
 }

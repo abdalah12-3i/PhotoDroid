@@ -69,11 +69,11 @@ fn paste_centers_clipboard_bounds_near_coordinate_limits() {
             source: None,
             board: None,
         };
-        let (dx, dy) = paste_offset(&clip, DocId(1), Rect::new(0, 0, 20, 20), &json!({}), false);
+        let (dx, dy) = paste_offset(&clip, DocId(1), Rect::new(0, 0, 20, 20), &json!({}), false).unwrap();
         assert_eq!(i64::from(origin) + i64::from(dx), 9);
         assert_eq!(i64::from(origin) + i64::from(dy), 9);
         let clip = Clip { bounds: Rect::new(0, 0, 2, 2), ..clip };
-        let (dx, dy) = paste_offset(&clip, DocId(1), Rect::from_xywh(origin, origin, 20, 20), &json!({}), false);
+        let (dx, dy) = paste_offset(&clip, DocId(1), Rect::from_xywh(origin, origin, 20, 20), &json!({}), false).unwrap();
         assert_eq!(dx, origin + 9);
         assert_eq!(dy, origin + 9);
     }
@@ -317,19 +317,25 @@ fn paste_offset_clamp_survives_extreme_coordinates() {
         source: None,
         board: None,
     };
-    let (dx, dy) = paste_offset(&clip, DocId(1), Rect::new(i32::MIN, i32::MIN, i32::MIN + 4, i32::MIN + 4), &json!({}), false);
+    let (dx, dy) = paste_offset(&clip, DocId(1), Rect::new(i32::MIN, i32::MIN, i32::MIN + 4, i32::MIN + 4), &json!({}), false).unwrap();
     assert_eq!((dx, dy), (i32::MIN, i32::MIN), "an unrepresentable shift saturates instead of wrapping");
 }
 
 #[test]
-fn paste_with_malformed_center_does_not_panic() {
-    // A short/empty `center` array must not panic (Rule 9) — it falls back to the canvas centre.
+fn paste_rejects_malformed_center_and_clamp_options_without_editing() {
     let mut s = session();
     s.execute("select.rect", json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
     s.execute("edit.copy", json!({})).unwrap();
-    for center in [json!([5]), json!([]), json!("nope"), json!([1, 2, 3])] {
-        // Fresh clipboard each time is unnecessary; copy persists. Must return Ok, never panic.
-        assert!(s.execute("edit.paste", json!({ "center": center })).is_ok(), "center={center}");
+    let history = s.active().unwrap().history.past_len();
+    for params in [
+        json!({"center": [5]}),
+        json!({"center": []}),
+        json!({"center": "nope"}),
+        json!({"center": [1, 2, 3]}),
+        json!({"clampToCanvas": "false"}),
+    ] {
+        assert!(s.execute("edit.paste", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{params}");
     }
 }
 
@@ -1210,6 +1216,9 @@ fn guides_are_undoable() {
     s.execute("view.clearGuides", json!({})).unwrap();
     assert!(s.active().unwrap().doc.guides.vertical.is_empty());
     assert!(s.execute("view.moveGuide", json!({"orientation": "vertical", "index": 3, "position": 1})).is_err());
+    assert!(s.execute("view.newGuide", json!({"orientation": 7, "position": 10})).is_err());
+    assert!(s.execute("view.newGuide", json!({"orientation": "diagonal", "position": 10})).is_err());
+    assert!(s.execute("view.moveGuide", json!({"orientation": "vertical", "index": "0", "position": 10})).is_err());
 }
 
 /// #5034: Move Guide turns a guide with `toOrientation` (⌥ while dragging it), in one undo

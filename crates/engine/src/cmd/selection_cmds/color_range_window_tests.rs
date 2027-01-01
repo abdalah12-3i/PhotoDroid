@@ -209,3 +209,44 @@ fn cropped_samples_match_full_composite_with_translucent_layers_and_active_layer
         assert_eq!(sel::mask_from_surface(s.active().unwrap().doc.selection.as_ref(), s.active().unwrap().doc.bounds()), expected);
     }
 }
+
+#[test]
+fn color_range_rejects_malformed_control_values_at_the_command_boundary() {
+    for params in [
+        json!({"invert": "yes"}),
+        json!({"detectFaces": 1}),
+        json!({"sampleAllLayers": null}),
+        json!({"localized": "true"}),
+        json!({"mode": "union"}),
+        json!({"mode": 2}),
+        json!({"fuzziness": -0.1}),
+        json!({"fuzziness": 200.1}),
+        json!({"fuzziness": "40"}),
+        json!({"range": 100.1}),
+        json!({"range": -1}),
+        json!({"range": "near"}),
+        json!({"points": {}}),
+        json!({"subtractPoints": "invalid"}),
+    ] {
+        let mut s = fixture(SampleType::U8, false);
+        let before = s.active().unwrap().history.past_len();
+        assert!(s.execute("select.colorRange", params.clone()).is_err(), "must reject {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), before, "rejected input must not create history: {params}");
+        assert!(s.active().unwrap().doc.selection.is_none(), "rejected input must not change selection: {params}");
+    }
+}
+
+#[test]
+fn color_range_accepts_documented_control_boundaries() {
+    let mut sampled = fixture(SampleType::U8, false);
+    sampled.execute("select.colorRange", json!({
+        "select": "sampledColors", "points": [[10, 15]], "fuzziness": 200.0,
+        "localized": true, "range": 100.0, "mode": "replace", "invert": false
+    })).unwrap();
+
+    let mut tonal = fixture(SampleType::U8, false);
+    tonal.execute("select.colorRange", json!({
+        "select": "midtones", "fuzziness": 100.0, "tonalRange": [0.0, 255.0],
+        "sampleAllLayers": true, "mode": "intersect"
+    })).unwrap();
+}

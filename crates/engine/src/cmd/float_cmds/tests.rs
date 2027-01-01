@@ -551,3 +551,20 @@ fn nudging_away_and_back_keeps_the_moved_pixels_selection() {
     assert_eq!(st.doc.selection.as_ref().map(|s| s.content_bounds()), Some(Rect::new(2, 2, 42, 42)), "a click keeps the marquee");
     assert_eq!(st.history.past_len(), steps, "and adds no step");
 }
+
+#[test]
+fn float_rejects_wrong_copy_and_step_name_types_without_creating_a_piece() {
+    for params in [
+        json!({"copy": "yes"}),
+        json!({"stepName": 42}),
+        json!({"stepName": ""}),
+        json!({"stepName": "x".repeat(65)}),
+    ] {
+        let (mut s, id) = session();
+        let before = s.active().unwrap().doc.clone();
+        assert!(s.execute("select.float", params.clone()).is_err(), "{params}");
+        assert_eq!(s.active().unwrap().doc, before);
+        assert!(s.active().unwrap().floating.is_none());
+        assert_eq!(alpha(&s.active().unwrap().doc, id, 15, 15), 1.0);
+    }
+}

@@ -31,12 +31,20 @@ pub fn handles(id: &str) -> bool {
 }
 
 /// Toggle the Timeline panel.
-pub fn menu(app: &mut PhotocraftApp, id: &str, _params: &Value) -> Option<Result<Value, String>> {
-    if id == "window.panel.timeline" {
-        app.ui.timeline.open = !app.ui.timeline.open;
-        return Some(Ok(json!({ "open": app.ui.timeline.open })));
+pub fn menu(app: &mut PhotocraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if id != "window.panel.timeline" {
+        return None;
     }
-    None
+    if !params.is_null() && !params.is_object() {
+        return Some(Err("params must be an object".into()));
+    }
+    let open = match params.get("show") {
+        None | Some(Value::Null) => !app.ui.timeline.open,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Some(Err("show must be a boolean".into())),
+    };
+    app.ui.timeline.open = open;
+    Some(Ok(json!({ "open": app.ui.timeline.open })))
 }
 
 /// Render the Timeline panel.
@@ -142,7 +150,11 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
         app.ui.timeline.last_time = ctx.input(|i| i.time);
     }
     if let Some((cmd, p)) = act {
-        let _ = app.run(cmd, p);
+        if let Err(error) = app.run(cmd, p) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+            app.ui.timeline.playing = false;
+        }
     }
     // Playback: auto-advance the playhead at the frame rate (loops).
     if app.ui.timeline.playing {
@@ -152,7 +164,11 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
             if now - app.ui.timeline.last_time >= period {
                 app.ui.timeline.last_time = now;
                 let next = (t.current + 1) % t.duration.max(1);
-                let _ = app.run("timeline.setFrame", json!({ "frame": next as u64 }));
+                if let Err(error) = app.run("timeline.setFrame", json!({ "frame": next as u64 })) {
+                    app.ui.status = error;
+                    app.ui.status_error = true;
+                    app.ui.timeline.playing = false;
+                }
             }
             ctx.request_repaint();
         } else {
@@ -165,6 +181,19 @@ pub fn windows(app: &mut PhotocraftApp, ctx: &egui::Context) {
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn timeline_panel_visibility_rejects_malformed_parameters() {
+        let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+        for params in [json!("bad"), json!({"show": "yes"}), json!({"show": 1})] {
+            assert!(menu(&mut app, "window.panel.timeline", &params).unwrap().is_err());
+            assert!(!app.ui.timeline.open);
+        }
+        menu(&mut app, "window.panel.timeline", &json!({"show": true})).unwrap().unwrap();
+        assert!(app.ui.timeline.open);
+        menu(&mut app, "window.panel.timeline", &json!({"show": false})).unwrap().unwrap();
+        assert!(!app.ui.timeline.open);
+    }
 
     #[test]
     fn stop_step_and_scrub_pause_playback_and_second_stop_rewinds() {

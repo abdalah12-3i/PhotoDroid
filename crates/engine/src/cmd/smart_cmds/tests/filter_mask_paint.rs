@@ -228,3 +228,24 @@ fn blurring_the_filter_mask_feathers_it() {
         assert_eq!(s.active().unwrap().history.past_len(), steps + 1, "depth {depth}: one step");
     }
 }
+
+#[test]
+fn smart_filter_visibility_params_and_blending_reject_wrong_types_atomically() {
+    let mut s = session(8);
+    paint(&mut s);
+    convert(&mut s);
+    s.execute("filter.blur.gaussianBlur", json!({"radius": 3})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let history = s.active().unwrap().history.past_len();
+    for (cmd, params) in [
+        ("layer.smartFilter.setVisible", json!({"visible": "false"})),
+        ("layer.smartFilter.setParams", json!({"params": {"radius": 5}, "replace": "true"})),
+        ("layer.smartFilter.setParams", json!({"params": [5]})),
+        ("layer.smartFilter.blendingOptions", json!({"blend": 7})),
+        ("layer.smartFilter.blendingOptions", json!({"opacity": "50"})),
+    ] {
+        assert!(s.execute(cmd, params.clone()).is_err(), "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().doc, before, "{cmd}: {params}");
+        assert_eq!(s.active().unwrap().history.past_len(), history, "{cmd}: {params}");
+    }
+}

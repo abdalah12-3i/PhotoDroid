@@ -8,6 +8,7 @@
 //! edge.
 
 use photocraft_geom::Rect;
+use photocraft_raster::Interrupt;
 
 use super::{Region, Sampler, clean_mask};
 use crate::matting::{box_mean, guided_filter_color};
@@ -38,26 +39,55 @@ pub fn sharpness(img: &super::RgbImage, noise: f32) -> Vec<f32> {
     e.iter().map(|v| ((v / p99.max(1e-6)).min(1.0) - floor).max(0.0) / (1.0 - floor).max(1e-3)).collect()
 }
 
-/// Focus Area selection over `canvas`.
+/// Focus Area selection over `canvas` using the default working-resolution budget.
 pub fn focus_area(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32) -> Option<Region> {
-    if canvas.width() < 4 || canvas.height() < 4 {
+    focus_area_with_budget(sampler, canvas, range, noise, WORK_PX)
+}
+
+/// Focus Area selection with an explicit working-resolution budget.
+///
+/// Keeping the analysis copy bounded is important on 32-bit mobile devices: the returned mask is
+/// still full-resolution, but the intermediate sharpness, guided-filter and saliency buffers scale
+/// with this budget. Budgets below 1,024 pixels are raised to avoid degenerate analysis.
+pub fn focus_area_with_budget(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32, work_px: usize) -> Option<Region> {
+    focus_area_with_interrupt(sampler, canvas, range, noise, work_px, &Interrupt::NONE)
+}
+
+/// Interruptible Focus Area analysis. Cancellation is checked between the large processing stages
+/// and before the full-resolution mask is returned.
+pub fn focus_area_with_interrupt(
+    sampler: &dyn Sampler,
+    canvas: Rect,
+    range: f32,
+    noise: f32,
+    work_px: usize,
+    interrupt: &Interrupt,
+) -> Option<Region> {
+    if interrupt.cancelled() || canvas.width() < 4 || canvas.height() < 4 {
         return None;
     }
-    let step = super::scale_for(canvas, WORK_PX);
+    let step = super::scale_for(canvas, work_px.max(1_024));
     let img = sampler.rgb_scaled(canvas, step);
+    if interrupt.cancelled() { return None; }
+    interrupt.progress(0.08);
     let (w, h) = (img.w, img.h);
     let s = sharpness(&img, noise);
+    if interrupt.cancelled() { return None; }
+    interrupt.progress(0.38);
     let t = 0.05 + 0.9 * (1.0 - range.clamp(0.0, 1.0)).powi(2);
     let bin: Vec<f32> = s.iter().map(|v| if *v >= t { 1.0 } else { 0.0 }).collect();
     let r = (w.min(h) / 50).max(2);
     let smooth = guided_filter_color(&img, &bin, r, 1e-2);
+    if interrupt.cancelled() { return None; }
+    interrupt.progress(0.70);
     let mask: Vec<bool> = smooth.iter().map(|v| *v >= 0.5).collect();
     let mask = clean_mask(&mask, w, h, 0.05, 0.02);
-    if !mask.iter().any(|v| *v) {
+    if interrupt.cancelled() || !mask.iter().any(|v| *v) {
         return None;
     }
     // Soft upsampling: bilinear field, steepened to about a working pixel of transition.
     let field: Vec<f32> = mask.iter().zip(&smooth).map(|(m, v)| if *m { v.clamp(0.5, 1.0) } else { v.clamp(0.0, 0.5) }).collect();
+    interrupt.progress(0.80);
     let (fw, fh) = (canvas.width() as usize, canvas.height() as usize);
     let st = step as f32;
     let mut out = vec![0u8; fw * fh];
@@ -78,9 +108,21 @@ pub fn focus_area(sampler: &dyn Sampler, canvas: Rect, range: f32, noise: f32) -
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
-        out.par_chunks_mut(fw).enumerate().for_each(|(y, o)| row(y, o));
+        out.par_chunks_mut(fw).enumerate().for_each(|(y, o)| {
+            if !interrupt.cancelled() {
+                row(y, o);
+            }
+        });
     }
     #[cfg(target_arch = "wasm32")]
-    out.chunks_mut(fw).enumerate().for_each(|(y, o)| row(y, o));
+    out.chunks_mut(fw).enumerate().for_each(|(y, o)| {
+        if !interrupt.cancelled() {
+            row(y, o);
+        }
+    });
+    if interrupt.cancelled() {
+        return None;
+    }
+    interrupt.progress(1.0);
     super::trim_region(Region { bbox: canvas, mask: out })
 }

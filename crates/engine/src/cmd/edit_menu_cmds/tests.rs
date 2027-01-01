@@ -88,6 +88,9 @@ fn fade_with_blend_mode_and_invalidation() {
     s.execute("document.inspect", json!({})).unwrap();
     assert!(s.is_enabled("edit.fade"));
     assert!(s.execute("edit.fade", json!({"mode": "nonsense"})).is_err());
+    assert!(s.execute("edit.fade", json!({"mode": 42})).is_err());
+    assert!(s.execute("edit.fade", json!({"opacity": "25"})).is_err());
+    s.execute("edit.fade", json!({"opacity": 101})).unwrap(); // numeric values retain the documented clamp
 }
 
 #[test]
@@ -503,9 +506,21 @@ fn content_aware_fill_takes_the_workspace_edits() {
     assert!((1450..1600).contains(&count(&p.source)), "a 20 px brush along 60 px: {}", count(&p.source));
     for bad in [
         json!({"samplingStrokes": [{"mode": "paint", "size": 10, "points": [[0, 0]]}]}),
+        json!({"samplingStrokes": [{"mode": 42, "size": 10, "points": [[0, 0]]}]}),
         json!({"samplingStrokes": [{"size": 0, "points": [[0, 0]]}]}),
         json!({"fillEdits": [{"op": "add", "points": [[0, "x"]]}]}),
+        json!({"fillEdits": [{"op": "add", "points": [[0, 0, 1]]}]}),
         json!({"fillEdits": [{"op": "expand", "by": -3}]}),
+        json!({"sampling": 42}),
+        json!({"sampleAllLayers": "true"}),
+        json!({"colorAdaptation": "unknown"}),
+        json!({"rotationAdaptation": "unknown"}),
+        json!({"scale": "yes"}),
+        json!({"mirror": 1}),
+        json!({"seed": "1"}),
+        json!({"output": 42}),
+        json!({"area": [0, 0, 10, 10, 20]}),
+        json!({"channel": 999999}),
     ] {
         assert!(plan(bad.clone()).is_err(), "{bad}");
     }
@@ -624,6 +639,10 @@ fn content_aware_scale_params() {
     let r = s.execute("edit.contentAwareScale", json!({"scaleX": 150, "scaleY": 50, "amount": 50, "protectSkinTones": true})).unwrap();
     assert_eq!(r["to"], json!([48, 16]));
     assert!(s.execute("edit.contentAwareScale", json!({"width": 0})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"width": "48"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"scaleX": "150"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"amount": "50"})).is_err());
+    assert!(s.execute("edit.contentAwareScale", json!({"protectSkinTones": "true"})).is_err());
     assert!(s.execute("edit.contentAwareScale", json!({"protect": "no such channel"})).is_err());
 }
 
@@ -802,6 +821,10 @@ fn find_and_replace_across_type_layers() {
     assert_eq!(f2["found"]["text"], "world");
     assert_ne!(f2["found"]["layer"], f2["changed"]["layer"]);
     assert!(s.execute("edit.findAndReplaceText", json!({"find": ""})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "replace": 7})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "caseSensitive": "true"})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "action": 7})).is_err());
+    assert!(s.execute("edit.findAndReplaceText", json!({"find": "world", "allLayers": false, "layer": "not-a-layer"})).is_err());
 }
 
 #[test]
@@ -911,6 +934,31 @@ fn tool_presets_round_trip_through_export_import() {
     assert_eq!(only_brushes["tools"], 0);
     let with_builtins = source.execute("edit.presets.exportImportPresets", json!({"kinds":["tools"], "includeBuiltins":true})).unwrap();
     assert_eq!(with_builtins["tools"].as_u64().unwrap() as usize, source.presets.tool_presets.len());
+}
+
+#[test]
+fn preset_export_import_and_manager_reject_malformed_options() {
+    let mut s = Session::new();
+    let before = s.tools.presets.clone();
+    for params in [
+        json!({"kinds": "brushes"}),
+        json!({"kinds": ["brushes", 7]}),
+        json!({"kinds": ["unknown"]}),
+        json!({"kinds": []}),
+        json!({"action": 7}),
+        json!({"includeBuiltins": "yes"}),
+    ] {
+        assert!(s.execute("edit.presets.exportImportPresets", params).is_err());
+        assert_eq!(s.tools.presets, before, "invalid export/import options must not mutate presets");
+    }
+    for params in [
+        json!({"action": 7}),
+        json!({"action": "list", "kind": 7}),
+        json!({"action": "rename", "kind": "brushes", "index": "0", "name": "Soft Round", "newName": "Renamed"}),
+        json!({"action": "move", "kind": "brushes", "name": "Soft Round", "to": "0"}),
+    ] {
+        assert!(s.execute("edit.presets.presetManager", params).is_err());
+    }
 }
 
 #[test]

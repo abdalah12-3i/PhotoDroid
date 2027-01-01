@@ -68,6 +68,13 @@ fn j_on_fresh_settings_selects_spot_healing() {
 }
 
 #[test]
+fn adjustment_brush_has_its_own_toolbar_slot_and_inventory_entry() {
+    assert_eq!(slot_with(Tool::AdjustmentBrush), &[Tool::AdjustmentBrush]);
+    assert!(Tool::ALL.contains(&Tool::AdjustmentBrush));
+    assert_eq!(Tool::AdjustmentBrush.label(), "Adjustment Brush Tool");
+}
+
+#[test]
 fn tool_all_orders_the_two_pairs_like_the_slots() {
     let pos = |t: Tool| Tool::ALL.iter().position(|x| *x == t).unwrap();
     assert!(pos(Tool::SpotHealing) < pos(Tool::Remove));

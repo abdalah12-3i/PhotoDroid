@@ -548,6 +548,22 @@ fn brush_and_eraser_size_fields_keep_sizes_above_2500_px() {
 }
 
 #[test]
+fn airbrush_build_up_rate_is_exposed_only_when_airbrush_is_enabled() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    let mut h = options_bar_harness(crate::state::Tool::Brush);
+    h.state_mut().run("tools.setBrush", json!({"brush": {"buildUp": true, "buildUpRate": 55.0}})).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Rate").is_some());
+    assert!(h.query_all_by_role(Role::SpinButton).any(|n| n.accesskit_node().numeric_value() == Some(55.0)));
+
+    h.state_mut().run("tools.setBrush", json!({"brush": {"buildUp": false}})).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Rate").is_none());
+}
+
+#[test]
 fn airbrush_smoothing_options_and_symmetry_buttons_work() {
     // #1177: in the default (Photoshop) theme these options-bar buttons did nothing.
     use egui_kittest::kittest::Queryable;
@@ -2024,4 +2040,17 @@ fn tip_geometry_edits_and_arrow_drag_route_only_changed_fields_through_the_brush
     assert_eq!(h.state().session.tools.brush, expected);
     assert_eq!(last_journal(h.state()).unwrap().1["brush"], json!({"angle": 90.0_f32}));
     assert_eq!(h.state().session.journal.len(), journal + 3, "one command per field edit and arrow gesture");
+}
+
+#[test]
+fn rejected_brush_commit_reports_an_error_and_does_not_complete_the_gesture() {
+    let mut app = app();
+    let before = app.session.tools.brush.clone();
+    let after = BrushSettings { size: -1.0, ..before.clone() };
+
+    assert!(!super::send(&mut app, &before, &after, Some("brush-ui:failed".into())));
+    assert!(app.ui.status_error);
+    assert!(!app.ui.status.is_empty());
+    assert_eq!(app.session.tools.brush, before);
+    assert!(app.session.journal.is_empty(), "a rejected edit must not be journaled");
 }

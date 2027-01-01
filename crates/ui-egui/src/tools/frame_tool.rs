@@ -169,12 +169,16 @@ fn handles(f: &Frame) -> [(Point, i8, i8); 8] {
     [(0., 0., -1, -1), (0.5, 0., 0, -1), (1., 0., 1, -1), (1., 0.5, 1, 0), (1., 1., 1, 1), (0.5, 1., 0, 1), (0., 1., -1, 1), (0., 0.5, -1, 0)]
         .map(|(x, y, hx, hy)| (f.transform.apply(Point::new(x, y)), hx, hy))
 }
-fn control_hit(f: &Frame, p: [f64; 2], zoom: f64) -> Option<EditMode> {
-    if let Some((_, hx, hy)) = handles(f).into_iter().find(|(q, _, _)| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= HANDLE_PX) {
+fn handle_tolerance(app: &PhotocraftApp) -> f64 {
+    crate::mobile::canvas_hit_radius(app.phone_layout, HANDLE_PX, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS)
+}
+
+fn control_hit(f: &Frame, p: [f64; 2], zoom: f64, handle_px: f64, rotate_px: f64) -> Option<EditMode> {
+    if let Some((_, hx, hy)) = handles(f).into_iter().find(|(q, _, _)| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= handle_px) {
         return Some(EditMode::Resize(hx, hy));
     }
     let local = f.transform.inverse()?.apply(Point::new(p[0], p[1]));
-    if (!(0.0..=1.0).contains(&local.x) || !(0.0..=1.0).contains(&local.y)) && f.corners().iter().any(|q| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= 20.0) {
+    if (!(0.0..=1.0).contains(&local.x) || !(0.0..=1.0).contains(&local.y)) && f.corners().iter().any(|q| (q.x - p[0]).hypot(q.y - p[1]) * zoom <= rotate_px) {
         return Some(EditMode::Rotate);
     }
     None
@@ -373,7 +377,7 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
             let zoom = f64::from(app.point_zoom());
             let active = selected(app).map(|l| (l.id, l.frame.clone(), target(app, l)));
             let selected_control =
-                active.as_ref().and_then(|(id, f, t)| (*t == Target::Frame).then(|| Some((*id, control_hit(f.as_ref()?, p, zoom)?))).flatten());
+                active.as_ref().and_then(|(id, f, t)| (*t == Target::Frame).then(|| Some((*id, control_hit(f.as_ref()?, p, zoom, handle_tolerance(app), crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS))?))).flatten());
             let content_control = active.as_ref().is_some_and(|(id, _, t)| {
                 if *t != Target::Content {
                     return false;
@@ -384,7 +388,7 @@ pub fn pointer(app: &mut PhotocraftApp, ev: ToolEvent, mods: egui::Modifiers) ->
                 let (x0, y0, x1, y1) = (f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1));
                 [(x0, y0), ((x0 + x1) / 2., y0), (x1, y0), (x1, (y0 + y1) / 2.), (x1, y1), ((x0 + x1) / 2., y1), (x0, y1), (x0, (y0 + y1) / 2.)]
                     .iter()
-                    .any(|(x, y)| (x - p[0]).hypot(y - p[1]) * zoom <= HANDLE_PX)
+                    .any(|(x, y)| (x - p[0]).hypot(y - p[1]) * zoom <= handle_tolerance(app))
             });
             let id = selected_control
                 .map(|(id, _)| id)
@@ -582,7 +586,7 @@ pub fn cursor(app: &PhotocraftApp, p: [f64; 2]) -> Option<CursorIcon> {
     if let Some(l) = selected(app)
         && let Some(f) = &l.frame
         && target(app, l) == Target::Frame
-        && let Some(hit) = control_hit(f, p, zoom)
+        && let Some(hit) = control_hit(f, p, zoom, handle_tolerance(app), crate::mobile::canvas_hit_radius(app.phone_layout, 20.0, crate::mobile::PHONE_CANVAS_HANDLE_RADIUS))
     {
         return Some(match hit {
             EditMode::Resize(0, _) => CursorIcon::ResizeVertical,
@@ -658,7 +662,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
         } else {
             &app.ui.frame_tool.shape
         };
-        if crate::icons::button(ui, icon, 24., current == shape, label).clicked() {
+        if crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), current == shape, label).clicked() {
             app.ui.frame_tool.shape = shape.into();
             app.ui.frame_tool.ellipse = shape == "ellipse";
         }

@@ -1,6 +1,6 @@
 use super::content_aware::channel_mask;
 use super::{
-    Document, EngineError, LayerId, PixelFormat, Rect, Result, Session, Surface, Value, bad, bool_or, f32_or, json, pixel_layer, to_rgba, writable_surface,
+    Document, EngineError, LayerId, PixelFormat, Rect, Result, Session, Surface, Value, bad, json, pixel_layer, to_rgba, writable_surface,
 };
 
 // ------------------------------------------------------------------ Content-Aware Scale
@@ -37,13 +37,18 @@ fn cas_plan(s: &Session, p: &Value) -> Result<CasPlan> {
     }
     let (w, h) = (region.width() as usize, region.height() as usize);
     let dim = |k: &str, pct: &str, cur: usize| -> Result<u32> {
-        let v = match (p.get(k).and_then(Value::as_f64), p.get(pct).and_then(Value::as_f64)) {
-            (Some(px), _) => px,
-            (None, Some(pc)) => cur as f64 * pc / 100.0,
-            (None, None) => cur as f64,
+        let read = |key: &str| -> Result<Option<f64>> {
+            match p.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value.as_f64().filter(|n| n.is_finite())
+                    .map(Some).ok_or_else(|| bad(cmd, format!("{key} must be a finite number"))),
+            }
         };
+        let px = read(k)?;
+        let percent = read(pct)?;
+        let v = px.unwrap_or_else(|| percent.map_or(cur as f64, |pc| cur as f64 * pc / 100.0));
         if !(1.0..=60_000.0).contains(&v) {
-            return Err(bad(cmd, format!("`{k}` must be 1..60000 px")));
+            return Err(bad(cmd, format!("{k} must be 1..60000 px")));
         }
         Ok(v.round() as u32)
     };
@@ -58,13 +63,21 @@ fn cas_plan(s: &Session, p: &Value) -> Result<CasPlan> {
         }
     };
     let dst = Rect::from_xywh(at("x", region.x0)?, at("y", region.y0)?, nw, nh);
-    let amount = f32_or(p, "amount", 100.0).clamp(0.0, 100.0) / 100.0;
+    let amount = match p.get("amount") {
+        None | Some(Value::Null) => 100.0,
+        Some(value) => value.as_f64().filter(|n| n.is_finite())
+            .ok_or_else(|| bad(cmd, "amount must be a finite number"))? as f32,
+    }.clamp(0.0, 100.0) / 100.0;
     // Protection: an alpha channel and/or skin tones.
     let protect = match p.get("protect").filter(|v| !v.is_null() && v.as_str() != Some("none")) {
         Some(v) => Some(channel_mask(&doc, v).cloned().ok_or_else(|| bad(cmd, "`protect` must name an alpha channel (index or name) or \"none\""))?),
         None => None,
     };
-    let skin_tones = bool_or(p, "protectSkinTones", false);
+    let skin_tones = match p.get("protectSkinTones") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "protectSkinTones must be true or false")),
+    };
     Ok(CasPlan { doc, layer: id, region, dst, amount: if amount.is_finite() { amount } else { 1.0 }, protect, skin_tones })
 }
 

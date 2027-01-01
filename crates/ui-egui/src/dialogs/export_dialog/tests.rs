@@ -70,6 +70,30 @@ fn export_as_opens_with_the_settings_used_last() {
     assert_eq!(f["metadata"], "none");
 }
 
+#[test]
+fn export_dialog_confirmation_rejects_invalid_values_before_remembering_them() {
+    for (key, value) in [
+        ("format", json!("bmp")),
+        ("quality", json!("high")),
+        ("scale", json!(0)),
+        ("width", json!(1e20)),
+        ("lossless", json!("yes")),
+        ("resample", json!("unknown")),
+        ("metadata", json!("private")),
+        ("tgaBits", json!("16")),
+        ("sizing", json!("physical")),
+        ("profile", json!("unknown")),
+    ] {
+        let mut fields = Map::new();
+        fields.insert(key.into(), value.clone());
+        assert!(validate_dialog_settings(&fields).unwrap_err().contains(key), "{key}: {value}");
+    }
+    let mut valid = Map::new();
+    valid.insert("format".into(), json!("png"));
+    valid.insert("quality".into(), json!(85));
+    validate_dialog_settings(&valid).unwrap();
+}
+
 /// A recorded Export As step replays only with a destination and a format Export As writes
 /// (#7207); anything else is an error, not a guess.
 #[test]

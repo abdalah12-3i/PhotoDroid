@@ -910,6 +910,18 @@ fn info(s: &Session, p: &Value) -> Result<Value> {
 /// A type layer (not yet rendered or added) from `type.create`'s params: text, point `x`/`y` or
 /// paragraph `box`, `orientation`, character and paragraph keys, starting from the default type
 /// styles in the foreground colour. Shared with the Type Mask tools' `type.createSelection`.
+fn checked_type_array(p: &Value, key: &str, count: usize, cmd: &str) -> Result<Option<Vec<f64>>> {
+    let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+    let array = value.as_array().filter(|a| a.len() == count).ok_or_else(|| bad(cmd, format!("`{key}` must contain exactly {count} numbers")))?;
+    let mut out = Vec::with_capacity(count);
+    for (i, item) in array.iter().enumerate() {
+        let number = item.as_f64().filter(|n| n.is_finite() && n.abs() <= 1_000_000.0)
+            .ok_or_else(|| bad(cmd, format!("`{key}[{i}]` must be finite and within ±1000000")))?;
+        out.push(number);
+    }
+    Ok(Some(out))
+}
+
 pub(crate) fn new_text_layer(s: &Session, p: &Value, cmd: &str) -> Result<TextLayer> {
     crate::commands::check_f32_values(cmd, p)?;
     let orientation = match p.get("orientation") {
@@ -920,6 +932,12 @@ pub(crate) fn new_text_layer(s: &Session, p: &Value, cmd: &str) -> Result<TextLa
     };
     check_kerning(p).map_err(|m| bad(cmd, m))?;
     check_size_tracking(p).map_err(|m| bad(cmd, m))?;
+    if p.get("text").is_some_and(|v| !v.is_string()) {
+        return Err(bad(cmd, "`text` must be a string"));
+    }
+    if p.get("name").is_some_and(|v| !v.is_null() && v.as_str().map_or(true, |name| name.trim().is_empty())) {
+        return Err(bad(cmd, "`name` must be a non-empty string"));
+    }
     let text = norm_text(p.get("text").and_then(Value::as_str).unwrap_or(""));
     // Type › Save Default Type Styles sets the starting styles; the colour is always
     // the foreground colour, as in Photoshop.
@@ -931,15 +949,15 @@ pub(crate) fn new_text_layer(s: &Session, p: &Value, cmd: &str) -> Result<TextLa
     style.color = Color::rgba(fg[0], fg[1], fg[2], fg[3]);
     apply_char_props(&mut style, p);
     apply_para_props(&mut para, p);
-    let (shape, transform) = match p.get("box").and_then(Value::as_array) {
-        Some(b) if b.len() == 4 => {
-            let v: Vec<f32> = b.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+    let box_values = checked_type_array(p, "box", 4, cmd)?;
+    let (shape, transform) = match box_values {
+        Some(v) => {
             if v[2] <= 0.0 || v[3] <= 0.0 {
                 return Err(bad(cmd, "box width and height must be positive"));
             }
-            (TextShape::Box { x: 0.0, y: 0.0, width: v[2], height: v[3] }, Affine::translate(f64::from(v[0]), f64::from(v[1])))
+            (TextShape::Box { x: 0.0, y: 0.0, width: v[2] as f32, height: v[3] as f32 }, Affine::translate(v[0], v[1]))
         }
-        _ => (TextShape::Point, Affine::translate(f32p(p, "x").unwrap_or(0.0).into(), f32p(p, "y").unwrap_or(0.0).into())),
+        None => (TextShape::Point, Affine::translate(f32p(p, "x").unwrap_or(0.0).into(), f32p(p, "y").unwrap_or(0.0).into())),
     };
     let mut t = TextLayer {
         runs: vec![TextRun { len: text.len(), style }],
@@ -1050,22 +1068,60 @@ pub fn specs() -> Vec<CommandSpec> {
             journal: true,
             run: |s, p| {
                 let id = layer_id(s, p)?;
-                let name = p.get("name").and_then(Value::as_str).map(str::to_string);
-                check_kerning(p).map_err(|m| bad("type.edit", m))?;
-                check_size_tracking(p).map_err(|m| bad("type.edit", m))?;
-                if let Some(Value::Array(runs)) = p.get("runs") {
-                    for (i, r) in runs.iter().enumerate() {
-                        check_kerning(r).map_err(|m| bad("type.edit", m))?;
-                        // Checked before anything changes, so a bad run leaves the layer untouched (#714).
-                        let start = r.get("start").and_then(Value::as_u64).unwrap_or(0);
-                        if let Some(end) = r.get("end").and_then(Value::as_u64)
-                            && end < start
-                        {
-                            return Err(bad("type.edit", format!("runs[{i}]: `end` ({end}) is before `start` ({start})")));
+                let name = match p.get("name") {
+                    None => None,
+                    Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+                    Some(Value::Null) => None,
+                    Some(_) => return Err(bad("type.edit", "`name` must be a non-empty string")),
+                };
+                if p.get("text").is_some_and(|v| !v.is_string()) {
+                    return Err(bad("type.edit", "`text` must be a string"));
+                }
+                if let Some(value) = p.get("replace") {
+                    if !value.is_object() { return Err(bad("type.edit", "`replace` must be an object")); }
+                    for key in ["start", "end"] {
+                        if value.get(key).is_some_and(|v| v.as_u64().is_none()) {
+                            return Err(bad("type.edit", format!("`replace.{key}` must be a non-negative character index")));
                         }
-                        check_size_tracking(r).map_err(|m| bad("type.edit", m))?;
+                    }
+                    if value.get("text").is_some_and(|v| !v.is_string()) {
+                        return Err(bad("type.edit", "`replace.text` must be a string"));
+                    }
+                    if let (Some(a), Some(b)) = (value.get("start").and_then(Value::as_u64), value.get("end").and_then(Value::as_u64)) {
+                        if b < a { return Err(bad("type.edit", "`replace.end` cannot be before `replace.start`")); }
                     }
                 }
+                if let Some(value) = p.get("runs") {
+                    let runs = value.as_array().filter(|a| a.len() <= 100_000).ok_or_else(|| bad("type.edit", "`runs` must be an array with at most 100000 entries"))?;
+                    for (i, run) in runs.iter().enumerate() {
+                        if !run.is_object() { return Err(bad("type.edit", format!("runs[{i}] must be an object"))); }
+                        for key in ["start", "end"] {
+                            if run.get(key).is_some_and(|v| v.as_u64().is_none()) {
+                                return Err(bad("type.edit", format!("runs[{i}].{key} must be a non-negative character index")));
+                            }
+                        }
+                        if let (Some(a), Some(b)) = (run.get("start").and_then(Value::as_u64), run.get("end").and_then(Value::as_u64)) {
+                            if b < a { return Err(bad("type.edit", format!("runs[{i}].end cannot be before start"))); }
+                        }
+                        check_kerning(run).map_err(|m| bad("type.edit", m))?;
+                        check_size_tracking(run).map_err(|m| bad("type.edit", m))?;
+                    }
+                }
+                let box_values = checked_type_array(p, "box", 4, "type.edit")?;
+                let point_values = checked_type_array(p, "point", 2, "type.edit")?;
+                let move_values = checked_type_array(p, "move", 2, "type.edit")?;
+                let transform_values = checked_type_array(p, "transform", 6, "type.edit")?;
+                if box_values.is_some() && point_values.is_some() {
+                    return Err(bad("type.edit", "provide `box` or `point`, not both"));
+                }
+                if let Some(v) = &box_values { if v[2] <= 0.0 || v[3] <= 0.0 { return Err(bad("type.edit", "box width and height must be positive")); } }
+                if let Some(value) = p.get("antialias") {
+                    let name = value.as_str().ok_or_else(|| bad("type.edit", "`antialias` must be a string"))?;
+                    if !matches!(name, "none" | "sharp" | "crisp" | "strong" | "smooth") { return Err(bad("type.edit", format!("unknown antialias mode `{name}`"))); }
+                }
+                check_kerning(p).map_err(|m| bad("type.edit", m))?;
+                check_size_tracking(p).map_err(|m| bad("type.edit", m))?;
+                // Run ranges and style properties were fully checked before entering the edit closure.
                 let kern_pair = match p.get("kernPair") {
                     None => None,
                     Some(k) => {
@@ -1129,22 +1185,21 @@ pub fn specs() -> Vec<CommandSpec> {
                         }
                     }
                     let lin = t.transform.m;
-                    if let Some(b) = p.get("box").and_then(Value::as_array).filter(|b| b.len() == 4) {
-                        let v: Vec<f64> = b.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect();
-                        t.shape = TextShape::Box { x: 0.0, y: 0.0, width: v[2].max(1.0) as f32, height: v[3].max(1.0) as f32 };
+                    if let Some(v) = &box_values {
+                        t.shape = TextShape::Box { x: 0.0, y: 0.0, width: v[2] as f32, height: v[3] as f32 };
                         t.transform = Affine { m: [lin[0], lin[1], lin[2], lin[3], v[0], v[1]] };
                     }
-                    if let Some(pt) = p.get("point").and_then(Value::as_array).filter(|b| b.len() == 2) {
+                    if let Some(pt) = &point_values {
                         t.shape = TextShape::Point;
-                        t.transform = Affine { m: [lin[0], lin[1], lin[2], lin[3], pt[0].as_f64().unwrap_or(0.0), pt[1].as_f64().unwrap_or(0.0)] };
+                        t.transform = Affine { m: [lin[0], lin[1], lin[2], lin[3], pt[0], pt[1]] };
                     }
-                    if let Some(d) = p.get("move").and_then(Value::as_array).filter(|b| b.len() == 2) {
-                        t.transform.m[4] += d[0].as_f64().unwrap_or(0.0);
-                        t.transform.m[5] += d[1].as_f64().unwrap_or(0.0);
+                    if let Some(d) = &move_values {
+                        t.transform.m[4] += d[0];
+                        t.transform.m[5] += d[1];
                     }
-                    if let Some(m) = p.get("transform").and_then(Value::as_array).filter(|b| b.len() == 6) {
-                        for (i, v) in m.iter().enumerate() {
-                            t.transform.m[i] = v.as_f64().unwrap_or(t.transform.m[i]);
+                    if let Some(m) = &transform_values {
+                        for (i, value) in m.iter().enumerate() {
+                            t.transform.m[i] = *value;
                         }
                     }
                     if let Some(a) = p.get("antialias").and_then(Value::as_str) {
@@ -1153,6 +1208,7 @@ pub fn specs() -> Vec<CommandSpec> {
                             "sharp" => AntiAlias::Sharp,
                             "crisp" => AntiAlias::Crisp,
                             "strong" => AntiAlias::Strong,
+                            "smooth" => AntiAlias::Smooth,
                             _ => AntiAlias::Smooth,
                         };
                     }

@@ -3,23 +3,39 @@ use super::open::import_opened;
 use super::paths::{file_name, list_images, read_file, stem};
 use super::save::SaveOpts;
 use super::{
-    ColorMode, Document, EngineError, Layer, LayerContent, LayerId, Result, Session, Surface, Value, buffer_surface, flattened_checked, json, size_param,
+    ColorMode, Document, EngineError, Layer, LayerContent, LayerId, Result, Session, Surface, Value, buffer_surface, flattened_checked, json,
     str_param,
 };
 
 // ---------- Automate ----------
 
 pub(super) fn fit_image(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "file.automate.fitImage";
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let (w, h) = (d.doc.size.width as f64, d.doc.size.height as f64);
-    let bw = size_param(p, "width").unwrap_or(w);
-    let bh = size_param(p, "height").unwrap_or(h);
+    let dimension = |key: &str, current: f64| -> Result<f64> {
+        let Some(value) = p.get(key) else { return Ok(current) };
+        let n = value.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n <= 1_000_000.0)
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite positive number no greater than 1000000") })?;
+        Ok(n)
+    };
+    let bw = dimension("width", w)?;
+    let bh = dimension("height", h)?;
+    let dont_enlarge = match p.get("dontEnlarge") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`dontEnlarge` must be true or false".into() }),
+    };
     let k = (bw / w).min(bh / h);
-    if (k > 1.0 && p.get("dontEnlarge").and_then(Value::as_bool).unwrap_or(false)) || ((w * k).round() == w && (h * k).round() == h) {
+    if (k > 1.0 && dont_enlarge) || ((w * k).round() == w && (h * k).round() == h) {
         return Ok(json!({"width": w, "height": h, "changed": false}));
     }
     let (nw, nh) = ((w * k).round().max(1.0), (h * k).round().max(1.0));
-    let resample = p.get("resample").and_then(Value::as_str).unwrap_or("bicubic");
+    let resample = match p.get("resample") {
+        None => "bicubic",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`resample` must be a non-empty interpolation name".into() }),
+    };
     s.execute("image.imageSize", json!({"width": nw, "height": nh, "resample": resample}))?;
     Ok(json!({"width": nw, "height": nh, "changed": true}))
 }
@@ -53,10 +69,19 @@ pub(super) fn conditional_mode_change(s: &mut Session, p: &Value) -> Result<Valu
         let v = v.to_ascii_lowercase();
         if v == "gray" { "grayscale".to_string() } else { v }
     };
+    let allowed = ["any", "rgb", "gray", "grayscale", "cmyk", "lab", "indexed", "bitmap", "duotone", "multichannel"];
     let from: Vec<String> = match p.get("from") {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(norm).collect(),
-        Some(Value::String(v)) => vec![norm(v)],
-        _ => vec!["any".into()],
+        None => vec!["any".into()],
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            let mode = value.as_str().filter(|mode| !mode.trim().is_empty())
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] must be a non-empty color mode") })?;
+            if !allowed.contains(&mode.to_ascii_lowercase().as_str()) {
+                return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("from[{index}] has unsupported color mode `{mode}`") });
+            }
+            Ok(norm(mode))
+        }).collect::<Result<Vec<_>>>()?,
+        Some(Value::String(v)) if allowed.contains(&v.to_ascii_lowercase().as_str()) => vec![norm(v)],
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`from` must be a supported color mode or an array of modes".into() }),
     };
     if cur == to || !(from.iter().any(|f| f == "any" || f == cur)) {
         return Ok(json!({"changed": false, "mode": cur}));
@@ -87,13 +112,40 @@ pub(super) fn parse_steps(v: &Value) -> Result<Vec<(String, Value)>> {
 pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.imageProcessor";
     let output = str_param(p, "output", cmd)?.to_string();
+    if output.trim().is_empty() {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`output` must be a non-empty folder path".into() });
+    }
     let inputs = batch_inputs_tree(p, cmd, &output)?;
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("jpg").to_string();
-    let fit = match (size_param(p, "width"), size_param(p, "height")) {
+    let format = match p.get("format") {
+        None => "jpg".to_string(),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim_start_matches('.').to_ascii_lowercase(),
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`format` must be a non-empty file format".into() }),
+    };
+    if !["jpg", "jpeg", "png", "psd", "tif", "tiff", "webp"].contains(&format.as_str()) {
+        return Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`format` must be jpg, png, psd, tiff or webp (got {format})") });
+    }
+    let dimension = |key: &str| -> Result<Option<f64>> {
+        let Some(value) = p.get(key) else { return Ok(None) };
+        let n = value.as_f64().filter(|n| n.is_finite() && (0.0..=1_000_000.0).contains(n))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be a finite number from 0 to 1000000") })?;
+        // The Image Processor dialog uses zero to mean that no bound was selected.
+        Ok((n > 0.0).then_some(n))
+    };
+    let width = dimension("width")?;
+    let height = dimension("height")?;
+    let fit = match (width, height) {
         (None, None) => None,
         (w, h) => Some(json!({"width": w.unwrap_or(1e9), "height": h.unwrap_or(1e9), "dontEnlarge": true})),
     };
-    let to_srgb = p.get("convertToSrgb").and_then(Value::as_bool).unwrap_or(false);
+    let to_srgb = match p.get("convertToSrgb") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "`convertToSrgb` must be true or false".into() }),
+    };
+    if let Some(quality) = p.get("quality").filter(|value| !value.is_null()) {
+        quality.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
+            .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: "`quality` must be a finite number from 0 to 12".into() })?;
+    }
     let r = process_tree(s, &inputs, &output, &format, SaveOpts::from_params(s, p, cmd)?.or_quality(8.0), "", &|scratch, _| {
         if to_srgb && scratch.active().is_some_and(|d| d.doc.mode != ColorMode::Rgb) {
             scratch.execute("image.mode.rgb", json!({}))?;
@@ -108,8 +160,20 @@ pub(super) fn image_processor(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn load_files_into_stack(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.loadFilesIntoStack";
+    let flag = |key: &str| -> Result<bool> {
+        match p.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(EngineError::BadParams { cmd: cmd.into(), msg: format!("`{key}` must be true or false") }),
+        }
+    };
+    let smart = flag("createSmartObject")?;
+    let align_requested = flag("align")?;
     let paths: Vec<String> = match p.get("paths").or_else(|| p.get("input")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| EngineError::BadParams { cmd: cmd.into(), msg: format!("paths[{index}] must be a non-empty file path") })
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(dir)) => list_images(dir)?,
         _ => return Err(EngineError::BadParams { cmd: cmd.into(), msg: "missing \"paths\"".into() }),
     };
@@ -133,10 +197,9 @@ pub(super) fn load_files_into_stack(s: &mut Session, p: &Value) -> Result<Value>
         stack.layers.push(Layer::new(name.clone(), LayerContent::Raster(flattened_checked(d, fmt, cmd)?)));
     }
     let n = stack.layers.len();
-    let smart = p.get("createSmartObject").and_then(Value::as_bool).unwrap_or(false);
     // "Attempt to Automatically Align Source Images": Auto-Align Layers on the loaded layers, before
     // they go into the smart object.
-    let align = p.get("align").and_then(Value::as_bool).unwrap_or(false) && n > 1;
+    let align = align_requested && n > 1;
     if smart && !align {
         // "Create Smart Object after Loading Layers": the layers go inside one smart object, ready
         // for Layer › Smart Objects › Stack Mode. Like Photoshop, they sit at the top level of the

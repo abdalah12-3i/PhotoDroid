@@ -208,7 +208,11 @@ fn active_path(s: &Session, name: &str) -> Result<Path> {
 }
 
 fn enable(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = p.get("name").and_then(Value::as_str).unwrap_or("work");
+    let name = match p.get("name") {
+        None | Some(Value::Null) => "work",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(EngineError::BadParams { cmd: "paint.symmetryFromPath".into(), msg: "`name` must be work, layer or a saved path name".into() }),
+    };
     let axis = SymmetryAxis::from_path(name.to_owned(), &active_path(s, name)?)?;
     let count = axis.segments.len();
     let st = s.active_mut().ok_or(EngineError::NoDocument)?;
@@ -318,6 +322,18 @@ mod tests {
         let st = s.active().unwrap();
         let moved = SymmetryAxis::from_path("work".into(), st.doc.work_path.as_ref().unwrap()).unwrap();
         assert_eq!(st.symmetry, Some(PaintingSymmetry::Path(moved)));
+    }
+
+    #[test]
+    fn symmetry_path_source_rejects_wrong_types_without_changing_state() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 80, "height": 60})).unwrap();
+        let before = s.active().unwrap().symmetry.clone();
+        for name in [json!(7), json!(false), json!("")] {
+            let params = json!({"name": name});
+            assert!(s.execute("paint.symmetryFromPath", params.clone()).is_err(), "{params}");
+            assert_eq!(s.active().unwrap().symmetry, before);
+        }
     }
 
     #[test]

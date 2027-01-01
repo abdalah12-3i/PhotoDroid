@@ -84,7 +84,8 @@ pub fn section(ui: &mut egui::Ui, id: &str, title: &str) -> bool {
     let mut open = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(true);
     ui.add_space(theme::ROW_GAP);
     widgets::hairline(ui);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_H), Sense::click());
+    let row_h = crate::mobile::touch_control_size(ui.ctx(), SECTION_H);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

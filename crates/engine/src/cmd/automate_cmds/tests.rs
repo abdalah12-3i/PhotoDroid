@@ -26,6 +26,109 @@ fn images(dir: &str, n: usize, w: u32, h: u32) -> Vec<String> {
 }
 
 #[test]
+fn automation_file_lists_reject_invalid_entries_instead_of_silently_dropping_them() {
+    let dir = tmp("strict-inputs");
+    let files = images(&dir, 1, 12, 8);
+    let droplet = format!("{dir}/test.pcdroplet");
+    std::fs::write(&droplet, json!({
+        "photocraftDroplet": 1,
+        "action": {"steps": [["image.imageRotation.90cw", {}]]},
+        "options": {"format": "png", "output": format!("{dir}/out")}
+    }).to_string()).unwrap();
+
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 12, "height": 8})).unwrap();
+
+    let run = s.execute("file.automate.runDroplet", json!({"droplet": droplet, "input": [files[0].clone(), 7]}));
+    assert!(run.unwrap_err().to_string().contains("input[1]"));
+
+    let contact = s.execute("file.automate.contactSheetII", json!({"input": [files[0].clone(), null]}));
+    assert!(contact.unwrap_err().to_string().contains("input[1]"));
+
+    let mode = s.execute("file.automate.conditionalModeChange", json!({"to": "rgb", "from": ["rgb", 9]}));
+    assert!(mode.unwrap_err().to_string().contains("from[1]"));
+
+    let stack = s.execute("file.scripts.loadFilesIntoStack", json!({"paths": [files[0].clone(), false]}));
+    assert!(stack.unwrap_err().to_string().contains("paths[1]"));
+}
+
+#[test]
+fn contact_sheet_rejects_malformed_settings_instead_of_substituting_defaults() {
+    let dir = tmp("contact-sheet-strict-options");
+    let input = images(&dir, 1, 12, 8);
+    let invalid = [
+        json!({"units": "yards"}),
+        json!({"width": "wide"}),
+        json!({"height": 0}),
+        json!({"resolution": -1}),
+        json!({"columns": 2.5}),
+        json!({"rows": 0}),
+        json!({"autoSpacing": "yes"}),
+        json!({"horizontal": "large", "autoSpacing": false}),
+        json!({"horizontal": 2.0, "autoSpacing": false}),
+        json!({"fontSize": 512.0}),
+        json!({"vertical": -2, "autoSpacing": false}),
+        json!({"placeAcrossFirst": 1}),
+        json!({"rotateForBestFit": "false"}),
+        json!({"caption": 0}),
+        json!({"font": ""}),
+        json!({"fontSize": 0}),
+        json!({"flatten": "true"}),
+        json!({"mode": "indexed"}),
+        json!({"depth": 32}),
+    ];
+    for (index, options) in invalid.into_iter().enumerate() {
+        let mut params = json!({"input": input, "name": format!("must-not-matter-{index}")});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let mut s = Session::new();
+        let error = s.execute("file.automate.contactSheetII", params).unwrap_err().to_string();
+        assert!(error.contains("file.automate.contactSheetII") || error.contains("contactSheetII"), "{index}: {error}");
+        assert!(s.documents().is_empty(), "{index}: validation must happen before creating a page");
+    }
+}
+
+#[test]
+fn droplets_reject_malformed_creation_and_execution_options_before_writing() {
+    let dir = tmp("strict-droplet-options");
+    let inputs = images(&dir, 1, 8, 6);
+    let mut session = Session::new();
+    for (index, options) in [
+        json!({"name": 7}),
+        json!({"shim": "yes"}),
+        json!({"format": 9}),
+        json!({"output": ""}),
+        json!({"quality": 99}),
+        json!({"suffix": "_edited"}),
+    ].into_iter().enumerate() {
+        let path = format!("{dir}/invalid-{index}");
+        let mut params = json!({"path": path, "steps": [], "shim": false});
+        params.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert!(session.execute("file.automate.createDroplet", params).is_err(), "{index}");
+        assert!(!std::path::Path::new(&format!("{path}.pcdroplet")).exists(), "{index}: invalid options must not create a droplet");
+    }
+
+    let droplet = format!("{dir}/run.pcdroplet");
+    for (index, options) in [
+        json!({"quality": 99}),
+        json!({"overrideOpen": "yes"}),
+        json!({"suffix": 7}),
+        json!([]),
+    ].into_iter().enumerate() {
+        std::fs::write(&droplet, json!({
+            "photocraftDroplet": 1,
+            "action": {"steps": []},
+            "options": options
+        }).to_string()).unwrap();
+        let output = format!("{dir}/run-output-{index}");
+        let result = Session::new().execute("file.automate.runDroplet", json!({
+            "droplet": droplet, "input": inputs, "output": output
+        }));
+        assert!(result.is_err(), "{index}");
+        assert!(!std::path::Path::new(&output).exists(), "{index}: invalid options must fail before processing");
+    }
+}
+
+#[test]
 fn scripts_parse_json_and_lines() {
     let a = parse_script(r#"[["file.new", {"width": 10}], {"command": "layer.flattenImage"}, "edit.undo"]"#).unwrap();
     assert_eq!(a.len(), 3);
@@ -55,6 +158,24 @@ fn browse_runs_a_script_file() {
 }
 
 #[test]
+fn script_files_reject_invalid_utf8_in_browse_and_script_events() {
+    let dir = tmp("invalid-utf8");
+    let path = format!("{dir}/broken.pcs");
+    std::fs::write(&path, [0xff, 0xfe, 0xfd]).unwrap();
+
+    let mut s = Session::new();
+    let error = s.execute("file.scripts.browse", json!({"path": path})).unwrap_err().to_string();
+    assert!(error.contains("UTF-8"), "{error}");
+
+    s.execute("file.scripts.scriptEventsManager", json!({
+        "add": {"event": "newDocument", "script": path}
+    })).unwrap();
+    s.execute("file.new", json!({"width": 8, "height": 8})).unwrap();
+    let event = s.file_menu.event_log.last().unwrap();
+    assert!(event["error"].as_str().unwrap().contains("UTF-8"), "{event}");
+}
+
+#[test]
 fn browse_rejects_photoshop_extendscript() {
     let dir = tmp("jsx");
     let jsx = format!("{dir}/hello.jsx");
@@ -73,6 +194,23 @@ fn browse_rejects_photoshop_extendscript() {
     std::fs::write(&json, r#"[["file.new", {"width": 8, "height": 8}]]"#).unwrap();
     let r = s.execute("file.scripts.browse", json!({"path": json})).unwrap();
     assert_eq!(r["ok"], true);
+}
+
+#[test]
+fn browse_rejects_malformed_or_conflicting_script_sources() {
+    let mut session = Session::new();
+    for params in [
+        json!({"path": 7, "script": "file.new {}"}),
+        json!({"script": 7}),
+        json!({"path": " ", "steps": []}),
+        json!({"path": "missing.json", "steps": []}),
+        json!({"script": "file.new {}", "steps": []}),
+        json!({"path": "missing.json", "script": "file.new {}"}),
+        json!({"name": 7, "script": "file.new {}"}),
+    ] {
+        assert!(session.execute("file.scripts.browse", params).is_err());
+        assert!(session.documents().is_empty(), "invalid source selection must not execute a script");
+    }
 }
 
 #[test]
@@ -110,11 +248,27 @@ fn standalone_browse_script_still_runs_and_journals_concrete_commands() {
 #[test]
 fn script_events_fire_on_new_and_close() {
     let mut s = Session::new();
+    let empty = s.execute("file.scripts.scriptEventsManager", json!({"event": "openDocument", "script": "", "name": ""})).unwrap();
+    assert!(empty["bindings"].as_array().unwrap().is_empty(), "an empty dialog script field must not add a binding");
     let r = s
         .execute("file.scripts.scriptEventsManager", json!({"add": {"event": "newDocument", "steps": [["image.imageRotation.90cw", {}]], "name": "Rotate"}}))
         .unwrap();
     assert_eq!(r["enabled"], true);
     assert_eq!(r["bindings"].as_array().unwrap().len(), 1);
+    for invalid in [
+        json!({"enabled": "yes"}),
+        json!({"removeAll": 1}),
+        json!({"remove": -1}),
+        json!({"add": {"event": "print", "script": ""}}),
+        json!({"add": {"event": "print", "script": "print.json", "steps": []}}),
+        json!({"add": {"event": "print", "steps": [], "enable": "yes"}}),
+        json!({"event": 7, "script": "event.json"}),
+        json!({"event": "print", "script": 7}),
+        json!({"add": {"event": "print", "script": "legacy.jsx"}}),
+        json!({"add": {"event": "print", "steps": [], "name": 9}}),
+    ] {
+        assert!(s.execute("file.scripts.scriptEventsManager", invalid).is_err());
+    }
     assert!(s.execute("file.scripts.scriptEventsManager", json!({"add": {"event": "nope", "steps": []}})).is_err());
     assert!(s.execute("file.scripts.scriptEventsManager", json!({"add": {"event": "print", "steps": [["no.such", {}]]}})).is_err());
     s.execute("file.new", json!({"width": 40, "height": 10})).unwrap();

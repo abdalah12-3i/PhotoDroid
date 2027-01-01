@@ -13,6 +13,7 @@ pub(crate) enum SampleLayers {
 }
 
 pub(super) fn sample_layers(p: &Value, cmd: &str) -> Result<SampleLayers> {
+    super::checked_string(p, "sampleLayer", cmd)?;
     match string(p, "sampleLayer", "current") {
         "current" => Ok(SampleLayers::Current),
         "currentAndBelow" => Ok(SampleLayers::CurrentAndBelow),

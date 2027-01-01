@@ -34,7 +34,7 @@ impl PhotocraftApp {
     /// Shared logic body. A wrapping host owns the final reset tail after its own work.
     pub fn logic_frame(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.cap_frame_rate();
-        i18n::set_current(i18n::Lang::from_pref(&self.session.prefs().interface.language));
+        i18n::set_current(if cfg!(target_os = "android") { i18n::Lang::EN } else { i18n::Lang::from_pref(&self.session.prefs().interface.language) });
         // Caps Lock state read from the OS once per frame (see `Services::caps_lock`): the canvas
         // cursor block needs it before the frame renders. `None` (Wayland/web) keeps `false`.
         self.caps_lock = self.services.caps_lock.as_mut().is_some_and(|f| f());
@@ -91,7 +91,7 @@ impl PhotocraftApp {
         }
         monitor_status::poll_frame(self, ctx, frame);
         // Control requests and persisted preferences can change the language in this frame.
-        i18n::sync_context(ctx, &self.session.prefs().interface.language);
+        i18n::sync_context(ctx, if cfg!(target_os = "android") { "en" } else { &self.session.prefs().interface.language });
         type_tool::sync_font_names(ctx, self.session.prefs().type_.show_font_names_in_english);
         // A window bigger than its display (1440 × 900 on 1366 × 768) runs under the taskbar:
         // maximize it into the work area once (#315).

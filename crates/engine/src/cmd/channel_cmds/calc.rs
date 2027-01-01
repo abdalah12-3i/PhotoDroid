@@ -10,8 +10,16 @@ use super::{AlphaChannel, ColorMode, EngineError, Result, SelectionMode, Session
 pub(super) fn apply_image(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "image.applyImage";
     let blending = Blending::parse(p).map_err(|e| bad(cmd, e))?;
-    let opacity = p.get("opacity").and_then(Value::as_f64).unwrap_or(100.0).clamp(0.0, 100.0) as f32 / 100.0;
-    let preserve = p.get("preserveTransparency").and_then(Value::as_bool).unwrap_or(false);
+    let opacity = match p.get("opacity") {
+        None | Some(Value::Null) => 100.0,
+        Some(value) => value.as_f64().filter(|value| value.is_finite())
+            .ok_or_else(|| bad(cmd, "opacity must be a finite number"))?,
+    }.clamp(0.0, 100.0) as f32 / 100.0;
+    let preserve = match p.get("preserveTransparency") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "preserveTransparency must be true or false")),
+    };
     let src_spec = source_spec(p, "source", "source").unwrap_or_else(|| json!({}));
     // A composite's planes are in its own document's mode, which may not be the target's.
     let src_mode = s.documents().get(doc_index(s, &src_spec, "document")?).map(|d| edit_mode(&d.doc)).ok_or(EngineError::NoDocument)?;
@@ -102,15 +110,30 @@ pub(super) fn apply_image(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn calculations(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "image.calculations";
     let blending = Blending::parse(p).map_err(|e| bad(cmd, e))?;
-    let opacity = p.get("opacity").and_then(Value::as_f64).unwrap_or(100.0).clamp(0.0, 100.0) as f32 / 100.0;
-    let s1 = source(s, &source_spec(p, "source1", "source1").unwrap_or_else(|| json!({})), cmd, true)?.remove(0);
-    let s2 = source(s, &source_spec(p, "source2", "source2").unwrap_or_else(|| json!({})), cmd, true)?.remove(0);
+    let opacity = match p.get("opacity") {
+        None | Some(Value::Null) => 100.0,
+        Some(value) => value.as_f64().filter(|value| value.is_finite())
+            .ok_or_else(|| bad(cmd, "opacity must be a finite number"))?,
+    }.clamp(0.0, 100.0) as f32 / 100.0;
+    let s1_spec = source_spec(p, "source1", "source1").unwrap_or_else(|| json!({}));
+    let s2_spec = source_spec(p, "source2", "source2").unwrap_or_else(|| json!({}));
+    let s1 = source(s, &s1_spec, cmd, true)?.remove(0);
+    let s2 = source(s, &s2_spec, cmd, true)?.remove(0);
     let mask = mask_plane(s, p, cmd)?;
     // Source 1 is blended onto Source 2.
     let out: Vec<f32> =
         s2.iter().zip(&s1).enumerate().map(|(i, (&b, &t))| b + (blending.apply(b, t) - b) * opacity * mask.as_ref().map_or(1.0, |m| m[i])).collect();
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string);
-    match p.get("result").and_then(Value::as_str).unwrap_or("newChannel") {
+    let name = match p.get("name") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) if !name.trim().is_empty() => Some(name.clone()),
+        Some(_) => return Err(bad(cmd, "name must be a non-empty string")),
+    };
+    let result = match p.get("result") {
+        None | Some(Value::Null) => "newChannel",
+        Some(Value::String(result)) => result.as_str(),
+        Some(_) => return Err(bad(cmd, "result must be newChannel, newDocument or selection")),
+    };
+    match result {
         "newChannel" => {
             let i = s.edit("Calculations", |doc, _| {
                 let name = name.clone().unwrap_or_else(|| next_alpha_name(doc, "Alpha"));

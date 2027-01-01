@@ -178,6 +178,36 @@ fn an_edit_during_a_place_job_discards_the_place() {
     assert_eq!(d.history.undo_label(), Some("Poke"));
 }
 
+/// Place parameter errors identify the actual command and reject malformed frame, memory, fit and Smart Object options.
+#[test]
+fn place_parameter_errors_name_the_embedded_or_linked_command() {
+    for (linked, command) in [
+        (None, "file.placeEmbedded"),
+        (Some("linked.png".to_string()), "file.placeLinked"),
+    ] {
+        let mut s = session(64, 64, 8);
+        for params in [
+            json!({"approveHighMemory":"yes"}),
+            json!({"frame":"not-a-frame"}),
+            json!({"fit":"yes"}),
+            json!({"smartObject":3}),
+            json!({"scale":"large"}),
+            json!({"scale":0}),
+            json!({"scale":-25}),
+            json!({"center":"middle"}),
+            json!({"center":[12]}),
+            json!({"center":[12,"x"]}),
+        ] {
+            match place_bytes(&mut s, "input.png", gradient_png(8, 8), linked.clone(), &params) {
+                Err(EngineError::BadParams { cmd, .. }) => assert_eq!(cmd, command, "{params}"),
+                other => panic!("{command} {params}: {other:?}"),
+            }
+            assert_eq!(s.active().unwrap().doc.layers.len(), 1, "invalid parameters must not place a layer");
+            assert_eq!(s.active().unwrap().history.past_len(), 0, "invalid parameters must not add history");
+        }
+    }
+}
+
 /// Hostile input as a job is an error, never a panic, and the document is left alone.
 #[test]
 fn bad_input_as_a_place_job_fails_without_panicking() {
@@ -204,11 +234,16 @@ fn bad_input_as_a_place_job_fails_without_panicking() {
     }
     assert!(Arc::ptr_eq(&doc, &s.active().unwrap().doc), "a failed place changes nothing");
     assert_eq!(steps(&s), before);
-    // Params of the wrong type fall back to the defaults or are refused, but never panic.
-    let params = json!({"scale": "big", "center": "middle", "fit": "yes", "smartObject": 3});
-    if let Ok(Started::Job(id)) = s.start_place_bytes("ok.png", good, None, params) {
-        assert!(matches!(wait_event(&mut s, id).outcome, JobOutcome::Done(_)));
-        assert!(s.undo());
+    // Invalid placement geometry is rejected before a background job can silently use defaults.
+    for params in [
+        json!({"scale": "big"}),
+        json!({"center": "middle"}),
+        json!({"center": [12, "x"]}),
+    ] {
+        assert!(matches!(
+            s.start_place_bytes("ok.png", good.clone(), None, params),
+            Err(EngineError::BadParams { cmd, .. }) if cmd == "file.placeEmbedded"
+        ));
     }
     assert_eq!(steps(&s), before);
     assert_eq!(s.active().unwrap().doc.layers.len(), 1);

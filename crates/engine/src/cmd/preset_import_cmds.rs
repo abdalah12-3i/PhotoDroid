@@ -113,6 +113,11 @@ impl UniqueNames {
 
 fn import_abr(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "brush.presets.importAbr";
+    for key in ["replace", "select"] {
+        if let Some(value) = p.get(key) {
+            if !value.is_boolean() { return Err(bad(cmd, format!("`{key}` must be true or false"))); }
+        }
+    }
     let label = "Import Brushes";
     // A background job when started with `Session::start` (#210): reading and decoding the
     // file run on a worker, cancellable before each brush; the library changes on apply.
@@ -241,6 +246,9 @@ fn image_paint(doc: &photocraft_doc::Document, cmd: &str) -> Result<(Vec<f32>, u
 /// file (never overwriting one), made the current brush unless `select` is false.
 fn import_image(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "brush.presets.importImage";
+    if let Some(value) = p.get("select") {
+        if !value.is_boolean() { return Err(bad(cmd, "`select` must be true or false")); }
+    }
     let (bytes, stem) = file_bytes(p, cmd, "image file")?;
     let file_name = match p.get("fileName") {
         None => None,
@@ -369,6 +377,9 @@ fn stop_color(c: photocraft_psd::grd::GrdColor) -> crate::presets::gradients::St
 fn import_grd(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::presets::{Group, gradients::GradientPreset};
     let cmd = "gradient.presets.importGrd";
+    if let Some(value) = p.get("replace") {
+        if !value.is_boolean() { return Err(bad(cmd, "`replace` must be true or false")); }
+    }
     let (bytes, stem) = file_bytes(p, cmd, ".grd file")?;
     let group = match p.get("group") {
         Some(v) => v.as_str().map(str::trim).filter(|g| !g.is_empty()).ok_or_else(|| bad(cmd, "`group` must be a non-empty string"))?.to_string(),
@@ -562,6 +573,23 @@ mod tests {
         let taken = ["Kit", "Kit (2)"];
         assert_eq!(free_group("Set", |g| taken.contains(&g)), "Set");
         assert_eq!(free_group("Kit", |g| taken.contains(&g)), "Kit (3)");
+    }
+
+    #[test]
+    fn preset_import_rejects_malformed_boolean_options_before_reading_files() {
+        let mut s = Session::new();
+        let before_brushes = s.tools.presets.len();
+        let before_gradients = s.presets.gradients.len();
+        for (command, params) in [
+            ("brush.presets.importAbr", json!({"path": "missing.abr", "replace": "yes"})),
+            ("brush.presets.importAbr", json!({"path": "missing.abr", "select": 1})),
+            ("brush.presets.importImage", json!({"path": "missing.png", "select": "no"})),
+            ("gradient.presets.importGrd", json!({"path": "missing.grd", "replace": 0})),
+        ] {
+            assert!(s.execute(command, params).is_err(), "{command}");
+        }
+        assert_eq!(s.tools.presets.len(), before_brushes);
+        assert_eq!(s.presets.gradients.len(), before_gradients);
     }
 
     #[test]

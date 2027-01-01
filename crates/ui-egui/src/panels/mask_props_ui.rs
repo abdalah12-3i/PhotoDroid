@@ -30,8 +30,15 @@ pub fn properties(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
         if !crate::props_layout::section(ui, "pixel-mask", "Layer Mask") {
             return;
         }
-        let (density, feather) = (mask.density, mask.feather);
+        let (density, feather, enabled) = (mask.density, mask.feather, mask.enabled);
         sliders(app, ui, layer.id.0, document, "layer.layerMask.edit", "pixel-mask", density, feather);
+        let mut enabled_value = enabled;
+        if widgets::toggle(ui, &mut enabled_value, tl!("Enable Mask")).changed()
+            && let Err(error) = app.run("layer.layerMask.enabled", json!({"document": document, "layer": layer.id.0, "enabled": enabled_value}))
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
         refine_row(app, ui);
     });
 }
@@ -44,8 +51,35 @@ pub fn vector_properties(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Lay
         if !crate::props_layout::section(ui, "vector-mask", "Vector Mask") {
             return;
         }
-        let (density, feather) = (vm.density, vm.feather);
+        let (density, feather, enabled, linked, inverted) =
+            (vm.density, vm.feather, vm.enabled, vm.linked, vm.path.inverted);
         sliders(app, ui, layer.id.0, document, "layer.vectorMask.edit", "vector-mask", density, feather);
+
+        // Vector masks expose their Photoshop-style state controls alongside Density/Feather.
+        // Keep each edit on the engine command so undo and the compositor see the same state.
+        let mut enabled_value = enabled;
+        if widgets::toggle(ui, &mut enabled_value, tl!("Enable Mask")).changed()
+            && let Err(error) = app.run("layer.vectorMask.edit", json!({"document": document, "layer": layer.id.0, "enabled": enabled_value}))
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
+
+        let mut linked_value = linked;
+        if widgets::toggle(ui, &mut linked_value, tl!("Link Mask")).changed()
+            && let Err(error) = app.run("layer.vectorMask.edit", json!({"document": document, "layer": layer.id.0, "linked": linked_value}))
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
+
+        let mut inverted_value = inverted;
+        if widgets::toggle(ui, &mut inverted_value, tl!("Invert Mask")).changed()
+            && let Err(error) = app.run("layer.vectorMask.edit", json!({"document": document, "layer": layer.id.0, "invert": true}))
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
     });
 }
 

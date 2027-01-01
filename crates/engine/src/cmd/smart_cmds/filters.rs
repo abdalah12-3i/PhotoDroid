@@ -120,7 +120,7 @@ fn filter_index(cmd: &str, p: &Value, sm: &SmartObject) -> Result<usize> {
     if n == 0 {
         return Err(other("the smart object has no smart filters"));
     }
-    match p.get("index") {
+    match p.get("index").filter(|v| !v.is_null()) {
         None => Ok(n - 1),
         Some(v) => v.as_u64().map(|i| i as usize).filter(|i| *i < n).ok_or_else(|| bad(cmd, format!("`index` must be 0..{n} (0 = bottom filter)"))),
     }
@@ -131,7 +131,11 @@ pub(super) fn set_filter_visible(s: &mut Session, p: &Value) -> Result<Value> {
     edit_filters(s, p, "Smart Filter Visibility", |sm| {
         let i = filter_index(CMD, p, sm)?;
         let f = &mut sm.smart_filters[i];
-        f.visible = p.get("visible").and_then(Value::as_bool).unwrap_or(!f.visible);
+        f.visible = match p.get("visible") {
+            None | Some(Value::Null) => !f.visible,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(bad(CMD, "`visible` must be a boolean")),
+        };
         Ok(())
     })
 }
@@ -170,9 +174,16 @@ fn edited_shape_params(s: &Session, previous: &Value, patch: &Value) -> Result<V
 
 pub(super) fn set_filter_params(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "layer.smartFilter.setParams";
-    let new = p.get("params").cloned().ok_or_else(|| bad(CMD, "pass `params` (merged into the filter's parameters, or replacing them with `replace`)"))?;
+    let new = p.get("params").filter(|v| !v.is_null()).cloned().ok_or_else(|| bad(CMD, "pass `params` (merged into the filter's parameters, or replacing them with `replace`)"))?;
+    if !new.is_object() {
+        return Err(bad(CMD, "`params` must be an object"));
+    }
     // An editor holding all of a filter's settings replaces them, so a key it removed stops applying.
-    let replace = p.get("replace").and_then(Value::as_bool).unwrap_or(false);
+    let replace = match p.get("replace") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`replace` must be a boolean")),
+    };
     let authorize = s.authorize;
     // A Displace given another open document as its map embeds that one in place of the old
     // (#7423). It is read here, before the edit, from the session; the request is authorized
@@ -240,11 +251,18 @@ pub(super) fn set_filter_params(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn blending_options(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "layer.smartFilter.blendingOptions";
-    let blend = match p.get("blend").and_then(Value::as_str) {
-        Some(b) => Some(blend_from_str(b).filter(|m| *m != BlendMode::PassThrough).ok_or_else(|| bad(CMD, format!("unknown blend mode `{b}`")))?),
+    let blend = match p.get("blend").filter(|v| !v.is_null()) {
+        Some(Value::String(b)) => Some(blend_from_str(b).filter(|m| *m != BlendMode::PassThrough).ok_or_else(|| bad(CMD, format!("unknown blend mode `{b}`")))?),
+        Some(_) => return Err(bad(CMD, "`blend` must be a blend-mode name")),
         None => None,
     };
-    let opacity = p.get("opacity").and_then(Value::as_f64).map(|o| if o > 1.0 { o / 100.0 } else { o } as f32);
+    let opacity = match p.get("opacity").filter(|v| !v.is_null()) {
+        Some(value) => {
+            let o = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(CMD, "`opacity` must be finite"))?;
+            Some(if o > 1.0 { o / 100.0 } else { o } as f32)
+        }
+        None => None,
+    };
     edit_filters(s, p, "Smart Filter Blending Options", |sm| {
         let i = filter_index(CMD, p, sm)?;
         let f = &mut sm.smart_filters[i];
@@ -297,7 +315,11 @@ pub(super) fn transfer_filters(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("index").is_some() {
         return Err(bad(CMD, "name the filter with `filter` (no `filter`: all of them)"));
     }
-    let copy = p.get("copy").and_then(Value::as_bool).unwrap_or(false);
+    let copy = match p.get("copy") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(CMD, "`copy` must be a boolean")),
+    };
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
     let src = smart(doc, from)?;
     smart(doc, to).map_err(|_| bad(CMD, "smart filters can only be dropped on a smart object"))?;

@@ -194,6 +194,8 @@ pub(super) fn layer_row(
     // view, what carries the target brackets, and what spaces the mask's chain from the triangle.
     let compact = l.artboard().is_some() && l.mask.is_none() && l.vector_mask.is_none();
     let (base, row_h) = if compact { (0.0, row_h.min(ARTBOARD_ROW_H)) } else { (base, row_h) };
+    // Layers remain comfortable to tap even with thumbnails disabled or compact Artboard rows.
+    let row_h = if crate::mobile::gestures_on(ctx) { row_h.max(44.0) } else { row_h };
     // A finger on a row swipes the list instead (mobile.rs), so the row takes only clicks then.
     let row_sense = crate::mobile::row_sense(ctx);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), row_sense);
@@ -223,17 +225,19 @@ pub(super) fn layer_row(
         return rect;
     }
     let painter = ui.painter_at(rect.expand(1.0));
+    let eye_width = if crate::mobile::gestures_on(ctx) { 44.0 } else { 30.0 };
+    let eye_advance = eye_width - 2.0;
     let is_hovered = resp.hovered() || app.canvas_hover_layer == Some(l.id);
     if resp.hovered() {
         app.hover_layer = Some(l.id);
     }
-    paint_row_background(&painter, &t, l, rect, selected, is_hovered);
+    paint_row_background(&painter, &t, l, rect, eye_width, selected, is_hovered);
     let mut x = rect.left() + 6.0;
-    let eye_resp = eye_column(app, ui, l, row, rect, actions);
+    let eye_resp = eye_column(app, ui, l, row, rect, eye_width, actions);
     // Everything but the thumbnails, the indentation and the name, so a narrow panel squeezes
     // the indentation first, then the thumbnails (a layer with two masks has three).
     let others = 6.0
-        + 28.0
+        + eye_advance
         + if l.is_group() { crate::layer_tree_ui::TRIANGLE_W } else { 0.0 }
         + if l.clipped { 12.0 } else { 0.0 }
         + crate::layer_row_ui::reserved_width(l);
@@ -243,7 +247,7 @@ pub(super) fn layer_row(
     // triangle's column, so it sits right of its parent: with only its depth its thumbnail lined
     // up under the group's, hiding the hierarchy. Top-level rows don't move.
     let steps = if !l.is_group() && depth > 0 { depth + 1 } else { depth };
-    x += 28.0 + crate::layer_row_ui::indent(steps, rect.width(), fixed);
+    x += eye_advance + crate::layer_row_ui::indent(steps, rect.width(), fixed);
     let toggled = crate::layer_tree_ui::disclosure(ui, rect, &mut x, l, actions);
     if l.clipped {
         paint_clipping_indicator(&painter, pos2(x, rect.center().y), t.text_faint);
@@ -353,12 +357,12 @@ struct RowCtx<'a> {
     masks: &'a crate::mask_thumbs_ui::MaskRects,
 }
 
-fn eye_cell(rect: Rect) -> Rect {
-    Rect::from_min_max(rect.left_top(), pos2((rect.left() + 30.0).min(rect.right()), rect.bottom()))
+fn eye_cell(rect: Rect, width: f32) -> Rect {
+    Rect::from_min_max(rect.left_top(), pos2((rect.left() + width).min(rect.right()), rect.bottom()))
 }
 
 /// The row's fill (selection / hover), the label colour behind the eye column and the pro dividers.
-fn paint_row_background(painter: &egui::Painter, t: &Tokens, l: &Layer, rect: Rect, selected: bool, is_hovered: bool) {
+fn paint_row_background(painter: &egui::Painter, t: &Tokens, l: &Layer, rect: Rect, eye_width: f32, selected: bool, is_hovered: bool) {
     if t.pro {
         if selected {
             painter.rect_filled(rect, 0.0, t.row_selected);
@@ -378,23 +382,23 @@ fn paint_row_background(painter: &egui::Painter, t: &Tokens, l: &Layer, rect: Re
         // list. Under the label colour and the dividers, which keep their look on every row.
         painter.rect_filled(rect, if t.pro { 0.0 } else { t.radius }, t.hover.gamma_multiply(0.35));
     }
-    let eye_cell = eye_cell(rect);
+    let eye_cell = eye_cell(rect, eye_width);
     if let Some((_, background)) = t.layer_label_colors(l.label) {
         painter.rect_filled(eye_cell, 0.0, background);
     }
     if t.pro {
         // Paint dividers over the label so the eye column stays distinct.
-        painter.line_segment([pos2(rect.left() + 30.0, rect.top()), pos2(rect.left() + 30.0, rect.bottom())], Stroke::new(1.0, t.separator));
+        painter.line_segment([pos2(rect.left() + eye_width, rect.top()), pos2(rect.left() + eye_width, rect.bottom())], Stroke::new(1.0, t.separator));
         painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, t.separator));
     }
 }
 
 /// The eye column: visibility toggle (⌥ shows only this layer), sweep-drag and its colour menu.
-fn eye_column(app: &mut PhotocraftApp, ui: &mut egui::Ui, l: &Layer, row: RowSel, rect: Rect, actions: &mut Vec<(String, Value)>) -> egui::Response {
+fn eye_column(app: &mut PhotocraftApp, ui: &mut egui::Ui, l: &Layer, row: RowSel, rect: Rect, eye_width: f32, actions: &mut Vec<(String, Value)>) -> egui::Response {
     let ctx = &ui.ctx().clone();
     let t = Tokens::get(ctx);
     let selected = row.selected;
-    let eye_cell = eye_cell(rect);
+    let eye_cell = eye_cell(rect, eye_width);
     // The whole eye column takes drags too (so a drag starting on it never reorders the row): dragging down
     // the eyes gives every row swept over the visibility the first eye toggled to (#8467).
     // On a touch screen it takes clicks only (see `row_sense`).

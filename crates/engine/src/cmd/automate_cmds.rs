@@ -158,17 +158,36 @@ fn run_steps(s: &mut Session, steps: &[(String, Value)]) -> Vec<Value> {
 /// File › Scripts › Browse…: run a script file on the session.
 fn browse(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.browse";
-    if let Some(path) = p.get("path").and_then(Value::as_str) {
-        reject_extendscript(cmd, path)?;
-    }
-    if let Some(name) = p.get("name").and_then(Value::as_str) {
+    let path = match p.get("path") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.as_str()),
+        Some(_) => return Err(bad(cmd, "`path` must be a non-empty script file path")),
+    };
+    let script = match p.get("script") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_str()),
+        Some(_) => return Err(bad(cmd, "`script` must be text")),
+    };
+    if let Some(name) = p.get("name") {
+        let name = name.as_str().ok_or_else(|| bad(cmd, "`name` must be a string"))?;
         reject_extendscript(cmd, name)?;
     }
-    let steps = match (p.get("path").and_then(Value::as_str), p.get("script").and_then(Value::as_str), p.get("steps")) {
-        (Some(path), _, _) => parse_script(&String::from_utf8_lossy(&read_file(path)?))?,
-        (_, Some(text), _) => parse_script(text)?,
-        (_, _, Some(v)) => parse_steps(v, cmd)?,
-        _ => return Err(bad(cmd, "give \"path\" (a script file), \"script\" (its text) or \"steps\"")),
+    if let Some(path) = path {
+        reject_extendscript(cmd, path)?;
+    }
+    let has_steps = p.get("steps").is_some_and(|value| !value.is_null());
+    if (path.is_some() as usize) + (script.is_some() as usize) + (has_steps as usize) != 1 {
+        return Err(bad(cmd, "give exactly one of `path` (a script file), `script` (its text) or `steps`"));
+    }
+    let steps = match (path, script, p.get("steps")) {
+        (Some(path), None, _) => {
+            let bytes = read_file(path)?;
+            let text = std::str::from_utf8(&bytes).map_err(|e| bad(cmd, format!("script file must be UTF-8: {e}")))?;
+            parse_script(text)?
+        },
+        (None, Some(text), _) => parse_script(text)?,
+        (None, None, Some(v)) => parse_steps(v, cmd)?,
+        _ => return Err(bad(cmd, "give exactly one script source")),
     };
     check_known(&steps, cmd)?;
     if s.actions.script_depth >= MAX_SCRIPT_DEPTH {
@@ -223,45 +242,74 @@ pub struct ScriptEvents {
 fn script_events(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.scriptEventsManager";
     let mut ev = s.prefs().script_events.clone();
-    if let Some(b) = p.get("enabled").and_then(Value::as_bool) {
-        ev.enabled = b;
+    if let Some(value) = p.get("enabled") {
+        ev.enabled = value.as_bool().ok_or_else(|| bad(cmd, "\"enabled\" must be a boolean"))?;
     }
-    if p.get("removeAll").and_then(Value::as_bool) == Some(true) {
-        ev.bindings.clear();
+    if let Some(value) = p.get("removeAll") {
+        let remove_all = value.as_bool().ok_or_else(|| bad(cmd, "\"removeAll\" must be a boolean"))?;
+        if remove_all {
+            ev.bindings.clear();
+        }
     }
-    if let Some(i) = crate::commands::int(p, "remove").filter(|v| *v >= 0) {
-        if (i as usize) >= ev.bindings.len() {
+    if let Some(value) = p.get("remove") {
+        let i = value.as_u64().ok_or_else(|| bad(cmd, "\"remove\" must be a non-negative integer"))?;
+        if i as usize >= ev.bindings.len() {
             return Err(bad(cmd, format!("no binding {i}")));
         }
         ev.bindings.remove(i as usize);
     }
-    // The dialog's flat form: "event" + "script" at the top level means add.
-    let flat = p
-        .get("event")
-        .and_then(Value::as_str)
-        .filter(|_| p.get("script").and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
-        .map(|e| json!({"event": e, "script": p["script"], "name": p.get("name").cloned().unwrap_or(Value::Null)}));
+    // The dialog's flat form: "event" + "script" at the top level means add. An empty
+    // script field is the dialog's default and means no new binding.
+    let flat_script = match p.get("script") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if value.trim().is_empty() => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        Some(_) => return Err(bad(cmd, "flat form `script` must be a file path string")),
+    };
+    let flat = if let Some(script) = flat_script {
+        if p.get("add").is_some() {
+            return Err(bad(cmd, "use either `add` or the flat `event`/`script` fields, not both"));
+        }
+        let event = p.get("event").and_then(Value::as_str).ok_or_else(|| bad(cmd, "flat form needs a string `event`"))?;
+        let name = match p.get("name") {
+            None | Some(Value::Null) => Value::Null,
+            Some(Value::String(value)) => json!(value),
+            Some(_) => return Err(bad(cmd, "`name` must be a string")),
+        };
+        Some(json!({"event": event, "script": script, "name": name}))
+    } else {
+        None
+    };
     if let Some(a) = p.get("add").cloned().or(flat).as_ref() {
         let event = a.get("event").and_then(Value::as_str).ok_or_else(|| bad(cmd, "add needs \"event\""))?;
         if !EVENTS.iter().any(|(id, _)| *id == event) {
             return Err(bad(cmd, format!("unknown event `{event}` ({})", EVENTS.map(|e| e.0).join("|"))));
         }
-        let script = a.get("script").and_then(Value::as_str).map(str::to_string);
+        let script = match a.get("script") {
+            Some(value) => {
+                let path = value.as_str().filter(|path| !path.trim().is_empty())
+                    .ok_or_else(|| bad(cmd, "\"script\" must be a non-empty file path"))?;
+                reject_extendscript(cmd, path)?;
+                Some(path.to_string())
+            }
+            None => None,
+        };
         let steps = a.get("steps").cloned();
-        if script.is_none() && steps.is_none() {
-            return Err(bad(cmd, "add needs \"script\" (a file) or \"steps\" (an action)"));
+        if script.is_some() == steps.is_some() {
+            return Err(bad(cmd, "add needs exactly one of \"script\" (a file) or \"steps\" (an action)"));
         }
         if let Some(st) = &steps {
             check_known(&parse_steps(st, cmd)?, cmd)?;
         }
-        let name = a
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|n| !n.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| script.as_deref().map(file_name).unwrap_or_else(|| "Action".into()));
+        let name = match a.get("name") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) if !value.is_empty() => Some(value.clone()),
+            Some(Value::String(_)) => None,
+            Some(_) => return Err(bad(cmd, "`name` must be a string")),
+        }.unwrap_or_else(|| script.as_deref().map(file_name).unwrap_or_else(|| "Action".into()));
         ev.bindings.push(ScriptBinding { event: event.into(), script, steps, name });
-        if a.get("enable").and_then(Value::as_bool).unwrap_or(true) {
+        let enable = a.get("enable").map(|value| value.as_bool().ok_or_else(|| bad(cmd, "\"enable\" must be a boolean"))).transpose()?.unwrap_or(true);
+        if enable {
             ev.enabled = true;
         }
     }
@@ -290,7 +338,10 @@ pub fn fire_event(s: &mut Session, event: &str) -> usize {
     for b in &jobs {
         let steps = match (&b.steps, &b.script) {
             (Some(st), _) => parse_steps(st, "scriptEvent"),
-            (None, Some(path)) => read_file(path).and_then(|bytes| parse_script(&String::from_utf8_lossy(&bytes))),
+            (None, Some(path)) => read_file(path).and_then(|bytes| {
+                let text = std::str::from_utf8(&bytes).map_err(|e| bad("scriptEvent", format!("script file must be UTF-8: {e}")))?;
+                parse_script(text)
+            }),
             _ => Ok(Vec::new()),
         };
         let entry = match steps {
@@ -358,7 +409,7 @@ pub(crate) fn named_action_steps(s: &Session, p: &Value, cmd: &str) -> Result<Ve
 /// Save the chosen action's enabled steps and dependencies as a runnable droplet.
 fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.createDroplet";
-    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.is_empty()).ok_or_else(|| bad(cmd, "missing \"path\" (where to save the droplet)"))?;
+    let path = p.get("path").and_then(Value::as_str).filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(cmd, "missing or empty \"path\" (where to save the droplet)"))?;
     let mut steps = match p.get("steps").or_else(|| p.get("action").filter(|v| v.is_array())) {
         Some(steps) => parse_steps(steps, cmd)?,
         None => named_action_steps(s, p, cmd)?,
@@ -372,21 +423,45 @@ fn create_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     // `actions`: the CLI reads that key as an action set.
     let called = crate::actions_cmds::called_actions(&s.actions.list, &mut steps);
     let path = if path.ends_with(".pcdroplet") || path.ends_with(".json") { path.to_string() } else { format!("{path}.pcdroplet") };
-    let name = p.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| stem(&path));
-    let steps_json: Vec<Value> = steps.iter().map(|(id, pr)| json!([id, pr])).collect();
+    let name = match p.get("name") {
+        None => stem(&path),
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(_) => return Err(bad(cmd, "`name` must be a non-empty string")),
+    };
+    let shim = match p.get("shim") {
+        None => cfg!(unix),
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`shim` must be true or false")),
+    };
+    if p.get("suffix").is_some() {
+        return Err(bad(cmd, "`suffix` is not supported; use Batch naming settings instead"));
+    }
     let mut options = serde_json::Map::new();
-    for k in ["output", "format", "quality", "suffix", "overrideOpen"] {
-        if let Some(v) = p.get(k) {
-            options.insert(k.into(), v.clone());
+    for key in ["output", "format"] {
+        if let Some(value) = p.get(key) {
+            let text = value.as_str().filter(|text| !text.trim().is_empty())
+                .ok_or_else(|| bad(cmd, format!("`{key}` must be a non-empty string")))?;
+            options.insert(key.into(), json!(text));
         }
     }
+    if let Some(value) = p.get("quality") {
+        if !value.is_null() {
+            let quality = value.as_f64().filter(|q| q.is_finite() && (0.0..=12.0).contains(q))
+                .ok_or_else(|| bad(cmd, "`quality` must be a finite number from 0 to 12"))?;
+            options.insert("quality".into(), json!(quality));
+        }
+    }
+    if let Some(value) = p.get("overrideOpen") {
+        let enabled = value.as_bool().ok_or_else(|| bad(cmd, "`overrideOpen` must be true or false"))?;
+        options.insert("overrideOpen".into(), json!(enabled));
+    }
+    let steps_json: Vec<Value> = steps.iter().map(|(id, pr)| json!([id, pr])).collect();
     let mut droplet = json!({"photocraftDroplet": 1, "name": name, "action": {"name": name, "steps": steps_json}, "options": options});
     if !called.is_empty() {
         droplet["calledActions"] = json!(called);
     }
     let text = serde_json::to_string_pretty(&droplet).unwrap_or_default();
     write_file(&path, text.as_bytes())?;
-    let shim = p.get("shim").and_then(Value::as_bool).unwrap_or(cfg!(unix));
     let shim_path = if shim { Some(write_shim(&path)?) } else { None };
     Ok(json!({"path": path, "shim": shim_path, "steps": steps.len()}))
 }
@@ -433,18 +508,37 @@ fn write_shim(_: &str) -> Result<String> {
 /// Runs a droplet file on inputs (files and/or folders).
 fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.runDroplet";
-    let path = p.get("droplet").or_else(|| p.get("path")).and_then(Value::as_str).ok_or_else(|| bad(cmd, "missing \"droplet\""))?;
+    let path = p.get("droplet").or_else(|| p.get("path")).and_then(Value::as_str).filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| bad(cmd, "missing or empty \"droplet\" path"))?;
     let v: Value = serde_json::from_slice(&read_file(path)?).map_err(|e| bad(cmd, format!("{path}: {e}")))?;
-    if v.get("photocraftDroplet").is_none() {
-        return Err(bad(cmd, format!("{path} is not a PhotoCraft droplet")));
+    if v.get("photocraftDroplet").and_then(Value::as_u64) != Some(1) {
+        return Err(bad(cmd, format!("{path} is not a supported PhotoCraft droplet version")));
     }
     let steps = v.get("action").and_then(|a| a.get("steps")).cloned().ok_or_else(|| bad(cmd, "droplet has no action"))?;
-    let opts = v.get("options").cloned().unwrap_or(json!({}));
+    let opts = match v.get("options") {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::Object(_)) => v["options"].clone(),
+        Some(_) => return Err(bad(cmd, "droplet options must be an object")),
+    };
+    if let Some(value) = opts.get("quality").filter(|value| !value.is_null()) {
+        value.as_f64().filter(|quality| quality.is_finite() && (0.0..=12.0).contains(quality))
+            .ok_or_else(|| bad(cmd, "droplet quality must be a finite number from 0 to 12"))?;
+    }
+    if let Some(value) = opts.get("overrideOpen") {
+        value.as_bool().ok_or_else(|| bad(cmd, "droplet overrideOpen must be true or false"))?;
+    }
+    if opts.get("suffix").is_some() {
+        return Err(bad(cmd, "droplet suffix is not a supported option; use the Batch naming settings instead"));
+    }
     let mut inputs: Vec<String> = Vec::new();
     let raw: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        Some(Value::String(one)) => vec![one.clone()],
-        _ => return Err(bad(cmd, "missing \"input\" (files or folders)")),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("input[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
+        Some(Value::String(one)) if !one.trim().is_empty() => vec![one.clone()],
+        Some(_) => return Err(bad(cmd, "`input` must be a non-empty path or an array of paths")),
+        None => return Err(bad(cmd, "missing \"input\" (files or folders)")),
     };
     for i in raw {
         if std::path::Path::new(&i).is_dir() { inputs.extend(list_images(&i)?) } else { inputs.push(i) }
@@ -452,11 +546,21 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
     if inputs.is_empty() {
         return Err(bad(cmd, "no input images"));
     }
-    let output = p.get("output").or_else(|| opts.get("output")).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
-        let first = std::path::Path::new(&inputs[0]);
-        join(&first.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), "droplet-output")
-    });
-    let mut bp = json!({"steps": steps, "input": inputs, "output": output, "format": opts.get("format").cloned().unwrap_or(json!("same"))});
+    let output_value = p.get("output").filter(|value| !value.is_null()).or_else(|| opts.get("output").filter(|value| !value.is_null()));
+    let output = match output_value {
+        Some(Value::String(value)) if !value.trim().is_empty() => value.clone(),
+        Some(_) => return Err(bad(cmd, "`output` must be a non-empty folder path")),
+        None => {
+            let first = std::path::Path::new(&inputs[0]);
+            join(&first.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), "droplet-output")
+        }
+    };
+    let format = match opts.get("format") {
+        None | Some(Value::Null) => json!("same"),
+        Some(Value::String(value)) if !value.trim().is_empty() => json!(value),
+        Some(_) => return Err(bad(cmd, "droplet format must be a non-empty string")),
+    };
+    let mut bp = json!({"steps": steps, "input": inputs, "output": output, "format": format});
     if let Some(name) = v.get("action").and_then(|action| action.get("name")).or_else(|| v.get("name")) {
         bp["action"] = name.clone();
     }
@@ -477,13 +581,21 @@ fn run_droplet(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn statistics(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.scripts.statistics";
-    let mode = p.get("mode").or_else(|| p.get("stackMode")).and_then(Value::as_str).unwrap_or("median");
+    let mode = match p.get("mode").or_else(|| p.get("stackMode")) {
+        None => "median",
+        Some(Value::String(value)) if !value.trim().is_empty() => value.as_str(),
+        Some(_) => return Err(bad(cmd, "`mode` must be a non-empty stack mode name")),
+    };
     let sm = photocraft_doc::StackMode::ALL
         .into_iter()
         .find(|m| m.id().eq_ignore_ascii_case(mode))
         .ok_or_else(|| bad(cmd, format!("unknown stack mode `{mode}`")))?;
     let input = p.get("input").or_else(|| p.get("paths")).cloned().ok_or_else(|| bad(cmd, "missing \"input\" (files or a folder)"))?;
-    let align = p.get("align").and_then(Value::as_bool).unwrap_or(false);
+    let align = match p.get("align") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`align` must be true or false")),
+    };
     let r = s.execute("file.scripts.loadFilesIntoStack", json!({"paths": input, "align": align, "createSmartObject": true}))?;
     let n = r["layers"].as_u64().unwrap_or(0);
     let id = s.active().and_then(|d| d.doc.layers.first().map(|l| l.id)).ok_or(EngineError::NoDocument)?;
@@ -506,35 +618,96 @@ fn units_px(v: f64, unit: &str, res: f64) -> f64 {
 fn contact_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.automate.contactSheetII";
     let files: Vec<String> = match p.get("input").or_else(|| p.get("files")) {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().enumerate().map(|(index, value)| {
+            value.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| bad(cmd, format!("input[{index}] must be a non-empty file path")))
+        }).collect::<Result<Vec<_>>>()?,
         Some(Value::String(dir)) => list_images(dir)?,
         _ => return Err(bad(cmd, "missing \"input\" (a folder or an array of files)")),
     };
     if files.is_empty() {
         return Err(bad(cmd, "no images to place"));
     }
-    let f = |k: &str, d: f64| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(d);
-    let unit = p.get("units").and_then(Value::as_str).unwrap_or("inches");
-    let res = f("resolution", 300.0).clamp(1.0, 10_000.0);
-    let pw = units_px(f("width", 8.0), unit, res).round().clamp(16.0, 30_000.0) as u32;
-    let ph = units_px(f("height", 10.0), unit, res).round().clamp(16.0, 30_000.0) as u32;
-    let cols = f("columns", 5.0).round().clamp(1.0, 100.0) as u32;
-    let rows = f("rows", 6.0).round().clamp(1.0, 100.0) as u32;
-    let auto = p.get("autoSpacing").and_then(Value::as_bool).unwrap_or(true);
+    // Reject malformed dialog values instead of silently replacing them with defaults or
+    // clamping them into a different layout than the user requested.
+    let number = |key: &str, default: f64, min: f64, max: f64, allow_zero: bool| -> Result<f64> {
+        let Some(value) = p.get(key) else { return Ok(default) };
+        let value = value.as_f64().filter(|v| v.is_finite())
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
+        if value < min || value > max || (!allow_zero && value == 0.0) {
+            return Err(bad(cmd, format!("`{key}` must be in {min}..={max}")));
+        }
+        Ok(value)
+    };
+    let boolean = |key: &str, default: bool| -> Result<bool> {
+        match p.get(key) {
+            None => Ok(default),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
+        }
+    };
+    let unit = match p.get("units") {
+        None => "inches",
+        Some(Value::String(v)) if ["inches", "inch", "cm", "mm", "px", "pixels"].contains(&v.as_str()) => v.as_str(),
+        Some(_) => return Err(bad(cmd, "`units` must be inches, cm, mm or pixels")),
+    };
+    let res = number("resolution", 300.0, 1.0, 10_000.0, false)?;
+    let width = number("width", 8.0, 0.001, 100_000.0, false)?;
+    let height = number("height", 10.0, 0.001, 100_000.0, false)?;
+    let pixel_width = units_px(width, unit, res).round();
+    let pixel_height = units_px(height, unit, res).round();
+    if !pixel_width.is_finite() || !pixel_height.is_finite() || !(16.0..=30_000.0).contains(&pixel_width) || !(16.0..=30_000.0).contains(&pixel_height) {
+        return Err(bad(cmd, "converted page width and height must each be between 16 and 30000 pixels"));
+    }
+    let pw = pixel_width as u32;
+    let ph = pixel_height as u32;
+    let integer = |key: &str, default: u32| -> Result<u32> {
+        let Some(value) = p.get(key) else { return Ok(default) };
+        let n = value.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && (1.0..=100.0).contains(n))
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be an integer from 1 to 100")))?;
+        Ok(n as u32)
+    };
+    let cols = integer("columns", 5)?;
+    let rows = integer("rows", 6)?;
+    let auto = boolean("autoSpacing", true)?;
     let gap = (f64::from(pw.min(ph)) * 0.014).max(2.0);
-    let hs = if auto { gap } else { p.get("horizontal").and_then(Value::as_f64).map_or(gap, |v| units_px(v, unit, res)) };
-    let vs = if auto { gap } else { p.get("vertical").and_then(Value::as_f64).map_or(gap, |v| units_px(v, unit, res)) };
-    let across = p.get("placeAcrossFirst").and_then(Value::as_bool).unwrap_or(true);
-    let rotate = p.get("rotateForBestFit").and_then(Value::as_bool).unwrap_or(false);
-    let caption = p.get("caption").and_then(Value::as_bool).unwrap_or(true);
-    let font = p.get("font").and_then(Value::as_str).unwrap_or(photocraft_text::fonts::DEFAULT_FAMILY).to_string();
-    let font_pt = f("fontSize", 12.0);
-    let flatten = p.get("flatten").and_then(Value::as_bool).unwrap_or(false);
-    let mode = p.get("mode").and_then(Value::as_str).unwrap_or("rgb").to_string();
-    let depth = crate::commands::int(p, "depth").unwrap_or(8);
+    let spacing = |key: &str| -> Result<f64> {
+        let value = number(key, 0.0, 0.0, 100_000.0, true)?;
+        let px = units_px(value, unit, res);
+        if !px.is_finite() || px > 30_000.0 { return Err(bad(cmd, format!("`{key}` is outside the supported spacing range"))); }
+        Ok(px)
+    };
+    let hs = if auto { gap } else { spacing("horizontal")? };
+    let vs = if auto { gap } else { spacing("vertical")? };
+    let across = boolean("placeAcrossFirst", true)?;
+    let rotate = boolean("rotateForBestFit", false)?;
+    let caption = boolean("caption", true)?;
+    let font = match p.get("font") {
+        None => photocraft_text::fonts::DEFAULT_FAMILY.to_string(),
+        Some(Value::String(v)) if !v.trim().is_empty() => v.clone(),
+        Some(_) => return Err(bad(cmd, "`font` must be a non-empty font family")),
+    };
+    let font_pt = number("fontSize", 12.0, 0.1, 512.0, false)?;
+    let flatten = boolean("flatten", false)?;
+    let mode = match p.get("mode") {
+        None => "rgb".to_string(),
+        Some(Value::String(v)) if ["rgb", "gray", "grayscale", "cmyk", "lab"].contains(&v.as_str()) => v.clone(),
+        Some(_) => return Err(bad(cmd, "`mode` must be rgb, gray, cmyk or lab")),
+    };
+    let depth = match p.get("depth") {
+        None => 8,
+        Some(value) if value.as_f64().is_some_and(|n| n == 8.0 || n == 16.0) => value.as_f64().unwrap() as u8,
+        Some(_) => return Err(bad(cmd, "`depth` must be 8 or 16")),
+    };
     let caption_px = if caption { font_pt * res / 72.0 * 1.5 } else { 0.0 };
-    let cell_w = ((f64::from(pw) - f64::from(cols + 1) * hs) / f64::from(cols)).max(1.0);
-    let cell_h = ((f64::from(ph) - f64::from(rows + 1) * vs) / f64::from(rows)).max(1.0);
+    if hs * f64::from(cols + 1) >= f64::from(pw) || vs * f64::from(rows + 1) >= f64::from(ph) {
+        return Err(bad(cmd, "horizontal or vertical spacing leaves no room for the requested grid"));
+    }
+    let cell_w = (f64::from(pw) - f64::from(cols + 1) * hs) / f64::from(cols);
+    let cell_h = (f64::from(ph) - f64::from(rows + 1) * vs) / f64::from(rows);
+    if caption && caption_px >= cell_h {
+        return Err(bad(cmd, "caption font size is too large for the selected page height and row count"));
+    }
     let box_h = (cell_h - caption_px).max(1.0);
     let per_page = (cols * rows) as usize;
     let mut docs = Vec::new();

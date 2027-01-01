@@ -238,6 +238,9 @@ pub(super) fn gray_plane(doc: &Document, layer: Option<LayerId>, active: Option<
 /// A source spec `{document?, layer?, channel, invert?}`, reduced to planes over the canvas of
 /// the active document (sizes must match, as in Photoshop).
 pub(super) fn source(s: &Session, p: &Value, cmd: &str, gray: bool) -> Result<Vec<Vec<f32>>> {
+    if !p.is_object() {
+        return Err(bad(cmd, "a source must be an object"));
+    }
     let di = doc_index(s, p, "document")?;
     let st = &s.documents()[di];
     let target = s.active().ok_or(EngineError::NoDocument)?;
@@ -270,7 +273,12 @@ pub(super) fn source(s: &Session, p: &Value, cmd: &str, gray: bool) -> Result<Ve
     if planes.is_empty() {
         return Err(bad(cmd, "the source has no channels"));
     }
-    if p.get("invert").and_then(Value::as_bool).unwrap_or(false) {
+    let invert = match p.get("invert") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "`invert` must be a boolean")),
+    };
+    if invert {
         for pl in &mut planes {
             for v in pl.iter_mut() {
                 *v = 1.0 - *v;
@@ -294,9 +302,23 @@ pub enum Blending {
 
 impl Blending {
     pub fn parse(p: &Value) -> std::result::Result<Self, String> {
-        let name = p.get("blending").and_then(Value::as_str).unwrap_or("multiply");
-        let scale = p.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(1.0, 2.0) as f32;
-        let offset = p.get("offset").and_then(Value::as_f64).unwrap_or(0.0).clamp(-255.0, 255.0) as f32 / 255.0;
+        let name = match p.get("blending") {
+            None | Some(Value::Null) => "multiply",
+            Some(Value::String(value)) => value.as_str(),
+            Some(_) => return Err("`blending` must be a blend mode name".into()),
+        };
+        let number = |key: &str, default: f64, min: f64, max: f64| -> std::result::Result<f32, String> {
+            match p.get(key).filter(|v| !v.is_null()) {
+                None => Ok(default as f32),
+                Some(value) => {
+                    let n = value.as_f64().filter(|n| n.is_finite() && (min..=max).contains(n))
+                        .ok_or_else(|| format!("`{key}` must be between {min} and {max}"))?;
+                    Ok(n as f32)
+                }
+            }
+        };
+        let scale = number("scale", 1.0, 1.0, 2.0)?;
+        let offset = number("offset", 0.0, -255.0, 255.0)? / 255.0;
         match name.to_ascii_lowercase().as_str() {
             "add" => Ok(Blending::Add { scale, offset }),
             "subtract" => Ok(Blending::Subtract { scale, offset }),
@@ -321,7 +343,7 @@ impl Blending {
 /// A source spec from `p[key]`, or from flat `<prefix>Document` / `<prefix>Layer` /
 /// `<prefix>Channel` / `<prefix>Invert` keys (what the generic dialog form sends).
 pub(crate) fn source_spec(p: &Value, key: &str, prefix: &str) -> Option<Value> {
-    if let Some(v) = p.get(key) {
+    if let Some(v) = p.get(key).filter(|value| !value.is_null()) {
         return Some(v.clone());
     }
     let mut m = serde_json::Map::new();
@@ -343,8 +365,9 @@ pub(crate) fn source_spec(p: &Value, key: &str, prefix: &str) -> Option<Value> {
 
 pub(super) fn mask_plane(s: &Session, p: &Value, cmd: &str) -> Result<Option<Vec<f32>>> {
     match source_spec(p, "mask", "mask") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(None),
-        Some(m) if m.get("channel").is_none_or(|c| c == "none") => Ok(None),
-        Some(m) => Ok(Some(source(s, &m, cmd, true)?.remove(0))),
+        None | Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Object(m)) if m.get("channel").is_none_or(|c| c == "none") => Ok(None),
+        Some(Value::Object(m)) => Ok(Some(source(s, &Value::Object(m), cmd, true)?.remove(0))),
+        Some(_) => Err(bad(cmd, "mask must be false or a source object")),
     }
 }

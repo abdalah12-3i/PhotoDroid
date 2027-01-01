@@ -2,6 +2,47 @@ use super::*;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 
+#[test]
+fn remembered_settings_reject_malformed_values_atomically() {
+    let bad = [
+        json!({"showEdge": "yes"}),
+        json!({"radius": "12"}),
+        json!({"radius": 251.0}),
+        json!({"smooth": -1.0}),
+        json!({"feather": 1001.0}),
+        json!({"opacity": "opaque"}),
+        json!({"opacity": {"onionSkin": 101.0}}),
+        json!({"opacity": {"unknownView": 50.0}}),
+        json!({"overlayColor": [0, 1, 256]}),
+        json!({"overlayColor": [0, 1, "blue"]}),
+        json!({"indicates": false}),
+        json!({"output": 7}),
+    ];
+    for value in bad {
+        let mut opts = SmOpts::default();
+        let before = opts.clone();
+        assert!(opts.apply(&value).is_err(), "malformed settings must be rejected: {value}");
+        assert_eq!(opts, before, "a rejected update must not partially mutate settings: {value}");
+    }
+}
+
+#[test]
+fn remembered_settings_accept_valid_boundary_values() {
+    let mut opts = SmOpts::default();
+    opts.apply(&json!({
+        "showEdge": true, "radius": 250.0, "smooth": 100.0, "feather": 1000.0,
+        "contrast": 100.0, "shiftEdge": -100.0, "amount": 0.0,
+        "opacity": {"onionSkin": 0.0}, "overlayColor": [0, 128, 255],
+        "indicates": "selected", "output": "newLayer"
+    })).unwrap();
+    assert!(opts.show_edge);
+    assert_eq!((opts.radius, opts.smooth, opts.feather, opts.contrast, opts.shift_edge, opts.amount), (250.0, 100.0, 1000.0, 100.0, -100.0, 0.0));
+    assert_eq!(opts.opacity[mode_index(Mode::OnionSkin)], 0.0);
+    assert_eq!(opts.overlay_color, [0, 128, 255]);
+    assert!(opts.indicates_selected);
+    assert_eq!(opts.output, "newLayer");
+}
+
 /// A 160 × 100 document: warm on the left (x < 80), cool on the right, with the top-left
 /// 20 × 20 selected.
 fn app_with_selection() -> PhotocraftApp {

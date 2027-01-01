@@ -526,6 +526,9 @@ pub(crate) fn command(app: &mut PhotocraftApp, id: &str, params: &Value) -> Opti
         return Some(group_command(app, params));
     }
     if let Some(panel) = id.strip_prefix("window.panel.").or_else(|| id.strip_prefix("window.toggle.")).and_then(normalize) {
+        if !params.is_null() && !params.is_object() {
+            return Some(Err("params must be an object".into()));
+        }
         if app.ui.docking.is_none() && panel != "brushes" {
             return None;
         }

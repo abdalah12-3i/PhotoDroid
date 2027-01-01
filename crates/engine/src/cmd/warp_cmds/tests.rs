@@ -501,3 +501,23 @@ fn a_cancelled_warp_stops_in_a_selected_linked_mask() {
     let r = warp_layer(Some(&sel), Locks::default(), &mut l, &w, rect, Interp::Bicubic, None, &ctl);
     assert!(matches!(r, Err(EngineError::Cancelled)), "{r:?}");
 }
+
+#[test]
+fn warp_parameter_parser_rejects_wrong_types_and_invalid_grids() {
+    let rect = [0.0, 0.0, 80.0, 60.0];
+    for params in [
+        json!({"style": "arc", "bend": "50"}),
+        json!({"style": "arc", "hDistort": 101}),
+        json!({"style": "arc", "vertical": "true"}),
+        json!({"style": "custom", "grid": [0, 1]}),
+        json!({"style": "custom", "grid": [1]}),
+        json!({"style": "custom", "grid": [1, "2"]}),
+        json!({"style": "custom", "grid": [65, 1]}),
+        json!({"style": "arc", "values": [1, 2, 3, 4, 5, 6, 0]}),
+        json!({"style": "cylinder", "values": [1, 2, 3]}),
+    ] {
+        assert!(warp_from_params("edit.transform.warp", &params, rect).is_err(), "{params}");
+    }
+    assert!(warp_from_params("edit.transform.warp", &json!({"style": "arc", "bend": 35, "vertical": false}), rect).is_ok());
+    assert!(warp_from_params("edit.transform.warp", &json!({"style": "custom", "grid": [3, 4]}), rect).is_ok());
+}

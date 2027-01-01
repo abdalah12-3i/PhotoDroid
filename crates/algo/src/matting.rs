@@ -644,7 +644,9 @@ pub fn refine_surface_with_interrupt(
     };
     let mut pending = Vec::new();
     let mut pending_bytes = 0usize;
-    const MAX_SCRATCH_BYTES: usize = 512 * 1024 * 1024;
+    // A smaller concurrent scratch ceiling avoids large transient allocations on 32-bit
+    // mobile builds. The document itself is unchanged when refinement is refused.
+    const MAX_SCRATCH_BYTES: usize = if cfg!(target_pointer_width = "32") { 256 * 1024 * 1024 } else { 512 * 1024 * 1024 };
     // A larger queue lets Rayon balance cheap and expensive diagonal blocks.
     // The scratch budget still limits how many blocks can enter a batch.
     const MAX_FILTER_BATCH: usize = 24;

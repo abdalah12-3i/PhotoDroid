@@ -68,6 +68,13 @@ fn valid_setting(key: &str, v: &Value) -> bool {
 
 /// The dialog is seeded from the settings it was used with last (see [`COMMAND`]); a value that
 /// no longer matches a control (a hand-edited preferences file) is left at its default.
+fn validate_dialog_settings(f: &Map<String, Value>) -> Result<(), String> {
+    if let Some((key, value)) = SETTINGS.iter().find_map(|key| f.get(*key).filter(|value| !valid_setting(key, value)).map(|value| (*key, value))) {
+        return Err(format!("Export As: `{key}` can't be {value}"));
+    }
+    Ok(())
+}
+
 fn seed_remembered(app: &PhotocraftApp, f: &mut Map<String, Value>) {
     let Some(Value::Object(saved)) = app.session.prefs().dialogs.get(COMMAND) else { return };
     for key in SETTINGS {
@@ -1042,11 +1049,17 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
 
 /// Export with the dialog's settings: choose a path, render, encode, write.
 pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value, String> {
-    remember(app, f);
-    if let Some(layers) = f.get("__layers").and_then(Value::as_array) {
-        let ids: Vec<_> = layers.iter().filter_map(Value::as_u64).map(photocraft_doc::LayerId).collect();
+    validate_dialog_settings(f)?;
+    if let Some(value) = f.get("__layers") {
+        let layers = value.as_array().ok_or("Export As: selected layers must be an array")?;
+        let ids: Vec<_> = layers.iter().enumerate().map(|(index, value)| {
+            value.as_u64().map(photocraft_doc::LayerId).ok_or_else(|| format!("Export As: selected layer {index} must be an unsigned layer ID"))
+        }).collect::<Result<_, _>>()?;
+        if ids.is_empty() { return Err("Export As: no selected layers".into()); }
+        remember(app, f);
         return confirm_layers(app, f, &ids);
     }
+    remember(app, f);
     let doc = source_document(app, f)?;
     let source_profile = effective_source_profile(app, &doc);
     let stem = doc.name.rsplit_once('.').map_or(doc.name.as_str(), |(a, _)| a).to_string();

@@ -30,7 +30,7 @@ use web::{WEB_COMMAND, WebCache, WebProxy, advance_preview, download_for_web, va
 use web::{web_body, web_confirm};
 
 fn no_params(p: &Value) -> bool {
-    p.as_object().is_none_or(|o| o.is_empty())
+    p.is_null() || p.as_object().is_some_and(|o| o.is_empty())
 }
 
 fn default_dir(app: &PhotocraftApp) -> String {
@@ -77,6 +77,9 @@ const SCRIPT_EXTENSIONS: &[&str] = &["psjs", "ccjs", "jsx", "js", "jsxbin", "jso
 
 /// Menu items fronted here (dialogs before the engine command). `None` when not ours.
 pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if id.starts_with("file.") && !params.is_null() && !params.is_object() {
+        return Some(Err("file command parameters must be an object".into()));
+    }
     if !no_params(params) {
         return None;
     }
@@ -121,7 +124,11 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &V
         "file.scripts.statistics" => json!({"dialog": crate::stack_dialog::open_statistics(app)}),
         "file.scripts.browse" => {
             return Some(app.pick_file_bytes_filtered(SCRIPT_EXTENSIONS, |app, name, bytes| {
-                let r = app.run("file.scripts.browse", json!({"name": name, "script": String::from_utf8_lossy(&bytes)}));
+                let script = match String::from_utf8(bytes) {
+                    Ok(script) => script,
+                    Err(_) => return Err("script file must be valid UTF-8".into()),
+                };
+                let r = app.run("file.scripts.browse", json!({"name": name, "script": script}));
                 if r.is_ok() {
                     let template = "Ran script {name}";
                     app.ui.status = crate::i18n::fmt(tl!(template), &[("name", &name)]);

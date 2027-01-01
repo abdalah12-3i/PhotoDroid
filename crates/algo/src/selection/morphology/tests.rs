@@ -1,4 +1,5 @@
 use super::*;
+use super::super::distance::{edt, edt_bounded};
 use crate::selection::{border, contract, expand};
 
 fn oracle(m: &[f32], w: usize, h: usize, r: f32, kind: Kind) -> Vec<f32> {
@@ -174,4 +175,26 @@ fn bounded_and_general_paths_are_worker_count_independent() {
             }
         }
     }
+}
+
+#[test]
+fn morphology_returns_cancelled_when_distance_transform_reports_progress() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use photocraft_raster::{Cancelled, Interrupt};
+
+    let cancelled = AtomicBool::new(false);
+    let cancel = || cancelled.load(Ordering::Relaxed);
+    let progress = |fraction: f32| {
+        if fraction >= 0.25 {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    };
+    let interrupt = Interrupt::new(&cancel, &progress);
+    let (w, h) = (128, 96);
+    let mut mask = vec![0.0; w * h];
+    mask[40 * w + 60] = 1.0;
+    assert!(matches!(
+        modify_with_interrupt(&mask, w, h, 9.0, Kind::Expand, &interrupt),
+        Err(Cancelled)
+    ));
 }

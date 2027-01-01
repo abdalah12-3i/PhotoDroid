@@ -71,13 +71,16 @@ pub fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     for group in bar_groups() {
         for (cmd, icon, tip) in group {
             let on = app.session.is_enabled(cmd);
-            if ui.add_enabled_ui(on, |ui| icons::button_with_icon_size(ui, icon, 28.0, 20.0, false, tip)).inner.clicked() {
-                let _ = app.run(cmd, json!({}));
+            if ui.add_enabled_ui(on, |ui| icons::button_with_icon_size(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 28.0), 20.0, false, tip)).inner.clicked()
+                && let Err(error) = app.run(cmd, json!({}))
+            {
+                app.ui.status = error;
+                app.ui.status_error = true;
             }
         }
         ui.add_space(6.0);
     }
-    let more = icons::button_with_icon_size(ui, "ellipsis", 28.0, 20.0, false, tl!("Align and distribute"));
+    let more = icons::button_with_icon_size(ui, "ellipsis", crate::mobile::touch_control_size(ui.ctx(), 28.0), 20.0, false, tl!("Align and distribute"));
     let ctx = ui.ctx().clone();
     let open = panel_is_open(&ctx);
     if more.clicked() {
@@ -106,8 +109,11 @@ fn panel(app: &mut PhotocraftApp, ctx: &egui::Context, anchor: egui::Rect) {
                         for (cmd, icon, label) in items {
                             let tip = format!("{kind}: {}", tl!(label));
                             let on = app.session.is_enabled(cmd);
-                            if ui.add_enabled_ui(on, |ui| icons::button_with_icon_size(ui, icon, 28.0, 20.0, false, &tip)).inner.clicked() {
-                                let _ = app.run(cmd, json!({}));
+                            if ui.add_enabled_ui(on, |ui| icons::button_with_icon_size(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 28.0), 20.0, false, &tip)).inner.clicked()
+                                && let Err(error) = app.run(cmd, json!({}))
+                            {
+                                app.ui.status = error;
+                                app.ui.status_error = true;
                             }
                         }
                     });
@@ -123,7 +129,7 @@ fn panel(app: &mut PhotocraftApp, ctx: &egui::Context, anchor: egui::Rect) {
 /// The gear after the "..." button: a menu of the Move tool's three check items, all on by
 /// default and saved with the tool options.
 pub fn gear(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    let gear = icons::button_with_icon_size(ui, "settings", 28.0, 20.0, false, tl!("Options"));
+    let gear = icons::button_with_icon_size(ui, "settings", crate::mobile::touch_control_size(ui.ctx(), 28.0), 20.0, false, tl!("Options"));
     egui::Popup::menu(&gear).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_min_width(200.0);
         let o = &mut app.ui.tool_options;

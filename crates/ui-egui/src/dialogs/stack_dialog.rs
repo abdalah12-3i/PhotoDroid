@@ -54,12 +54,23 @@ fn files(f: &Map<String, Value>) -> Vec<String> {
     f.get("files").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 
+fn validated_files(f: &Map<String, Value>) -> Result<Vec<String>, String> {
+    match f.get("files") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items.iter().enumerate().map(|(index, item)| {
+            item.as_str().filter(|path| !path.trim().is_empty()).map(str::to_string)
+                .ok_or_else(|| format!("Source file {index} must be a non-empty path"))
+        }).collect(),
+        Some(_) => Err("Source files must be a list of file paths".into()),
+    }
+}
+
 fn folder(f: &Map<String, Value>) -> &str {
     f.get("folder").and_then(Value::as_str).unwrap_or("")
 }
 
 fn selected(f: &Map<String, Value>) -> Option<usize> {
-    f.get("selected").and_then(Value::as_u64).map(|i| i as usize)
+    f.get("selected").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())
 }
 
 /// Add `paths` to the Files list, skipping those already in it, in their order.
@@ -141,7 +152,18 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
     ui.horizontal_top(|ui| {
         // The list: the chosen files, or the images in the chosen folder.
         let shown: Vec<String> = if folder_mode {
-            if folder(f).is_empty() { Vec::new() } else { photocraft_engine::file_cmds::list_images(folder(f)).unwrap_or_default() }
+            if folder(f).is_empty() {
+                Vec::new()
+            } else {
+                match photocraft_engine::file_cmds::list_images(folder(f)) {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        app.ui.status = error.to_string();
+                        app.ui.status_error = true;
+                        Vec::new()
+                    }
+                }
+            }
         } else {
             files(f)
         };
@@ -211,23 +233,40 @@ pub fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
 
 /// OK: load the list (or the folder) into a new document.
 pub fn confirm(app: &mut PhotocraftApp, f: &Map<String, Value>) -> Result<Value, String> {
-    let paths = if folder_mode(f) {
-        let dir = folder(f);
-        if dir.is_empty() {
-            return Err("Choose a folder to load".into());
-        }
+    let use_folder = match f.get("use") {
+        None => false,
+        Some(Value::String(s)) if s == "files" => false,
+        Some(Value::String(s)) if s == "folder" => true,
+        Some(_) => return Err("Source mode must be Files or Folder".into()),
+    };
+    let paths = if use_folder {
+        let dir = match f.get("folder") {
+            Some(Value::String(dir)) if !dir.trim().is_empty() => dir,
+            _ => return Err("Choose a valid folder to load".into()),
+        };
         json!(dir)
     } else {
-        let list = files(f);
+        let list = validated_files(f)?;
         if list.is_empty() {
             return Err("Add the files to load".into());
         }
         json!(list)
     };
-    let align = f.get("align").and_then(Value::as_bool).unwrap_or(false);
-    let smart = f.get("smartObject").and_then(Value::as_bool).unwrap_or(false);
+    let flag = |key: &str| -> Result<bool, String> {
+        match f.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(value)) => Ok(*value),
+            Some(_) => Err(format!("{key} must be true or false")),
+        }
+    };
+    let align = flag("align")?;
+    let smart = flag("smartObject")?;
     let r = if statistics(f) {
-        let mode = f.get("mode").and_then(Value::as_str).unwrap_or("median");
+        let mode = match f.get("mode") {
+            None => "median",
+            Some(Value::String(mode)) if photocraft_doc::StackMode::ALL.iter().any(|candidate| candidate.id() == mode.as_str()) => mode.as_str(),
+            Some(_) => return Err("Stack mode is not supported".into()),
+        };
         app.run(STATISTICS, json!({"paths": paths, "align": align, "mode": mode}))
     } else {
         app.run(COMMAND, json!({"paths": paths, "align": align, "createSmartObject": smart}))

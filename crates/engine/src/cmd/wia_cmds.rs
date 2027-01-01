@@ -1,24 +1,24 @@
 //! File › Import › WIA Support. Windows Image Acquisition is a Windows-only API for scanners and
-//! cameras; Photoshop shows this item only on Windows. We register it cross-platform and report the
-//! available acquisition devices — none off Windows, where the feature is unavailable. Actual WIA
-//! device enumeration/transfer needs the Windows COM API plus hardware (not exercised here).
+//! cameras; Photoshop shows this item only on Windows. The menu command is registered cross-platform
+//! for parity, but device enumeration and image transfer are not wired yet, so it must report
+//! unavailable even on Windows rather than implying that acquisition is implemented.
 
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
 use crate::{Result, Session};
 
+fn unavailable(_s: &Session) -> std::result::Result<(), String> {
+    Err("WIA scanner/camera import is not implemented yet".into())
+}
+
 fn wia(_s: &mut Session, _p: &Value) -> Result<Value> {
-    #[cfg(target_os = "windows")]
-    {
-        // A real implementation enumerates WIA devices via COM (IWiaDevMgr) and transfers an image
-        // into a new document. No COM binding is wired yet, so report zero devices.
-        Ok(json!({"available": true, "devices": [], "note": "WIA device enumeration not yet wired"}))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Ok(json!({"available": false, "devices": [], "note": "WIA scanner/camera import is available on Windows only"}))
-    }
+    let note = if cfg!(target_os = "windows") {
+        "WIA scanner/camera import is not implemented yet"
+    } else {
+        "WIA scanner/camera import is available on Windows only and is not implemented yet"
+    };
+    Ok(json!({"available": false, "devices": [], "note": note}))
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         menu: &["File", "Import"],
         shortcut: None,
         params: r#"{} → {available, devices, note}: acquire from a scanner/camera (Windows only)"#,
-        enabled: |_s| Ok(()),
+        enabled: unavailable,
         journal: false,
         run: |s, p| wia(s, p),
     }]
@@ -42,7 +42,9 @@ mod tests {
     fn reports_availability() {
         let mut s = Session::new();
         let r = s.execute("file.import.wiaSupport", json!({})).unwrap();
+        assert!(!s.is_enabled("file.import.wiaSupport"), "an unimplemented acquisition route must be disabled in the menu");
         assert!(r["devices"].is_array());
-        assert_eq!(r["available"], cfg!(target_os = "windows"));
+        assert_eq!(r["available"], false, "the command must not claim acquisition works before WIA COM integration");
+        assert!(r["note"].as_str().is_some_and(|note| note.contains("not implemented")));
     }
 }

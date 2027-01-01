@@ -28,7 +28,17 @@ pub(super) fn editor(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) 
     });
 }
 
+fn run_gradient_command(app: &mut PhotocraftApp, command: &str, params: serde_json::Value) {
+    if let Err(error) = app.run(command, params) {
+        app.ui.status = error;
+        app.ui.status_error = true;
+    }
+}
+
 fn layer_controls(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
+    if crate::mobile::gestures_on(ui.ctx()) {
+        ui.spacing_mut().interact_size.y = 44.0;
+    }
     if props_layout::section(ui, "gradient-fill-stops", "Gradient")
         && let Some(fill) = current_fill(app, layer.id)
     {
@@ -45,33 +55,33 @@ fn options(app: &mut PhotocraftApp, ui: &mut egui::Ui, layer: &Layer) {
             ui.spacing_mut().item_spacing.x = 3.0;
             for (value, name) in STYLES {
                 if style_button(ui, value, value == style, name).clicked() {
-                    let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "style": cmds::style_name(value)}));
+                    run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "style": cmds::style_name(value)}));
                 }
             }
         });
         if let Some(value) = numeric_row(ui, "angle", "Angle", angle, -180.0..=180.0, "°") {
-            let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "angle": value}));
+            run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "angle": value}));
         }
         let (min, max) = cmds::SCALE_RANGE;
         if let Some(value) = numeric_row(ui, "scale", "Scale", scale * 100.0, min * 100.0..=max * 100.0, "%") {
-            let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "scale": value}));
+            run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "scale": value}));
         }
         ui.horizontal_wrapped(|ui| {
             let mut value = reverse;
             if widgets::checkbox(ui, &mut value, "Reverse").changed() {
-                let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "reverse": value}));
+                run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "reverse": value}));
             }
             let mut value = dither;
             if widgets::checkbox(ui, &mut value, "Dither").changed() {
-                let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "dither": value}));
+                run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "dither": value}));
             }
         });
         let mut value = align;
         if widgets::checkbox(ui, &mut value, "Align with layer").changed() {
-            let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "align": value}));
+            run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "align": value}));
         }
         if widgets::secondary_button(ui, "Reset Alignment", ui.available_width()).on_hover_text(tl!("Center the gradient (offset 0, 0)")).clicked() {
-            let _ = app.run(cmds::SET, json!({"layer": layer.id.0, "offset": [0, 0]}));
+            run_gradient_command(app, cmds::SET, json!({"layer": layer.id.0, "offset": [0, 0]}));
         }
     }
 }
@@ -108,7 +118,8 @@ fn numeric_row(ui: &mut egui::Ui, id: &str, name: &str, current: f32, range: std
 /// Small procedural previews: no proprietary icon assets, colours follow the theme.
 fn style_button(ui: &mut egui::Ui, style: GradientStyle, selected: bool, name: &str) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(25.0, 25.0), Sense::click());
+    let size = crate::mobile::touch_control_size(ui.ctx(), 25.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
     icons::button_chrome(ui, rect, selected, response.hovered());
     let preview = rect.shrink(5.0);
     // One mesh avoids antialiased seams between the small preview's cells.
@@ -154,7 +165,8 @@ pub(super) fn stop_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, sink: Sink
             };
             ui.horizontal(|ui| {
                 row_label(ui, "Color");
-                let (rect, response) = ui.allocate_exact_size(vec2(88.0, 24.0), Sense::click());
+                let height = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+                let (rect, response) = ui.allocate_exact_size(vec2(88.0, height), Sense::click());
                 let rgb = color.to_rgb();
                 ui.painter().rect_filled(rect.shrink(2.0), Tokens::get(ui.ctx()).radius_sm, c32([rgb[0], rgb[1], rgb[2], 1.0]));
                 ui.painter().rect_stroke(rect, Tokens::get(ui.ctx()).radius_sm, Stroke::new(1.0, Tokens::get(ui.ctx()).field_border), StrokeKind::Inside);
@@ -174,7 +186,7 @@ pub(super) fn stop_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, sink: Sink
                 return;
             };
             if let Some(value) = numeric_row(ui, &format!("opacity-{i}"), "Opacity", *opacity * 100.0, 0.0..=100.0, "%") {
-                let _ = app.run(sink.cmd(), sink.params(json!({"action": "opacity", "kind": "opacity", "index": i, "opacity": value})));
+                run_gradient_command(app, sink.cmd(), sink.params(json!({"action": "opacity", "kind": "opacity", "index": i, "opacity": value})));
             }
             (i, *location, opacity_stops.len())
         }
@@ -184,7 +196,7 @@ pub(super) fn stop_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, sink: Sink
                 return;
             }
             if let Some(value) = numeric_row(ui, &format!("midpoint-{i}"), "Midpoint", midpoints.get(i).copied().unwrap_or(0.5) * 100.0, 5.0..=95.0, "%") {
-                let _ = app.run(sink.cmd(), sink.params(json!({"action": "midpoint", "index": i, "location": value / 100.0})));
+                run_gradient_command(app, sink.cmd(), sink.params(json!({"action": "midpoint", "index": i, "location": value / 100.0})));
             }
             return;
         }
@@ -204,10 +216,10 @@ pub(super) fn stop_fields(app: &mut PhotocraftApp, ui: &mut egui::Ui, sink: Sink
     ui.horizontal(|ui| {
         ui.add_space(72.0 + ui.spacing().item_spacing.x);
         ui.add_enabled_ui(count > 2, |ui| {
-            let response = icons::button(ui, "trash", 24.0, false, "Delete");
+            let response = icons::button(ui, "trash", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, "Delete");
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!("Delete")));
             if response.clicked() {
-                let _ = app.run(sink.cmd(), sink.params(json!({"action": "delete", "kind": kind, "index": index})));
+                run_gradient_command(app, sink.cmd(), sink.params(json!({"action": "delete", "kind": kind, "index": index})));
                 ui.data_mut(|d| d.remove::<Marker>(key));
             }
         });

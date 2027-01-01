@@ -14,7 +14,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         Some((f, s, z, _)) => (f.clone(), if s.is_empty() { "Regular".into() } else { s.clone() }, *z),
         None => (o.type_font.clone(), o.type_style.clone(), o.type_size),
     };
-    if crate::icons::button(ui, "text-cursor", 24.0, false, tl!("Toggle text orientation")).clicked()
+    if crate::icons::button(ui, "text-cursor", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Toggle text orientation")).clicked()
         && let Some((layer, _)) = target(app)
         && let Some(params) = formatting_params(app)
     {
@@ -81,8 +81,11 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ];
     if crate::widgets::dropdown(ui, "type-aa", tl!("Anti-aliasing method"), &mut aa, &aa_opts, 80.0) {
         app.ui.tool_options.type_aa = aa.clone();
-        if let Some(params) = formatting_params(app) {
-            let _ = app.run(&format!("type.antiAlias.{aa}"), params);
+        if let Some(params) = formatting_params(app)
+            && let Err(error) = app.run(&format!("type.antiAlias.{aa}"), params)
+        {
+            app.ui.status = error;
+            app.ui.status_error = true;
         }
     }
     crate::widgets::vline(ui, 22.0);
@@ -118,7 +121,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         [("left", "align-left", tl!("Left align text")), ("center", "align-center", tl!("Center text")), ("right", "align-right", tl!("Right align text"))]
     };
     for (align, icon, tip) in buttons {
-        if crate::icons::button(ui, icon, 24.0, shown_align == align, tip).clicked() {
+        if crate::icons::button(ui, icon, crate::mobile::touch_control_size(ui.ctx(), 24.0), shown_align == align, tip).clicked() {
             app.ui.tool_options.type_align = align.into();
             apply(app, ui.ctx(), json!({"align": align}));
         }
@@ -144,7 +147,14 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             [v[0], v[1], v[2], 1.0]
         })
         .unwrap_or(app.session.tools.foreground);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 18.0), egui::Sense::click());
+    let swatch_hit_size = crate::mobile::touch_control_size(ui.ctx(), 28.0);
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let (hit_rect, resp) = ui.allocate_exact_size(
+        if phone { egui::vec2(swatch_hit_size, swatch_hit_size) } else { egui::vec2(28.0, 18.0) },
+        egui::Sense::click(),
+    );
+    // Keep the swatch artwork compact; only its invisible hit region grows on touch layouts.
+    let rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(28.0, 18.0));
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(q(c[0]), q(c[1]), q(c[2])));
     ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.field_border), egui::StrokeKind::Outside);
@@ -155,7 +165,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     // Create warped text, after the swatch as in Photoshop (#5911): the Type › Warp Text… dialog.
     let can_warp = crate::menus::is_enabled(app, "type.warpText");
-    if ui.add_enabled_ui(can_warp, |ui| crate::icons::button(ui, "text-warp", 24.0, false, tl!("Create warped text"))).inner.clicked()
+    if ui.add_enabled_ui(can_warp, |ui| crate::icons::button(ui, "text-warp", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Create warped text"))).inner.clicked()
         && let Err(e) = crate::menus::invoke(app, &ui.ctx().clone(), "type.warpText", json!({}))
     {
         app.ui.status = e;
@@ -167,7 +177,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             if crate::icons::button(
                 ui,
                 "check",
-                24.0,
+                crate::mobile::touch_control_size(ui.ctx(), 24.0),
                 false,
                 &crate::i18n::fmt(tl!("Commit any current edits ({key})"), &[("key", &crate::shortcuts::pretty("Cmd+Enter"))]),
             )
@@ -175,7 +185,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             {
                 commit_with(app, ui.input(|i| i.modifiers));
             }
-            if crate::icons::button(ui, "ban", 24.0, false, tl!("Cancel any current edits (Esc)")).clicked() {
+            if crate::icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 24.0), false, tl!("Cancel any current edits (Esc)")).clicked() {
                 cancel(app);
             }
         });
@@ -303,7 +313,10 @@ pub(super) fn kerning_field(ui: &mut egui::Ui, shown: &str, width: f32) -> Optio
 pub(super) fn apply_kerning(app: &mut PhotocraftApp, ctx: &egui::Context, v: serde_json::Value) {
     match app.ui.text_edit.clone().filter(|e| e.caret == e.anchor) {
         Some(ed) if ed.caret > 0 => {
-            let _ = app.run("type.edit", json!({"layer": ed.layer, "range": [ed.caret - 1, ed.caret], "kerning": v}));
+            if let Err(error) = app.run("type.edit", json!({"layer": ed.layer, "range": [ed.caret - 1, ed.caret], "kerning": v})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
         }
         Some(_) => {}
         None => apply(app, ctx, json!({ "kerning": v })),
@@ -398,7 +411,10 @@ pub(super) fn direction_glyph(p: &egui::Painter, r: egui::Rect, d: photocraft_do
 
 /// The options bar's 24 px square button for one paragraph direction, styled like its icon buttons.
 fn direction_button(ui: &mut egui::Ui, d: photocraft_doc::text::TextDirection, selected: bool, tip: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), 24.0);
+    let hit = if phone { egui::vec2(target, target) } else { egui::vec2(24.0, 24.0) };
+    let (r, resp) = ui.allocate_exact_size(hit, egui::Sense::click());
     let tint = crate::icons::button_chrome(ui, r, selected, resp.hovered());
     direction_glyph(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(14.0, 16.0)), d, tint);
     let tip = tip.to_string();
@@ -409,7 +425,12 @@ fn direction_button(ui: &mut egui::Ui, d: photocraft_doc::text::TextDirection, s
 /// A toggle button (faux styles, paragraph alignment) of width `w`, painted by `paint`.
 pub(super) fn toggle_cell(ui: &mut egui::Ui, w: f32, on: bool, tip: &str, paint: impl FnOnce(&egui::Ui, egui::Rect, Color32)) -> bool {
     let t = crate::theme::Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::click());
+    let phone = crate::mobile::gestures_on(ui.ctx());
+    let target = crate::mobile::touch_control_size(ui.ctx(), w.max(24.0));
+    let hit_size = if phone { egui::vec2(target.max(w), target) } else { egui::vec2(w, 24.0) };
+    let (hit_rect, resp) = ui.allocate_exact_size(hit_size, egui::Sense::click());
+    // Keep the compact typography artwork centred in the larger phone hit region.
+    let r = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(w, 24.0));
     let bg = if on {
         t.accent_soft
     } else if resp.hovered() {

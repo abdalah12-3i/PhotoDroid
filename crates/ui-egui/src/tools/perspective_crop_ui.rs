@@ -254,8 +254,13 @@ pub fn commit(app: &mut PhotocraftApp) {
     let Some(q) = app.ui.perspective_crop else { return };
     let mut p = json!({"corners": q});
     size_params(app, &mut p);
-    if app.run("image.perspectiveCrop", p).is_ok() {
-        cancel(app);
+    match app.run("image.perspectiveCrop", p) {
+        Ok(_) => cancel(app),
+        Err(e) => {
+            // Keep the pending quad available for correction and explain why it did not commit.
+            app.ui.status = e;
+            app.ui.status_error = true;
+        }
     }
 }
 
@@ -409,10 +414,10 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let commit_tip = crate::i18n::fmt(tl!("Commit current crop operation  ({key})"), &[("key", &crate::shortcuts::pretty("Enter"))]);
-        if crate::icons::button(ui, "check", 26.0, false, &commit_tip).clicked() {
+        if crate::icons::button(ui, "check", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, &commit_tip).clicked() {
             commit(app);
         }
-        if crate::icons::button(ui, "ban", 26.0, false, tl!("Cancel current crop operation  (Esc)")).clicked() {
+        if crate::icons::button(ui, "ban", crate::mobile::touch_control_size(ui.ctx(), 26.0), false, tl!("Cancel current crop operation  (Esc)")).clicked() {
             cancel(app);
         }
     });

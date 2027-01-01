@@ -385,6 +385,35 @@ fn alignment_point_and_box() {
 }
 
 #[test]
+fn arabic_mixed_with_latin_and_japanese_shapes_as_rtl_runs() {
+    let mut e = TextEngine::new();
+    let text = "مرحبا PIXO 2026 日本語";
+    let layer = with_para(
+        point(text, 18.0),
+        ParagraphStyle { direction: TextDirection::Rtl, ..Default::default() },
+    );
+    let layout = e.layout(&layer, 72.0);
+    let arabic: Vec<_> = layout.clusters.iter().filter(|c| {
+        text.get(c.range.clone()).is_some_and(|part| {
+            part.chars().any(|ch| matches!(ch as u32, 0x0600..=0x06FF))
+        })
+    }).collect();
+    let latin: Vec<_> = layout.clusters.iter().filter(|c| {
+        text.get(c.range.clone()).is_some_and(|part| part.chars().any(|ch| ch.is_ascii_alphabetic()))
+    }).collect();
+
+    assert!(!arabic.is_empty(), "Arabic clusters must be present");
+    assert!(arabic.iter().all(|c| c.rtl), "Arabic clusters must retain RTL direction");
+    assert!(!latin.is_empty(), "Latin clusters must be present");
+    assert!(latin.iter().all(|c| !c.rtl), "Latin clusters must retain LTR direction");
+    assert!(layout.clusters.iter().all(|c| text.get(c.range.clone()).is_some()), "all cluster ranges must remain valid UTF-8 byte ranges");
+
+    // The first logical Arabic cluster is visually rightmost within the Arabic run.
+    let first = arabic.iter().min_by_key(|c| c.range.start).expect("Arabic cluster exists");
+    assert!(arabic.iter().all(|c| c.x <= first.x + 1e-3));
+}
+
+#[test]
 fn rtl_text_is_reordered() {
     let mut e = TextEngine::new();
     // Hebrew isn't in the bundled fonts, but bidi still resolves (glyphs may be .notdef).

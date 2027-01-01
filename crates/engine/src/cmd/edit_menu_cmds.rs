@@ -129,18 +129,6 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
-fn f32_or(p: &Value, k: &str, d: f32) -> f32 {
-    p.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32)
-}
-
-fn str_or<'a>(p: &'a Value, k: &str, d: &'a str) -> &'a str {
-    p.get(k).and_then(Value::as_str).unwrap_or(d)
-}
-
-fn bool_or(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
-}
-
 fn always(_: &Session) -> std::result::Result<(), String> {
     Ok(())
 }
@@ -194,20 +182,44 @@ fn surface_of_mut(doc: &mut Document, target: FadeTarget) -> Option<&mut Surface
 
 fn export_import(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "edit.presets.exportImportPresets";
-    let kinds: Vec<String> = p
-        .get("kinds")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .unwrap_or_else(|| ["brushes", "customShapes", "tools"].iter().map(ToString::to_string).collect());
+    let kinds: Vec<String> = match p.get("kinds") {
+        None | Some(Value::Null) => ["brushes", "customShapes", "tools"].iter().map(ToString::to_string).collect(),
+        Some(Value::Array(items)) => {
+            let mut kinds = Vec::with_capacity(items.len());
+            for (index, item) in items.iter().enumerate() {
+                let kind = item.as_str().filter(|kind| ["brushes", "customShapes", "tools"].contains(kind))
+                    .ok_or_else(|| bad(cmd, format!("kinds[{index}] must be brushes, customShapes or tools")))?;
+                if kinds.iter().any(|existing| existing == kind) {
+                    return Err(bad(cmd, format!("kinds[{index}] duplicates {kind}")));
+                }
+                kinds.push(kind.to_string());
+            }
+            if kinds.is_empty() {
+                return Err(bad(cmd, "select at least one preset kind"));
+            }
+            kinds
+        }
+        Some(_) => return Err(bad(cmd, "kinds must be an array of preset kinds")),
+    };
+    let action = match p.get("action") {
+        None | Some(Value::Null) => "export",
+        Some(Value::String(action)) => action.as_str(),
+        Some(_) => return Err(bad(cmd, "action must be export or import")),
+    };
+    let include_builtins = match p.get("includeBuiltins") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(bad(cmd, "includeBuiltins must be true or false")),
+    };
     let want = |k: &str| kinds.iter().any(|x| x == k);
-    match str_or(p, "action", "export") {
+    match action {
         "export" => {
             let file = PresetFile {
                 format: PRESET_FORMAT.into(),
                 version: 1,
                 brushes: if want("brushes") {
                     let mut out: Vec<photocraft_paint::BrushPreset> =
-                        s.tools.presets.iter().filter(|b| !b.builtin || bool_or(p, "includeBuiltins", false)).cloned().collect();
+                        s.tools.presets.iter().filter(|b| !b.builtin || include_builtins).cloned().collect();
                     // The file embeds every bitmap: load the tips the preset store keeps (#1843).
                     for b in &mut out {
                         s.load_brush_tips(&mut b.brush).map_err(|e| bad(cmd, format!("brush preset `{}`: {e}", b.name)))?;
@@ -219,7 +231,7 @@ fn export_import(s: &mut Session, p: &Value) -> Result<Value> {
                 custom_shapes: if want("customShapes") { s.edit_state.custom_shapes.clone() } else { Vec::new() },
                 tool_presets: if want("tools") {
                     let builtins = crate::presets::tools::builtin();
-                    s.presets.tool_presets.iter().filter(|preset| bool_or(p, "includeBuiltins", false) || !builtins.contains(preset)).cloned().collect()
+                    s.presets.tool_presets.iter().filter(|preset| include_builtins || !builtins.contains(preset)).cloned().collect()
                 } else {
                     Vec::new()
                 },

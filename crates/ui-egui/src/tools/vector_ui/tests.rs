@@ -1279,6 +1279,22 @@ fn pen_last_anchor_can_be_broken_and_reshaped_while_drawing() {
 }
 
 #[test]
+fn pen_handle_hit_target_uses_phone_touch_reach_but_keeps_desktop_precision() {
+    let mut phone = app();
+    phone.phone_layout = true;
+    pen_down(&mut phone, 100.0, 100.0, false);
+    pen_move(&mut phone, 110.0, 100.0, false);
+    pen_up(&mut phone);
+    assert!(pen_grab_handle(&mut phone, 128.0, 100.0), "a handle within 22 screen points remains touch reachable");
+
+    let mut desktop = app();
+    pen_down(&mut desktop, 100.0, 100.0, false);
+    pen_move(&mut desktop, 110.0, 100.0, false);
+    pen_up(&mut desktop);
+    assert!(!pen_grab_handle(&mut desktop, 128.0, 100.0), "desktop keeps the tighter 6 point handle hit radius");
+}
+
+#[test]
 fn pen_last_anchor_hit_tolerance_tracks_zoom_and_draft_round_trips() {
     for zoom in [0.25, 1.0, 4.0] {
         let mut app = app();
@@ -1475,6 +1491,54 @@ fn shape_options_bar_edits_the_selected_shape() {
     assert_eq!(h.state().session.active().unwrap().history.past_len(), history);
 }
 
+/// Pen-family options must stay available through the shared options-bar dispatcher.
+#[test]
+fn pen_family_options_bars_expose_their_distinct_controls() {
+    use egui::vec2;
+    use egui_kittest::kittest::Queryable;
+
+    for (tool, expected) in [
+        (Tool::Pen, Some("Auto Add/Delete")),
+        (Tool::FreeformPen, Some("Curve Fit:")),
+        (Tool::CurvaturePen, None),
+    ] {
+        let mut app = app();
+        app.ui.tool = tool;
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(1400.0, 60.0)).build_ui_state(
+            |ui, app: &mut PhotocraftApp| {
+                if ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                    ui.horizontal_centered(|ui| options_bar(app, ui, tool));
+                }
+            },
+            app,
+        );
+        PhotocraftApp::setup_context(&h.ctx, crate::theme::ThemeKind::Studio);
+        h.run_steps(4);
+        h.get_by_label("Mode");
+        h.get_by_label("Path operations");
+        if let Some(expected) = expected {
+            h.get_by_label(expected);
+        }
+        if tool == Tool::Pen {
+            assert!(h.state().ui.tool_options.pen_rubber_band, "Rubber Band defaults on");
+            h.get_by_label("Rubber Band").click();
+            h.run_steps(2);
+            assert!(!h.state().ui.tool_options.pen_rubber_band, "the options bar toggles Rubber Band off");
+        } else if tool == Tool::FreeformPen {
+            assert!(!h.state().ui.tool_options.freeform_magnetic, "Magnetic defaults off");
+            h.get_by_label("Magnetic").click();
+            h.run_steps(2);
+            assert!(h.state().ui.tool_options.freeform_magnetic, "Magnetic toggles on");
+            for label in ["Width:", "Contrast:", "Frequency:", "Stylus Pressure"] {
+                h.get_by_label(label);
+            }
+            h.get_by_label("Magnetic").click();
+            h.run_steps(2);
+            assert!(!h.state().ui.tool_options.freeform_magnetic, "Magnetic toggles off");
+        }
+    }
+}
+
 /// #3915: Path Selection and Direct Selection options bars show Fill, Stroke, and Radius
 /// controls when a shape is selected, and editing them edits the selected shape.
 #[test]
@@ -1591,4 +1655,35 @@ fn path_rows_dragged_onto_the_trash_are_deleted() {
     drag(&mut h, row, to);
     let doc = &h.state().session.active().unwrap().doc;
     assert_eq!((doc.layers.len(), doc.paths.len()), (layers, 1), "nothing is deleted");
+}
+
+
+/// The Star Tool's point count and inner radius are shared by shape creation and Work Path mode.
+#[test]
+fn star_tool_options_drive_live_geometry_and_path_mode() {
+    let mut app = app();
+    app.ui.tool_options.star_points = 8;
+    app.ui.tool_options.star_ratio = 0.32;
+    finish_shape(&mut app, Tool::Star, [20.0, 20.0], [140.0, 120.0], egui::Modifiers::NONE);
+
+    let id = app.session.active().unwrap().active_layer.unwrap();
+    let read_star = |app: &PhotocraftApp| {
+        let st = app.session.active().unwrap();
+        let layer = st.doc.layer(id).unwrap();
+        let LayerContent::Shape(shape) = &layer.content else { panic!("expected a shape layer") };
+        let Some(photocraft_doc::LiveShape::Polygon { sides, star_ratio, .. }) = shape.live.as_ref() else {
+            panic!("expected an editable live star");
+        };
+        (*sides, *star_ratio, shape.path.subpaths[0].knots.len())
+    };
+    assert_eq!(read_star(&app), (8, 0.32, 16));
+
+    app.run("edit.undo", json!({})).unwrap();
+    app.run("edit.redo", json!({})).unwrap();
+    assert_eq!(read_star(&app), (8, 0.32, 16), "undo/redo preserves editable star parameters");
+
+    app.ui.tool_options.shape_mode = "path".into();
+    finish_shape(&mut app, Tool::Star, [160.0, 20.0], [280.0, 140.0], egui::Modifiers::NONE);
+    let work = app.session.active().unwrap().doc.work_path.as_ref().expect("Star Tool adds a Work Path");
+    assert_eq!(work.subpaths[0].knots.len(), 16, "Path mode uses the same point count as shape mode");
 }

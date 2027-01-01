@@ -24,8 +24,12 @@ fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
 }
 
-fn flag(p: &Value, k: &str, d: bool) -> bool {
-    p.get(k).and_then(Value::as_bool).unwrap_or(d)
+fn flag(p: &Value, cmd: &str, k: &str, d: bool) -> Result<bool> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(d),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(cmd, format!("`{k}` must be a boolean"))),
+    }
 }
 
 /// A finite number param clamped to `range`, `default` when absent; non-numbers are an error.
@@ -82,55 +86,82 @@ fn damage(s: &mut Session, dmg: Rect, erased: bool) -> Value {
 /// `paint.magicEraser`: erase the wand region around `(x, y)`.
 fn magic_eraser(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "paint.magicEraser";
+    const MAX_PIXELS: u64 = if cfg!(target_pointer_width = "32") { 1_000_000 } else { 8_000_000 };
     let coord = |k: &str| -> Result<f64> {
         p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() < 1e9).ok_or_else(|| bad(CMD, format!("missing or invalid `{k}`")))
     };
     let (x, y) = (coord("x")?.floor() as i32, coord("y")?.floor() as i32);
     let tolerance = number(p, CMD, "tolerance", 32.0, 0.0..=255.0)? as f32;
     let opacity = number(p, CMD, "opacity", 100.0, 1.0..=100.0)? as f32 / 100.0;
-    let (anti_alias, contiguous, sample_all) = (flag(p, "antiAlias", true), flag(p, "contiguous", true), flag(p, "sampleAllLayers", false));
+    let anti_alias = flag(p, CMD, "antiAlias", true)?;
+    let contiguous = flag(p, CMD, "contiguous", true)?;
+    let all_layers = flag(p, CMD, "sampleAllLayers", false)?;
     let id = active_pixel_layer(s, p, CMD)?;
-    {
-        let d = s.active().ok_or(EngineError::NoDocument)?;
-        if let Some(e) = d.doc.layer(id).and_then(|l| pixels_locked(&d.doc, l)) {
-            return Err(e);
-        }
-        // Clicking off the canvas erases nothing (and records no history step).
-        if !d.doc.bounds().contains(x, y) {
-            return Ok(damage(s, Rect::EMPTY, false));
-        }
+    let active = s.active().ok_or(EngineError::NoDocument)?;
+    if let Some(error) = active.doc.layer(id).and_then(|layer| pixels_locked(&active.doc, layer)) {
+        return Err(error);
     }
-    let (area, img) = if sample_all {
-        crate::selection_cmds::sample_rgba8(s, true)?
-    } else {
-        let d = s.active().ok_or(EngineError::NoDocument)?;
-        let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::NoLayer(id))?;
-        (d.doc.bounds(), sel::rgba8_image(surf, d.doc.bounds()))
-    };
+    // Clicking off the canvas erases nothing (and records no history step).
+    if !active.doc.bounds().contains(x, y) {
+        return Ok(damage(s, Rect::EMPTY, false));
+    }
+    let pixels = active.doc.bounds().size().area();
+    if pixels > MAX_PIXELS {
+        return Err(bad(CMD, format!("canvas exceeds this device's safe Magic Eraser limit ({MAX_PIXELS} pixels); reduce the image size first")));
+    }
     // The reference's colour distance is measured for 8-bit RGB only (#11995).
-    let rgb8 = s.active().is_some_and(|d| d.doc.mode == ColorMode::Rgb && d.doc.depth == SampleType::U8);
+    let rgb8 = active.doc.mode == ColorMode::Rgb && active.doc.depth == SampleType::U8;
     let distance = if rgb8 { sel::ColorDistance::Spread } else { sel::ColorDistance::LargestChannel };
-    let region = sel::wand_region_by(&img, area, (x, y), tolerance, contiguous, anti_alias, None, distance);
-    drop(img);
-    let Some(region) = region else { return Ok(damage(s, Rect::EMPTY, false)) };
     let bg = s.tools.background;
     let channels = crate::color_channels::target(s, p)?.is_some();
-    let dmg = s.edit("Magic Eraser", |doc, _| {
-        let selection = doc.selection.clone();
-        // Photoshop converts the Background to a normal layer before erasing to transparency.
-        doc.layer(id).ok_or(EngineError::NoLayer(id))?;
-        if !channels {
-            crate::extra_cmds::background_to_layer(doc, id);
-        }
-        let lock = doc.effective_locks(id).transparency || channels;
-        let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
-        let surf = l.surface_mut().ok_or_else(|| bad(CMD, "not a pixel layer"))?;
-        let fmt = surf.format();
-        // Locked transparency: paint the background colour instead (Photoshop).
-        let lock_color = lock.then(|| photocraft_raster::from_rgba(&fmt, [bg[0], bg[1], bg[2], 1.0]));
-        Ok(photocraft_algo::erase::magic_erase(surf, &region, opacity, selection.as_ref(), lock_color.as_deref()))
-    })?;
-    Ok(damage(s, dmg, true))
+    let doc = std::sync::Arc::clone(&active.doc);
+    crate::jobs::run(
+        s,
+        "Magic Eraser",
+        true,
+        move |ctx| {
+            // Match the options bar: sample the visible composite only when Sample All Layers is on.
+            // Otherwise use the active pixel layer, while still erasing that same active layer.
+            let (area, image) = crate::selection_cmds::sample_rgba8_doc(&doc, Some(id), all_layers)?;
+            let region = ctx.stage(0.0, 1.0, "Magic Eraser", |interrupt| {
+                sel::wand_region_by_with_interrupt(
+                    &image,
+                    area,
+                    (x, y),
+                    tolerance,
+                    contiguous,
+                    anti_alias,
+                    None,
+                    distance,
+                    interrupt,
+                )
+                .map_err(|_| EngineError::Cancelled)
+            })?;
+            ctx.check()?;
+            Ok(region)
+        },
+        move |s, region| {
+            let Some(region) = region else {
+                return Ok(damage(s, Rect::EMPTY, false));
+            };
+            let damaged = s.edit("Magic Eraser", |doc, _| {
+                let selection = doc.selection.clone();
+                // Photoshop converts the Background to a normal layer before erasing to transparency.
+                doc.layer(id).ok_or(EngineError::NoLayer(id))?;
+                if !channels {
+                    crate::extra_cmds::background_to_layer(doc, id);
+                }
+                let lock = doc.effective_locks(id).transparency || channels;
+                let layer = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
+                let surface = layer.surface_mut().ok_or_else(|| bad(CMD, "not a pixel layer"))?;
+                let format = surface.format();
+                // Locked transparency: paint the background colour instead (Photoshop).
+                let lock_color = lock.then(|| photocraft_raster::from_rgba(&format, [bg[0], bg[1], bg[2], 1.0]));
+                Ok(photocraft_algo::erase::magic_erase(surface, &region, opacity, selection.as_ref(), lock_color.as_deref()))
+            })?;
+            Ok(damage(s, damaged, true))
+        },
+    )
 }
 
 /// The stroke, settings and layer of a `paint.backgroundEraser` (shared by the command and its
@@ -146,7 +177,7 @@ fn background_eraser_setup(s: &Session, p: &Value) -> Result<(Stroke, BgEraseSet
         sampling: enum_param(p, CMD, "sampling", Sampling::Continuous, "continuous|once|backgroundSwatch")?,
         limits: enum_param(p, CMD, "limits", Limits::Contiguous, "discontiguous|contiguous|findEdges")?,
         tolerance: number(p, CMD, "tolerance", 50.0, 1.0..=100.0)? as f32 / 100.0,
-        protect_foreground: flag(p, "protectForegroundColor", false),
+        protect_foreground: flag(p, CMD, "protectForegroundColor", false)?,
         foreground: s.tools.foreground,
         background: s.tools.background,
     };
