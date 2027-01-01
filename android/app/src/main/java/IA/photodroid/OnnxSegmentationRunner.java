@@ -57,8 +57,9 @@ final class OnnxSegmentationRunner {
                 OnnxValue output = result.get(0);
                 if (output == null) throw new IllegalStateException("The segmentation model returned an empty output");
                 float[] values = flatten(output.getValue());
-                if (values.length < PIXELS) {
-                    throw new IllegalStateException("Unexpected segmentation output size: " + values.length);
+                if (values.length != PIXELS) {
+                    throw new IllegalStateException("Unexpected segmentation output size: " + values.length
+                            + " (expected " + PIXELS + ")");
                 }
                 byte[] mask = new byte[PIXELS];
                 float min = Float.POSITIVE_INFINITY;
@@ -93,8 +94,8 @@ final class OnnxSegmentationRunner {
         android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath(), bounds);
         int width = bounds.outWidth;
         int height = bounds.outHeight;
-        if (width <= 0 || height <= 0 || (long) width * height > 40_000_000L) {
-            throw new IllegalArgumentException("Unsupported image dimensions for AI segmentation");
+        if (width <= 0 || height <= 0 || (long) width * height > 12_000_000L) {
+            throw new IllegalArgumentException("Image is too large for on-device AI segmentation (maximum 12 megapixels)");
         }
         android.graphics.Bitmap source = android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath());
         if (source == null) throw new IllegalArgumentException("Could not decode the AI input image");
