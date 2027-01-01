@@ -529,6 +529,19 @@ public class PhotoCraftActivity extends NativeActivity {
                     return ok(save(argument, OUTPUT_FOLDER));
                 case "save_log":
                     return ok(save(argument, LOG_FOLDER));
+                case "ai_model_status":
+                    return ok(AiModelStore.isInstalled(this) ? "installed" : "not_installed");
+                case "ai_model_install":
+                    if (AiModelStore.isInstalled(this)) return ok("installed");
+                    io.execute(() -> {
+                        try {
+                            AiModelStore.install(this);
+                            events.add(join("ai_model", "u2netp-background-removal", "installed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "u2netp-background-removal", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
                 case "sync_fonts":
                     return ok(syncFonts(argument));
                 case "delete_logs":
