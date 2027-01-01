@@ -237,6 +237,7 @@ impl AndroidShell {
                         _ => format!("AI model {id}: {status}"),
                     };
                     let error = status.starts_with("error:");
+                    self.ai_status_text = message.clone();
                     self.link.notify(error, message);
                 }
                 Some(protocol::Event::AiResult { id, result }) => {
@@ -246,6 +247,7 @@ impl AndroidShell {
                         && result.ends_with("-mask.png")
                         && result.contains("/ai-results/")
                     {
+                        self.ai_status_text = "Mask ready; opening it as a new document.".into();
                         // Read the generated mask off the UI thread through the normal inbox.
                         self.read_picked("AI foreground mask.png".to_string(), Source::Copy(result));
                     } else {
@@ -402,6 +404,16 @@ impl AndroidShell {
 impl AndroidShell {
     /// Android-only entry point for the first on-device AI task.
     fn ai_panel(&mut self, ctx: &egui::Context) {
+        if !self.ai_panel_open {
+            egui::Area::new(egui::Id::new("ai-tools-launcher"))
+                .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
+                .show(ctx, |ui| {
+                    if ui.button("AI Tools").clicked() {
+                        self.ai_panel_open = true;
+                    }
+                });
+            return;
+        }
         let mut open = self.ai_panel_open;
         egui::Window::new("AI Tools")
             .open(&mut open)
