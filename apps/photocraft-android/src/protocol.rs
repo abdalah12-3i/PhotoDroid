@@ -206,6 +206,17 @@ mod tests {
             parse_event(&join_fields(&["ai_model", "u2netp-background-removal", "error: checksum mismatch"])),
             Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "error: checksum mismatch".into() })
         );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_result", "foreground-mask", "/data/user/0/app/files/ai-results/job-mask.png"])),
+            Some(Event::AiResult {
+                id: "foreground-mask".into(),
+                result: "/data/user/0/app/files/ai-results/job-mask.png".into()
+            })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_result", "error", "Could not decode image"])),
+            Some(Event::AiResult { id: "error".into(), result: "Could not decode image".into() })
+        );
         assert_eq!(parse_event(&format!("text{SEP}{SEP}سلام دنیا")), Some(Event::Text("سلام دنیا".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}🙂‍🎨")), Some(Event::Text("🙂‍🎨".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}")), None);
