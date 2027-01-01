@@ -233,6 +233,20 @@ impl AndroidShell {
                     let error = status.starts_with("error:");
                     self.link.notify(error, message);
                 }
+                Some(protocol::Event::AiResult { id, result }) => {
+                    if id == "error" {
+                        self.link.notify(true, format!("AI segmentation failed: {result}"));
+                    } else if id == "foreground-mask"
+                        && result.ends_with("-mask.png")
+                        && result.contains("/ai-results/")
+                    {
+                        // Read the generated mask off the UI thread through the normal inbox.
+                        self.read_picked("AI foreground mask.png".to_string(), Source::Copy(result));
+                    } else {
+                        self.link.notify(true, "AI returned an unexpected result reference.");
+                    }
+                }
+
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {
                     if let Some(key) = android_key(&name) {
