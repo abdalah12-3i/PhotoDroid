@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Optional AI model downloads are started only by an explicit in-app action. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Rendering uses Vulkan, falling back to OpenGL ES 3; both are checked at runtime. -->
     <uses-feature android:glEsVersion="0x00030000" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
