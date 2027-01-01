@@ -111,7 +111,7 @@ pub fn run(app: AndroidApp) {
                 font_ctx,
                 last_insets_px: [0; 4],
                 last_insets_diag: String::new(),
-                ai_panel_open: false,
+                ai_panel_open: true,
                 ai_status_text: "Model status not checked".into(),
                 ai_job_counter: 0,
             }))
@@ -402,8 +402,9 @@ impl AndroidShell {
 impl AndroidShell {
     /// Android-only entry point for the first on-device AI task.
     fn ai_panel(&mut self, ctx: &egui::Context) {
+        let mut open = self.ai_panel_open;
         egui::Window::new("AI Tools")
-            .open(&mut self.ai_panel_open)
+            .open(&mut open)
             .default_width(260.0)
             .show(ctx, |ui| {
                 ui.label("On-device background removal");
@@ -467,6 +468,7 @@ impl AndroidShell {
                 }
                 ui.weak("The generated mask opens as a separate document for now.");
             });
+        self.ai_panel_open = open;
     }
 }
 
