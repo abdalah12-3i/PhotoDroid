@@ -56,6 +56,8 @@ pub enum Event {
     /// The Save As picker finished: the display `name` and content `uri` the user chose
     /// (both empty when the user backed out).
     SaveAs { name: String, uri: String },
+    /// A user-requested AI model install/removal completed or failed.
+    AiModel { id: String, status: String },
 }
 
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
@@ -90,6 +92,7 @@ pub fn parse_event(line: &str) -> Option<Event> {
         }
         "kbd" if !rest.is_empty() => Some(Event::KeyboardStatus(rest)),
         "saveas" => Some(Event::SaveAs { name, uri: rest }),
+        "ai_model" if !name.is_empty() && !rest.is_empty() => Some(Event::AiModel { id: name, status: rest }),
         _ => None,
     }
 }
@@ -192,6 +195,14 @@ mod tests {
         assert!(matches!(parse_event(&join_fields(&["fd", "x.psd", "nope"])), Some(Event::Error { .. })));
         assert_eq!(parse_event("done"), Some(Event::Done));
         assert_eq!(parse_event("fonts"), Some(Event::FontsChanged));
+        assert_eq!(
+            parse_event(&join_fields(&["ai_model", "u2netp-background-removal", "installed"])),
+            Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "installed".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_model", "u2netp-background-removal", "error: checksum mismatch"])),
+            Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "error: checksum mismatch".into() })
+        );
         assert_eq!(parse_event(&format!("text{SEP}{SEP}سلام دنیا")), Some(Event::Text("سلام دنیا".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}🙂‍🎨")), Some(Event::Text("🙂‍🎨".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}")), None);

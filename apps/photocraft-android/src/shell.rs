@@ -224,6 +224,15 @@ impl AndroidShell {
                 Some(protocol::Event::FontsChanged) => {
                     warm_user_fonts(self.font_dir.clone(), self.font_ctx.clone());
                 }
+                Some(protocol::Event::AiModel { id, status }) => {
+                    let message = match status.as_str() {
+                        "installed" => format!("AI model {id} is installed and checksum-verified."),
+                        "removed" => format!("AI model {id} was removed."),
+                        _ => format!("AI model {id}: {status}"),
+                    };
+                    let error = status.starts_with("error:");
+                    self.link.notify(error, message);
+                }
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {
                     if let Some(key) = android_key(&name) {

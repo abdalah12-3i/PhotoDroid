@@ -542,6 +542,16 @@ public class PhotoCraftActivity extends NativeActivity {
                         }
                     });
                     return ok("queued");
+                case "ai_model_remove":
+                    io.execute(() -> {
+                        try {
+                            AiModelStore.remove(this);
+                            events.add(join("ai_model", "u2netp-background-removal", "removed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "u2netp-background-removal", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
                 case "sync_fonts":
                     return ok(syncFonts(argument));
                 case "delete_logs":
