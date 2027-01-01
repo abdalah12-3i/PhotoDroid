@@ -552,6 +552,33 @@ public class PhotoCraftActivity extends NativeActivity {
                         }
                     });
                     return ok("queued");
+                case "ai_segment": {
+                    // The caller supplies only a generated basename. Both files stay in app-private
+                    // storage; no arbitrary path from the UI is opened or overwritten.
+                    if (!AiModelStore.isInstalled(this)) return err("Install the AI model first");
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid AI input name");
+                    }
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("AI input image was not found");
+                    }
+                    io.execute(() -> {
+                        try {
+                            File outputDir = new File(getFilesDir(), "ai-results");
+                            if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
+                                throw new IOException("Could not create AI result folder");
+                            }
+                            File output = new File(outputDir, argument.substring(0, argument.length() - 4) + "-mask.png");
+                            OnnxSegmentationRunner.segmentToFile(AiModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            events.add(join("ai_result", "foreground-mask", output.getAbsolutePath()));
+                        } catch (Exception e) {
+                            events.add(join("ai_result", "error", describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                }
                 case "sync_fonts":
                     return ok(syncFonts(argument));
                 case "delete_logs":

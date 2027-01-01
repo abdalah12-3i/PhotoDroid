@@ -81,6 +81,62 @@ final class OnnxSegmentationRunner {
         }
     }
 
+
+    /**
+     * Runs saliency inference and writes a full-resolution, white-with-alpha mask PNG.
+     * The source image is never modified. The mask is resampled to the original dimensions,
+     * so consumers can align it with the document without guessing the model's 320px grid.
+     */
+    static void segmentToFile(String modelPath, java.io.File inputFile, java.io.File outputFile) throws Exception {
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath(), bounds);
+        int width = bounds.outWidth;
+        int height = bounds.outHeight;
+        if (width <= 0 || height <= 0 || (long) width * height > 40_000_000L) {
+            throw new IllegalArgumentException("Unsupported image dimensions for AI segmentation");
+        }
+        android.graphics.Bitmap source = android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath());
+        if (source == null) throw new IllegalArgumentException("Could not decode the AI input image");
+        try {
+            byte[] lowResolution = createForegroundMask(modelPath, source);
+            int[] maskPixels = new int[PIXELS];
+            for (int i = 0; i < PIXELS; i++) {
+                int alpha = lowResolution[i] & 0xff;
+                maskPixels[i] = (alpha << 24) | 0x00ffffff;
+            }
+            android.graphics.Bitmap lowMask = android.graphics.Bitmap.createBitmap(
+                    maskPixels, EDGE, EDGE, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Bitmap fullMask = android.graphics.Bitmap.createScaledBitmap(lowMask, width, height, true);
+            if (fullMask != lowMask) lowMask.recycle();
+            java.io.File parent = outputFile.getParentFile();
+            if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+                fullMask.recycle();
+                throw new java.io.IOException("Could not create AI output folder");
+            }
+            java.io.File partial = new java.io.File(outputFile.getAbsolutePath() + ".part");
+            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(partial, false)) {
+                if (!fullMask.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)) {
+                    throw new java.io.IOException("Could not encode the AI mask");
+                }
+                stream.flush();
+                stream.getFD().sync();
+            } finally {
+                fullMask.recycle();
+            }
+            if (outputFile.exists() && !outputFile.delete()) {
+                partial.delete();
+                throw new java.io.IOException("Could not replace the previous AI mask");
+            }
+            if (!partial.renameTo(outputFile)) {
+                partial.delete();
+                throw new java.io.IOException("Could not finalize the AI mask");
+            }
+        } finally {
+            source.recycle();
+        }
+    }
+
     private static float[] flatten(Object value) {
         if (value == null || !value.getClass().isArray()) {
             throw new IllegalArgumentException("Unsupported segmentation output tensor");
