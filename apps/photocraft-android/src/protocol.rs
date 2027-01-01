@@ -58,6 +58,8 @@ pub enum Event {
     SaveAs { name: String, uri: String },
     /// A user-requested AI model install/removal completed or failed.
     AiModel { id: String, status: String },
+    /// A completed Android AI segmentation job; path points to an app-private PNG mask.
+    AiResult { id: String, result: String },
 }
 
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
@@ -93,6 +95,7 @@ pub fn parse_event(line: &str) -> Option<Event> {
         "kbd" if !rest.is_empty() => Some(Event::KeyboardStatus(rest)),
         "saveas" => Some(Event::SaveAs { name, uri: rest }),
         "ai_model" if !name.is_empty() && !rest.is_empty() => Some(Event::AiModel { id: name, status: rest }),
+        "ai_result" if !name.is_empty() && !rest.is_empty() => Some(Event::AiResult { id: name, result: rest }),
         _ => None,
     }
 }

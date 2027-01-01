@@ -233,6 +233,15 @@ impl AndroidShell {
                     let error = status.starts_with("error:");
                     self.link.notify(error, message);
                 }
+                Some(protocol::Event::AiResult { id, result }) => {
+                    if id == "error" {
+                        self.link.notify(true, format!("AI segmentation failed: {result}"));
+                    } else {
+                        // Keep the result path private; the document bridge consumes it in a
+                        // subsequent step rather than exposing it as a user-visible file.
+                        self.link.notify(false, format!("AI segmentation finished ({id})."));
+                    }
+                }
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {
                     if let Some(key) = android_key(&name) {
