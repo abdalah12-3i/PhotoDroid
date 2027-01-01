@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use photocraft_doc::diag;
 use photocraft_engine::Session;
 use photocraft_ui_egui::theme::ThemeKind;
-use photocraft_ui_egui::{PhotocraftApp, notices};
+use photocraft_ui_egui::{ExportSettings, PhotocraftApp, notices};
 use winit::platform::android::activity::AndroidApp;
 
 use crate::perf_log::FrameLog;
@@ -111,6 +111,9 @@ pub fn run(app: AndroidApp) {
                 font_ctx,
                 last_insets_px: [0; 4],
                 last_insets_diag: String::new(),
+                ai_panel_open: false,
+                ai_status_text: "Model status not checked".into(),
+                ai_job_counter: 0,
             }))
         }),
     );
@@ -174,6 +177,9 @@ struct AndroidShell {
     last_insets_px: [i32; 4],
     /// Last logged diagnostic breakdown from `PhotoCraftActivity` (`insets_diag`).
     last_insets_diag: String,
+    ai_panel_open: bool,
+    ai_status_text: String,
+    ai_job_counter: u64,
 }
 
 impl Drop for AndroidShell {
@@ -392,6 +398,78 @@ impl AndroidShell {
     }
 }
 
+
+impl AndroidShell {
+    /// Android-only entry point for the first on-device AI task.
+    fn ai_panel(&mut self, ctx: &egui::Context) {
+        egui::Window::new("AI Tools")
+            .open(&mut self.ai_panel_open)
+            .default_width(260.0)
+            .show(ctx, |ui| {
+                ui.label("On-device background removal");
+                ui.label(self.ai_status_text.as_str());
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Check model").clicked() {
+                        match platform::call("ai_model_status", "").and_then(|r| protocol::parse_reply(&r)) {
+                            Ok(status) => self.ai_status_text = format!("Model: {status}"),
+                            Err(error) => self.ai_status_text = format!("Status error: {error}"),
+                        }
+                    }
+                    if ui.button("Install model").clicked() {
+                        match platform::call("ai_model_install", "").and_then(|r| protocol::parse_reply(&r)) {
+                            Ok(_) => self.ai_status_text = "Model download queued…".into(),
+                            Err(error) => self.ai_status_text = format!("Install error: {error}"),
+                        }
+                    }
+                    if ui.button("Remove model").clicked() {
+                        match platform::call("ai_model_remove", "").and_then(|r| protocol::parse_reply(&r)) {
+                            Ok(_) => self.ai_status_text = "Model removal queued…".into(),
+                            Err(error) => self.ai_status_text = format!("Removal error: {error}"),
+                        }
+                    }
+                });
+                ui.separator();
+                if ui.button("Remove background from active document").clicked() {
+                    let Some(state) = self.app.session.active() else {
+                        self.ai_status_text = "Open an image first.".into();
+                        return;
+                    };
+                    let Some(export) = self.app.services.export.as_ref() else {
+                        self.ai_status_text = "PNG export is unavailable.".into();
+                        return;
+                    };
+                    let (bytes, warnings) = match export(&state.doc, "ai-source.png", &ExportSettings::default()) {
+                        Ok(result) => result,
+                        Err(error) => {
+                            self.ai_status_text = format!("Could not prepare the image: {error}");
+                            return;
+                        }
+                    };
+                    self.ai_job_counter = self.ai_job_counter.wrapping_add(1);
+                    let name = format!("ai-job-{}.png", self.ai_job_counter);
+                    let input_dir = self.root.join("ai-inputs");
+                    if let Err(error) = std::fs::create_dir_all(&input_dir)
+                        .and_then(|_| std::fs::write(input_dir.join(&name), bytes))
+                    {
+                        self.ai_status_text = format!("Could not stage image: {error}");
+                        return;
+                    }
+                    match platform::call("ai_segment", &name).and_then(|r| protocol::parse_reply(&r)) {
+                        Ok(_) => {
+                            self.ai_status_text = if warnings.is_empty() {
+                                "Segmentation running… the mask will open when ready.".into()
+                            } else {
+                                "Segmentation running… export used approximations.".into()
+                            };
+                        }
+                        Err(error) => self.ai_status_text = format!("AI task failed to start: {error}"),
+                    }
+                }
+                ui.weak("The generated mask opens as a separate document for now.");
+            });
+    }
+}
+
 impl eframe::App for AndroidShell {
     fn on_exit(&mut self) {
         // AndroidShell wraps the shared app, so forward its final preference/tool-state save.
@@ -434,6 +512,7 @@ impl eframe::App for AndroidShell {
         ui.painter().rect_filled(ui.max_rect(), 0.0, panel);
         let safe = ui.ctx().content_rect();
         let _ = ui.scope_builder(egui::UiBuilder::new().max_rect(safe), |inner| self.app.ui(inner, frame));
+        self.ai_panel(ui.ctx());
         // Android's transparent Java editor owns the native IME. Do not also ask winit
         // to show/hide it: competing requests can steal focus during inset animations.
         // The egui text widget retains its logical focus and receives bridged text events.
