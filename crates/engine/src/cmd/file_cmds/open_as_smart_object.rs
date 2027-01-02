@@ -92,6 +92,27 @@ fn apply(
     Ok(json!({"document": index, "docId": id, "name": name, "layer": layer_id.0, "warnings": warnings, "color": color, "smartObject": true}))
 }
 
+/// Open one already-read file as a new document containing one embedded smart object.
+/// Decoding and flattening run on the job worker, just like the path-based command.
+pub fn open_bytes_as_smart_object(s: &mut Session, name: &str, bytes: Vec<u8>, confirm_damage: bool) -> Result<Value> {
+    let name = file_name(name);
+    let opts = crate::jobs::import_options(s.prefs());
+    crate::jobs::run(
+        s,
+        &format!("Opening {name}"),
+        false,
+        move |ctx| {
+            ctx.progress(0.05, "Decoding");
+            let (r, damaged) = import_result_for_open(&name, &bytes, &opts)?;
+            ctx.check()?;
+            ctx.progress(0.9, "Flattening");
+            let pixels = flattened_checked(&r.document, r.document.pixel_format(), CMD)?;
+            Ok((name, Arc::new(bytes), r, pixels, confirm_damage && damaged))
+        },
+        |s, (name, bytes, r, pixels, damaged)| apply(s, &name, &name, bytes, r, pixels, damaged),
+    )
+}
+
 /// Admits a document built by Open as Smart Object (one smart object layer) as an untitled
 /// document: the opening snapshot already shows the placed layer, is named after it, and the
 /// history is the single state "Open As Smart Object", as File › Open's is one state.

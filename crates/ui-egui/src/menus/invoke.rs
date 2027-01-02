@@ -263,6 +263,14 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
             Some(path) => open_path(app, path),
             None => app.open_dialog_file(),
         },
+        "file.openAsSmartObject" if cfg!(target_os = "android") => {
+            app.pick_file_bytes(move |app, name, bytes| {
+                let result = photocraft_engine::file_cmds::open_bytes_as_smart_object(&mut app.session, &name, bytes, true)
+                    .map_err(|e| e.to_string());
+                app.sync_views();
+                result
+            })
+        },
         "file.placeEmbedded" if cfg!(target_os = "android") => match optional_file_path(params, id)? {
             Some(_) => return Ok(None),
             None => {

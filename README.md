@@ -186,8 +186,8 @@ also produces such a file, so it is not proof of a crash.
 
 ## Known limitations
 
-- Folder selection and Place Linked are not supported on Android yet. Place Embedded, script browsing,
-  notes import and preset import use the asynchronous Storage Access Framework picker.
+- Folder selection and Place Linked are not supported on Android yet. Place Embedded, Open as Smart
+  Object (one file), script browsing, notes import and preset import use the asynchronous SAF picker.
 - Ordinary Save does not ask for a destination; use Save As to choose one. A document opened from
   elsewhere is not automatically written back to its original location.
 - Clipboard images, the stylus tilt and eraser (touch force only), and the displays' colour profiles
