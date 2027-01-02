@@ -83,6 +83,8 @@ pub struct Link {
     pub inbox: Inbox,
     messages: Arc<Mutex<Vec<Message>>>,
     picking: Arc<AtomicBool>,
+    /// A single-file read dialog waiting for the Android picker to return file contents.
+    pending_open: Arc<Mutex<Option<FileDialogReply>>>,
     /// A Save As dialog waiting for the system create-document picker, with the suggested name.
     pending_save: Arc<Mutex<Option<(FileDialogReply, String)>>>,
     /// Virtual document path -> content URI chosen in the Save As picker. The virtual path has
@@ -100,6 +102,7 @@ impl Link {
             inbox: Inbox::default(),
             messages: Arc::default(),
             picking: Arc::default(),
+            pending_open: Arc::default(),
             pending_save: Arc::default(),
             save_targets: Arc::default(),
             keyboard: Arc::default(),
@@ -183,6 +186,58 @@ impl Link {
         reply.send(Some(FileDialogAnswer::SaveTo(target_path)));
     }
 
+    /// Ask Android for one file and hold the asynchronous dialog reply until its bytes arrive.
+    fn start_open_single(&self, reply: FileDialogReply, extensions: Option<Vec<String>>) {
+        *locked(&self.pending_open) = Some(reply);
+        self.set_picking(true);
+        let extension_list = extensions.unwrap_or_default().join(",");
+        if let Err(error) = platform::call("open_single", &extension_list).and_then(|r| protocol::parse_reply(&r)) {
+            self.set_picking(false);
+            if let Some(reply) = locked(&self.pending_open).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("The file picker could not be opened: {error}"))));
+            }
+        }
+    }
+
+    /// The single-file picker returned a private cache copy. Read it away from the UI thread and
+    /// answer the original FileDialogRequest with Contents, which drives Place, scripts and imports.
+    pub fn resolve_open_single(&self, name: String, path: String) {
+        self.set_picking(false);
+        let Some(reply) = locked(&self.pending_open).take() else {
+            let _ = std::fs::remove_file(path);
+            return;
+        };
+        let worker = std::thread::Builder::new().name("photodroid-single-open".into()).spawn(move || {
+            let bytes = std::fs::read(&path);
+            let _ = std::fs::remove_file(&path);
+            match bytes {
+                Ok(bytes) => reply.send(Some(FileDialogAnswer::Contents(name, bytes))),
+                Err(error) => reply.send(Some(FileDialogAnswer::Unavailable(format!("The selected file could not be read: {error}")))),
+            }
+        });
+        if let Err(error) = worker {
+            self.notify(true, format!("Could not start the file reader: {error}"));
+        }
+    }
+
+    /// The user cancelled the single-file picker.
+    pub fn cancel_open_single(&self) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_open).take() {
+            reply.send(None);
+        }
+    }
+
+    /// The picker or provider failed before returning file bytes.
+    pub fn fail_open_single(&self, message: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_open).take() {
+            reply.send(Some(FileDialogAnswer::Unavailable(message)));
+        } else {
+            self.notify(true, message);
+        }
+    }
+
     fn start_picker(&self) {
         self.set_picking(true);
         if let Err(e) = platform::call("open", "").and_then(|reply| protocol::parse_reply(&reply)) {
@@ -209,8 +264,11 @@ fn file_dialog(link: Link) -> FileDialogFn {
             link.start_picker();
             reply.send(None);
         }
-        FileDialogRequest::Open { multiple: false, .. } | FileDialogRequest::Folder { .. } => {
-            link.notify(false, "Placing files, scripts, presets and notes isn't available on Android yet. Use File › Open.");
+        FileDialogRequest::Open { multiple: false, extensions, .. } => {
+            link.start_open_single(reply, extensions);
+        }
+        FileDialogRequest::Folder { .. } => {
+            link.notify(false, "Choosing a folder is not available on Android yet.");
             reply.send(None);
         }
     })

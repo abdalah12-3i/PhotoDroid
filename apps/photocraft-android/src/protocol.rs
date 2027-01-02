@@ -44,6 +44,12 @@ pub enum Event {
     Error { name: String, message: String },
     /// The picker session is over (after its files, if it returned any).
     Done,
+    /// One file chosen for Place, scripts, notes or preset import; path is a private cache copy.
+    SingleFile { name: String, path: String },
+    /// The single-file picker was cancelled.
+    SingleDone,
+    /// The single-file picker or provider failed.
+    SingleError { name: String, message: String },
     /// The user granted access to Download/PhotoDroid, so its Fonts directory can be mirrored.
     FontsChanged,
     /// Committed Unicode text from the system keyboard or its InputConnection.
@@ -83,6 +89,9 @@ pub fn parse_event(line: &str) -> Option<Event> {
         },
         "error" => Some(Event::Error { name, message: rest }),
         "done" => Some(Event::Done),
+        "single_file" if !name.is_empty() && !rest.is_empty() => Some(Event::SingleFile { name, path: rest }),
+        "single_done" => Some(Event::SingleDone),
+        "single_error" => Some(Event::SingleError { name, message: rest }),
         "fonts" => Some(Event::FontsChanged),
         "text" if !rest.is_empty() => Some(Event::Text(rest)),
         "key" if !name.is_empty() => {

@@ -233,6 +233,12 @@ impl AndroidShell {
                 }
                 Some(protocol::Event::Done) => self.link.set_picking(false),
                 Some(protocol::Event::SaveAs { name, uri }) => self.link.resolve_save_as(name, uri),
+                Some(protocol::Event::SingleFile { name, path }) => self.link.resolve_open_single(name, path),
+                Some(protocol::Event::SingleDone) => self.link.cancel_open_single(),
+                Some(protocol::Event::SingleError { name, message }) => {
+                    let message = if name.is_empty() { message } else { format!("{name}: {message}") };
+                    self.link.fail_open_single(message);
+                }
                 Some(protocol::Event::FontsChanged) => {
                     warm_user_fonts(self.font_dir.clone(), self.font_ctx.clone());
                 }
