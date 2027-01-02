@@ -233,6 +233,18 @@ mod tests {
             parse_event(&join_fields(&["ai_result", "error", "Could not decode image"])),
             Some(Event::AiResult { id: "error".into(), result: "Could not decode image".into() })
         );
+        assert_eq!(
+            parse_event(&join_fields(&["single_file", "scan.psd", "/data/user/0/app/cache/single-open/1"])),
+            Some(Event::SingleFile {
+                name: "scan.psd".into(),
+                path: "/data/user/0/app/cache/single-open/1".into()
+            })
+        );
+        assert_eq!(parse_event("single_done"), Some(Event::SingleDone));
+        assert_eq!(
+            parse_event(&join_fields(&["single_error", "", "provider unavailable"])),
+            Some(Event::SingleError { name: String::new(), message: "provider unavailable".into() })
+        );
         assert_eq!(parse_event(&format!("text{SEP}{SEP}سلام دنیا")), Some(Event::Text("سلام دنیا".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}🙂‍🎨")), Some(Event::Text("🙂‍🎨".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}")), None);
