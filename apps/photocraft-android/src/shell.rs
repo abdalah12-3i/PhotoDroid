@@ -518,9 +518,9 @@ impl AndroidShell {
                         Ok(_) => {
                             self.ai_busy = true;
                             self.ai_status_text = if warnings.is_empty() {
-                                "Segmentation running… the mask will open when ready.".into()
+                                "Segmentation running… the foreground will be placed as a layer.".into()
                             } else {
-                                "Segmentation running… export used approximations.".into()
+                                "Segmentation running… export used approximations; the foreground will be placed as a layer.".into()
                             };
                         }
                         Err(error) => {
