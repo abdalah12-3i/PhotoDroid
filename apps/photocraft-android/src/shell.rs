@@ -451,6 +451,7 @@ impl AndroidShell {
             .default_width(260.0)
             .show(ctx, |ui| {
                 ui.label("On-device background removal");
+                ui.weak("U²-Netp · Apache-2.0 · Xuebin Qin et al.");
                 ui.label(self.ai_status_text.as_str());
                 ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(!self.ai_busy, egui::Button::new("Check model")).clicked() {
