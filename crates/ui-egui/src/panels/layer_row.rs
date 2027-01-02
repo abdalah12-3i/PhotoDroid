@@ -487,6 +487,7 @@ fn paint_row_name(painter: &egui::Painter, t: &Tokens, rc: &RowCtx<'_>, x: f32, 
 fn select_row_on_click(app: &mut PhotocraftApp, ui: &egui::Ui, rc: &RowCtx<'_>, actions: &mut Vec<(String, Value)>) {
     let (l, doc, resp, masks, row, ts, thumb, rect) = (rc.l, rc.doc, rc.resp, rc.masks, rc.row, rc.ts, rc.thumb, rc.rect);
     let ctx = ui.ctx();
+    crate::layer_reveal::mark_panel_pick(app, ctx, l.id);
     let mask_rect = masks.thumb(crate::mask_thumbs_ui::MaskKind::Pixel);
     let m = ui.input(|i| i.modifiers);
     let pos = resp.interact_pointer_pos();
