@@ -72,7 +72,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *            "file" SEP name SEP cachePath  (a picked file copied to app cache, when the provider
  *                                           gave no descriptor)
  *            "error" SEP name SEP message   (a picked file that couldn't be copied)
- *            "done"                         (the picker session is over)
+ *            "done"                         (the multi-file picker session is over)
+ *            "single_file" SEP name SEP path (a single command file copied to private cache)
+ *            "single_done"                  (the single-file picker was cancelled)
+ *            "single_error" SEP name SEP msg (the single-file picker failed)
  *            "fonts"                        (Download/PhotoDroid access was granted)
  *            "text" SEP "" SEP committedText (Unicode text from the system keyboard)
  *            "key" SEP name SEP state,repeat (an editing key from the IME)
