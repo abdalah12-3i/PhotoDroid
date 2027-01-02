@@ -496,6 +496,7 @@ impl AndroidShell {
                         }
                         Err(error) => {
                             self.ai_busy = false;
+                            let _ = std::fs::remove_file(input_dir.join(&name));
                             self.ai_status_text = format!("AI task failed to start: {error}");
                         }
                     }
