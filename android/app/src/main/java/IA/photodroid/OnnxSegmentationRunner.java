@@ -101,31 +101,41 @@ final class OnnxSegmentationRunner {
         if (source == null) throw new IllegalArgumentException("Could not decode the AI input image");
         try {
             byte[] lowResolution = createForegroundMask(modelPath, source);
-            int[] maskPixels = new int[PIXELS];
-            for (int i = 0; i < PIXELS; i++) {
-                int alpha = lowResolution[i] & 0xff;
-                maskPixels[i] = (alpha << 24) | 0x00ffffff;
-            }
-            android.graphics.Bitmap lowMask = android.graphics.Bitmap.createBitmap(
-                    maskPixels, EDGE, EDGE, android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Bitmap fullMask = android.graphics.Bitmap.createScaledBitmap(lowMask, width, height, true);
-            if (fullMask != lowMask) lowMask.recycle();
-
-            // Apply the soft saliency mask row-by-row to bound peak heap use on phones.
+            // Apply the soft saliency mask row-by-row. Interpolate directly from the 320px
+            // model output instead of allocating a second full-resolution mask bitmap; on a
+            // 12MP image that saves roughly another 48 MiB of peak heap.
             android.graphics.Bitmap foreground = android.graphics.Bitmap.createBitmap(
                     width, height, android.graphics.Bitmap.Config.ARGB_8888);
             int[] sourceRow = new int[width];
-            int[] alphaRow = new int[width];
+            int[] x0 = new int[width];
+            int[] x1 = new int[width];
+            float[] xWeight = new float[width];
+            for (int x = 0; x < width; x++) {
+                float sample = Math.max(0.0f, Math.min(EDGE - 1.0f,
+                        ((x + 0.5f) * EDGE / width) - 0.5f));
+                x0[x] = (int) sample;
+                x1[x] = Math.min(EDGE - 1, x0[x] + 1);
+                xWeight[x] = sample - x0[x];
+            }
             for (int y = 0; y < height; y++) {
                 source.getPixels(sourceRow, 0, width, 0, y, width, 1);
-                fullMask.getPixels(alphaRow, 0, width, 0, y, width, 1);
+                float sampleY = Math.max(0.0f, Math.min(EDGE - 1.0f,
+                        ((y + 0.5f) * EDGE / height) - 0.5f));
+                int y0 = (int) sampleY;
+                int y1 = Math.min(EDGE - 1, y0 + 1);
+                float yWeight = sampleY - y0;
+                int row0 = y0 * EDGE;
+                int row1 = y1 * EDGE;
                 for (int x = 0; x < width; x++) {
-                    int alpha = (alphaRow[x] >>> 24) & 0xff;
+                    float top = (lowResolution[row0 + x0[x]] & 0xff) * (1.0f - xWeight[x])
+                            + (lowResolution[row0 + x1[x]] & 0xff) * xWeight[x];
+                    float bottom = (lowResolution[row1 + x0[x]] & 0xff) * (1.0f - xWeight[x])
+                            + (lowResolution[row1 + x1[x]] & 0xff) * xWeight[x];
+                    int alpha = Math.round(top * (1.0f - yWeight) + bottom * yWeight);
                     sourceRow[x] = (alpha << 24) | (sourceRow[x] & 0x00ffffff);
                 }
                 foreground.setPixels(sourceRow, 0, width, 0, y, width, 1);
             }
-            fullMask.recycle();
 
             java.io.File parent = outputFile.getParentFile();
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
