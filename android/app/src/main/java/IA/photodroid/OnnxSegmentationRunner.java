@@ -99,6 +99,7 @@ final class OnnxSegmentationRunner {
         android.graphics.Bitmap source = android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath());
         if (source == null) throw new IllegalArgumentException("Could not decode the AI input image");
         android.graphics.Bitmap foreground = null;
+        java.io.File partial = new java.io.File(outputFile.getAbsolutePath() + ".part");
         try {
             byte[] lowResolution = createForegroundMask(modelPath, source);
             // Apply the soft saliency mask row-by-row. Interpolate directly from the 320px
@@ -143,7 +144,6 @@ final class OnnxSegmentationRunner {
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
                 throw new java.io.IOException("Could not create AI output folder");
             }
-            java.io.File partial = new java.io.File(outputFile.getAbsolutePath() + ".part");
             try (java.io.FileOutputStream stream = new java.io.FileOutputStream(partial, false)) {
                 if (!foreground.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)) {
                     throw new java.io.IOException("Could not encode the AI foreground PNG");
@@ -161,6 +161,7 @@ final class OnnxSegmentationRunner {
             }
         } finally {
             if (foreground != null && !foreground.isRecycled()) foreground.recycle();
+            if (partial.exists()) partial.delete();
             source.recycle();
         }
     }
