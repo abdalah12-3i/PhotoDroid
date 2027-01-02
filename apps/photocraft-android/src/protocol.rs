@@ -78,6 +78,14 @@ pub fn is_ai_result_path(root: &std::path::Path, path: &str) -> bool {
     path.parent() == Some(expected_parent.as_path()) && name.ends_with("-foreground.png")
 }
 
+/// Accept only a generated OCR JSON file directly inside the app-private AI result folder.
+pub fn is_ai_ocr_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-ocr.json")
+}
+
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
 pub fn parse_event(line: &str) -> Option<Event> {
     let mut fields = line.splitn(3, SEP);
@@ -268,6 +276,15 @@ mod tests {
         assert_eq!(parse_event(&join_fields(&["kbd", "", "InputConnection.commitText"])), Some(Event::KeyboardStatus("InputConnection.commitText".into())));
         assert_eq!(parse_event(""), None);
         assert_eq!(parse_event(&join_fields(&["surprise", "x"])), None);
+    }
+
+    #[test]
+    fn ai_ocr_result_paths_are_confined_to_the_private_results_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/../job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/cache/job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/job.json"));
     }
 
     #[test]
