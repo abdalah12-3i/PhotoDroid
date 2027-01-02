@@ -8,6 +8,8 @@ import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.OnnxValue;
 
 import java.lang.reflect.Array;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 /**
@@ -31,7 +33,8 @@ final class OnnxSegmentationRunner {
         scaled.getPixels(pixels, 0, EDGE, 0, 0, EDGE, EDGE);
         if (scaled != source) scaled.recycle();
 
-        FloatBuffer input = FloatBuffer.allocate(3 * PIXELS);
+        FloatBuffer input = ByteBuffer.allocateDirect(3 * PIXELS * Float.BYTES)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
         for (int channel = 0; channel < 3; channel++) {
             for (int i = 0; i < PIXELS; i++) {
                 int color = pixels[i];
