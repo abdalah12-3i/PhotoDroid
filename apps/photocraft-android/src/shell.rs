@@ -111,7 +111,7 @@ pub fn run(app: AndroidApp) {
                 font_ctx,
                 last_insets_px: [0; 4],
                 last_insets_diag: String::new(),
-                ai_panel_open: true,
+                ai_panel_open: false,
                 ai_status_text: "Model status not checked".into(),
                 ai_job_counter: 0,
                 ai_source_doc_id: None,
