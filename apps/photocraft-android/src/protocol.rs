@@ -66,6 +66,8 @@ pub enum Event {
     AiModel { id: String, status: String },
     /// A completed Android AI segmentation job; path points to an app-private transparent foreground PNG.
     AiResult { id: String, result: String },
+    /// A completed on-device Japanese OCR job; path points to a private JSON result file.
+    AiOcrResult { path: String },
 }
 
 /// Accept only a generated foreground PNG directly inside this app's private AI result folder.
@@ -113,6 +115,7 @@ pub fn parse_event(line: &str) -> Option<Event> {
         "saveas" => Some(Event::SaveAs { name, uri: rest }),
         "ai_model" if !name.is_empty() && !rest.is_empty() => Some(Event::AiModel { id: name, status: rest }),
         "ai_result" if !name.is_empty() && !rest.is_empty() => Some(Event::AiResult { id: name, result: rest }),
+        "ai_ocr_result" if !rest.is_empty() => Some(Event::AiOcrResult { path: rest }),
         _ => None,
     }
 }
@@ -233,6 +236,10 @@ mod tests {
         assert_eq!(
             parse_event(&join_fields(&["ai_result", "error", "Could not decode image"])),
             Some(Event::AiResult { id: "error".into(), result: "Could not decode image".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_ocr_result", "", "/data/user/0/app/files/ai-results/job-ocr.json"])),
+            Some(Event::AiOcrResult { path: "/data/user/0/app/files/ai-results/job-ocr.json".into() })
         );
         assert_eq!(
             parse_event(&join_fields(&["single_file", "scan.psd", "/data/user/0/app/cache/single-open/1"])),
