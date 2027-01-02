@@ -155,6 +155,11 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             )
         });
     }
+    // Bottom chrome panels are flush and fixed-height. Default vertical item spacing inserts
+    // gaps between them, so hiding the strips would not free exactly their declared heights and
+    // the sheet's top edge would drift during the transition.
+    let previous_item_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     // Bottom panels stack upwards in the order they are added: the virtual keyboard (when it is on)
     // sits at the foot of the screen, the tool strip above it, the options above that, and the sheet
     // above those. The keys are drawn again above a dialog or the menu, which dim the screen.
@@ -179,6 +184,7 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if side {
         sheet(app, ui, tools_hidden);
     }
+    ui.spacing_mut().item_spacing.y = previous_item_spacing_y;
     // The floating bars over the canvas: the open lasso outline's, and the virtual mouse's own buttons.
     if !covered {
         crate::lasso_ui::phone_bar(app, ui.ctx());
