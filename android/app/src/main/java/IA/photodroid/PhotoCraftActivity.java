@@ -615,7 +615,7 @@ public class PhotoCraftActivity extends NativeActivity {
                     JapaneseOcrRunner.recognize(this, input, output, (result, error) -> {
                         if (input.exists()) input.delete();
                         if (error != null || result == null) {
-                            events.add(join("ai_ocr_error", "", error == null
+                            events.add(join("error", "Japanese OCR", error == null
                                     ? "Japanese OCR did not return a result" : describe(error)));
                         } else {
                             events.add(join("ai_ocr_result", "", result.getAbsolutePath()));
