@@ -132,6 +132,8 @@ final class OnnxSegmentationRunner {
                     float bottom = (lowResolution[row1 + x0[x]] & 0xff) * (1.0f - xWeight[x])
                             + (lowResolution[row1 + x1[x]] & 0xff) * xWeight[x];
                     int alpha = Math.round(top * (1.0f - yWeight) + bottom * yWeight);
+                    int originalAlpha = (sourceRow[x] >>> 24) & 0xff;
+                    alpha = (alpha * originalAlpha + 127) / 255;
                     sourceRow[x] = (alpha << 24) | (sourceRow[x] & 0x00ffffff);
                 }
                 foreground.setPixels(sourceRow, 0, width, 0, y, width, 1);
