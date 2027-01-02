@@ -233,9 +233,11 @@ fn persist_android_linked_asset(name: &str, bytes: &[u8]) -> Result<String, Stri
     let source = std::path::Path::new(name);
     let file_name = source.file_name().and_then(|value| value.to_str()).filter(|value| !value.is_empty()).unwrap_or("linked-image");
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("Could not create a unique linked asset name: {error}"))?.as_nanos();
     let dir = std::env::temp_dir().join("PhotoDroid").join("linked-assets");
     std::fs::create_dir_all(&dir).map_err(|error| format!("Could not create linked asset storage: {error}"))?;
-    let target = dir.join(format!("{sequence}-{file_name}"));
+    let target = dir.join(format!("{stamp}-{sequence}-{file_name}"));
     let partial = target.with_extension(format!("{}.part", target.extension().and_then(|value| value.to_str()).unwrap_or("bin")));
     std::fs::write(&partial, bytes).map_err(|error| format!("Could not stage linked asset: {error}"))?;
     if let Err(error) = std::fs::rename(&partial, &target) {
