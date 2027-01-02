@@ -310,6 +310,9 @@ impl AndroidShell {
                         self.ai_busy = false;
                         self.ai_ocr_source_doc_id = None;
                         self.ai_ocr_regions.clear();
+                    } else if name == "Folder picker" {
+                        self.link.fail_open_folder(message);
+                        continue;
                     }
                     let text = if name.is_empty() { message } else { format!("{name}: {message}") };
                     self.link.notify(true, text);
@@ -318,6 +321,8 @@ impl AndroidShell {
                 Some(protocol::Event::SaveAs { name, uri }) => self.link.resolve_save_as(name, uri),
                 Some(protocol::Event::SingleFile { name, path }) => self.link.resolve_open_single(name, path),
                 Some(protocol::Event::SingleDone) => self.link.cancel_open_single(),
+                Some(protocol::Event::Folder { path }) => self.link.resolve_open_folder(path),
+                Some(protocol::Event::FolderDone) => self.link.cancel_open_folder(),
                 Some(protocol::Event::SingleError { name, message }) => {
                     let message = if name.is_empty() { message } else { format!("{name}: {message}") };
                     self.link.fail_open_single(message);
