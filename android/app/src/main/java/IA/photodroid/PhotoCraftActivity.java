@@ -648,17 +648,26 @@ public class PhotoCraftActivity extends NativeActivity {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             List<String> mimeTypes = new ArrayList<>();
+            boolean allExtensionsMapped = true;
             if (argument != null && !argument.isEmpty()) {
                 for (String extension : argument.split(",")) {
                     String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(Locale.ROOT));
-                    if (mime != null && !mimeTypes.contains(mime)) mimeTypes.add(mime);
+                    if (mime == null) {
+                        allExtensionsMapped = false;
+                    } else if (!mimeTypes.contains(mime)) {
+                        mimeTypes.add(mime);
+                    }
                 }
             }
-            if (mimeTypes.size() == 1) {
+            // If Android has no MIME mapping for even one requested extension (e.g. PSD/ABR),
+            // do not hide that valid format by applying an incomplete filter.
+            if (allExtensionsMapped && mimeTypes.size() == 1) {
                 intent.setType(mimeTypes.get(0));
             } else {
                 intent.setType("*/*");
-                if (!mimeTypes.isEmpty()) intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+                if (allExtensionsMapped && !mimeTypes.isEmpty()) {
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+                }
             }
             intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
             try {
