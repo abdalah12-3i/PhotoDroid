@@ -247,16 +247,19 @@ impl AndroidShell {
                 Some(protocol::Event::AiResult { id, result }) => {
                     self.ai_busy = false;
                     if id == "error" {
-                        self.link.notify(true, format!("AI segmentation failed: {result}"));
+                        self.ai_status_text = format!("AI segmentation failed: {result}");
+                        self.link.notify(true, self.ai_status_text.clone());
                     } else if id == "foreground-cutout"
                         && result.ends_with("-foreground.png")
                         && result.contains("/ai-results/")
                     {
-                        self.ai_status_text = "Transparent foreground ready; opening it as a new document.".into();
-                        // Read the generated mask off the UI thread through the normal inbox.
+                        self.ai_status_text = "Foreground extracted. Opening the result as a separate document.".into();
+                        self.link.notify(false, "AI foreground extraction completed.");
+                        // Read the generated image off the UI thread through the normal inbox.
                         self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
                     } else {
-                        self.link.notify(true, "AI returned an unexpected result reference.");
+                        self.ai_status_text = "AI returned an unexpected result reference.".into();
+                        self.link.notify(true, self.ai_status_text.clone());
                     }
                 }
 
@@ -427,13 +430,13 @@ impl AndroidShell {
                 ui.label("On-device background removal");
                 ui.label(self.ai_status_text.as_str());
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Check model").clicked() {
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Check model")).clicked() {
                         match platform::call("ai_model_status", "").and_then(|r| protocol::parse_reply(&r)) {
                             Ok(status) => self.ai_status_text = format!("Model: {status}"),
                             Err(error) => self.ai_status_text = format!("Status error: {error}"),
                         }
                     }
-                    if ui.button("Install model").clicked() {
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Install model")).clicked() {
                         match platform::call("ai_model_install", "").and_then(|r| protocol::parse_reply(&r)) {
                             Ok(reply) if reply == "queued" => {
                                 self.ai_busy = true;
@@ -446,7 +449,7 @@ impl AndroidShell {
                             }
                         }
                     }
-                    if ui.button("Remove model").clicked() {
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Remove model")).clicked() {
                         match platform::call("ai_model_remove", "").and_then(|r| protocol::parse_reply(&r)) {
                             Ok(_) => {
                                 self.ai_busy = true;
@@ -460,7 +463,7 @@ impl AndroidShell {
                     }
                 });
                 ui.separator();
-                if ui.button("Remove background from active document").clicked() {
+                if ui.add_enabled(!self.ai_busy, egui::Button::new("Remove background from active document")).clicked() {
                     let Some(state) = self.app.session.active() else {
                         self.ai_status_text = "Open an image first.".into();
                         return;
@@ -501,7 +504,7 @@ impl AndroidShell {
                         }
                     }
                 }
-                ui.weak("The transparent foreground opens as a separate document; the source remains unchanged.");
+                ui.weak("The source document is preserved. The extracted foreground opens separately so you can inspect it before using it.");
             });
         self.ai_panel_open = open;
     }
