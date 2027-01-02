@@ -111,17 +111,20 @@ final class OnnxSegmentationRunner {
             android.graphics.Bitmap fullMask = android.graphics.Bitmap.createScaledBitmap(lowMask, width, height, true);
             if (fullMask != lowMask) lowMask.recycle();
 
-            // Apply the soft saliency mask to the original pixels.
-            int[] sourcePixels = new int[width * height];
-            int[] alphaPixels = new int[width * height];
-            source.getPixels(sourcePixels, 0, width, 0, 0, width, height);
-            fullMask.getPixels(alphaPixels, 0, width, 0, 0, width, height);
-            for (int i = 0; i < sourcePixels.length; i++) {
-                int alpha = (alphaPixels[i] >>> 24) & 0xff;
-                sourcePixels[i] = (alpha << 24) | (sourcePixels[i] & 0x00ffffff);
-            }
+            // Apply the soft saliency mask row-by-row to bound peak heap use on phones.
             android.graphics.Bitmap foreground = android.graphics.Bitmap.createBitmap(
-                    sourcePixels, width, height, android.graphics.Bitmap.Config.ARGB_8888);
+                    width, height, android.graphics.Bitmap.Config.ARGB_8888);
+            int[] sourceRow = new int[width];
+            int[] alphaRow = new int[width];
+            for (int y = 0; y < height; y++) {
+                source.getPixels(sourceRow, 0, width, 0, y, width, 1);
+                fullMask.getPixels(alphaRow, 0, width, 0, y, width, 1);
+                for (int x = 0; x < width; x++) {
+                    int alpha = (alphaRow[x] >>> 24) & 0xff;
+                    sourceRow[x] = (alpha << 24) | (sourceRow[x] & 0x00ffffff);
+                }
+                foreground.setPixels(sourceRow, 0, width, 0, y, width, 1);
+            }
             fullMask.recycle();
 
             java.io.File parent = outputFile.getParentFile();
