@@ -180,11 +180,11 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if !side {
         sheet(app, ui, tools_hidden);
     }
+    ui.spacing_mut().item_spacing.y = previous_item_spacing_y;
     top_bar(app, ui);
     if side {
         sheet(app, ui, tools_hidden);
     }
-    ui.spacing_mut().item_spacing.y = previous_item_spacing_y;
     // The floating bars over the canvas: the open lasso outline's, and the virtual mouse's own buttons.
     if !covered {
         crate::lasso_ui::phone_bar(app, ui.ctx());
