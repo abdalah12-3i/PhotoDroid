@@ -225,6 +225,26 @@ fn optional_file_path<'a>(params: &'a Value, command: &str) -> Result<Option<&'a
     }
 }
 
+/// Keep an Android linked smart-object source in the app-private cache. A layered PSD/PSB
+/// save embeds linked bytes by default, keeping the saved project portable if Android clears cache.
+fn persist_android_linked_asset(name: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let source = std::path::Path::new(name);
+    let file_name = source.file_name().and_then(|value| value.to_str()).filter(|value| !value.is_empty()).unwrap_or("linked-image");
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join("PhotoDroid").join("linked-assets");
+    std::fs::create_dir_all(&dir).map_err(|error| format!("Could not create linked asset storage: {error}"))?;
+    let target = dir.join(format!("{sequence}-{file_name}"));
+    let partial = target.with_extension(format!("{}.part", target.extension().and_then(|value| value.to_str()).unwrap_or("bin")));
+    std::fs::write(&partial, bytes).map_err(|error| format!("Could not stage linked asset: {error}"))?;
+    if let Err(error) = std::fs::rename(&partial, &target) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("Could not finalize linked asset: {error}"));
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
 fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Result<Option<Value>, String> {
     let result = match id {
         // ⌘↩ / Ctrl+Enter (#306): load the path selected in the Paths panel (or the one being
@@ -287,7 +307,24 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
         },
         "file.placeLinked" if cfg!(target_os = "android") => match optional_file_path(params, id)? {
             Some(_) => return Ok(None),
-            None => Err("Place Linked is not available on Android yet; use Place Embedded to add a self-contained layer.".into()),
+            None => {
+                let doc = app.active_doc_id()?;
+                let params = params.clone();
+                app.pick_file_bytes(move |app, name, bytes| {
+                    app.refocus(doc)?;
+                    let path = persist_android_linked_asset(&name, &bytes)?;
+                    match photocraft_engine::file_cmds::place_bytes(&mut app.session, &name, bytes, Some(path.clone()), &params) {
+                        Ok(result) => {
+                            app.sync_views();
+                            Ok(result)
+                        }
+                        Err(error) => {
+                            let _ = std::fs::remove_file(path);
+                            Err(error.to_string())
+                        }
+                    }
+                })
+            }
         },
         "file.import.videoFramesToLayers" => match optional_file_path(params, id)? {
             Some(_) => return Ok(None),
