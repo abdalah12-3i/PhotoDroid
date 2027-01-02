@@ -253,9 +253,7 @@ impl AndroidShell {
                         self.ai_source_doc_id = None;
                         self.ai_status_text = format!("AI segmentation failed: {result}");
                         self.link.notify(true, self.ai_status_text.clone());
-                    } else if id == "foreground-cutout"
-                        && result.ends_with("-foreground.png")
-                        && protocol::is_ai_result_path(&self.root, &result)
+                    } else if id == "foreground-cutout" && protocol::is_ai_result_path(&self.root, &result)
                     {
                         let source_is_active = self.ai_source_doc_id.take().is_some_and(|source_id| {
                             self.app.session.active().is_some_and(|state| state.doc.id == source_id.0 && state.revision == source_id.1)
