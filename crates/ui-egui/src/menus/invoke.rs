@@ -263,6 +263,24 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
             Some(path) => open_path(app, path),
             None => app.open_dialog_file(),
         },
+        "file.placeEmbedded" if cfg!(target_os = "android") => match optional_file_path(params, id)? {
+            Some(_) => return Ok(None),
+            None => {
+                let doc = app.active_doc_id()?;
+                let params = params.clone();
+                app.pick_file_bytes(move |app, name, bytes| {
+                    app.refocus(doc)?;
+                    let result = photocraft_engine::file_cmds::place_bytes(&mut app.session, &name, bytes, None, &params)
+                        .map_err(|e| e.to_string());
+                    app.sync_views();
+                    result
+                })
+            }
+        },
+        "file.placeLinked" if cfg!(target_os = "android") => match optional_file_path(params, id)? {
+            Some(_) => return Ok(None),
+            None => Err("Place Linked is not available on Android yet; use Place Embedded to add a self-contained layer.".into()),
+        },
         "file.import.videoFramesToLayers" => match optional_file_path(params, id)? {
             Some(_) => return Ok(None),
             None => app.ask_folder(|app, path| app.run("file.import.videoFramesToLayers", json!({"path": path})).map_err(|e| e.to_string())),

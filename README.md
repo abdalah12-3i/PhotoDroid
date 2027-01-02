@@ -175,7 +175,7 @@ also produces such a file, so it is not proof of a crash.
 
 - Launch, touch editing, the full interface.
 - **File › Open** (and Open As) through the Storage Access Framework. Several files can be picked.
-- Single-file commands — Place Embedded/Linked, script browsing, notes and preset imports — use the asynchronous Storage Access Framework picker.
+- Place Embedded, script browsing, notes and preset imports use the asynchronous Storage Access Framework picker.
 - Ordinary **Save** and exports use MediaStore: `Download/PhotoDroid/Projects` for PSD/PSB/PSDT/PCRAFT/ORA
   and `Download/PhotoDroid/Output` for other formats. **Save As** opens the Android system picker so the
   user can choose a name and destination without broad storage permission.
@@ -186,8 +186,8 @@ also produces such a file, so it is not proof of a crash.
 
 ## Known limitations
 
-- Folder selection is not supported on Android yet. Single-file commands such as Place Embedded/Linked,
-  scripts, notes import and preset import use the asynchronous Storage Access Framework picker.
+- Folder selection and Place Linked are not supported on Android yet. Place Embedded, script browsing,
+  notes import and preset import use the asynchronous Storage Access Framework picker.
 - Ordinary Save does not ask for a destination; use Save As to choose one. A document opened from
   elsewhere is not automatically written back to its original location.
 - Clipboard images, the stylus tilt and eraser (touch force only), and the displays' colour profiles
