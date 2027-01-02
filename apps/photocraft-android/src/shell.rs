@@ -115,6 +115,9 @@ pub fn run(app: AndroidApp) {
                 ai_status_text: "Model status not checked".into(),
                 ai_job_counter: 0,
                 ai_source_doc_id: None,
+                ai_ocr_source_doc_id: None,
+                ai_ocr_size: None,
+                ai_ocr_regions: Vec::new(),
                 ai_busy: false,
             }))
         }),
@@ -159,6 +162,14 @@ fn record_panic(message: &str) {
     }
 }
 
+#[derive(Clone, Debug)]
+struct OcrRegion {
+    text: String,
+    /// [left, top, right, bottom] in source-image pixels.
+    bounds: [f32; 4],
+    selected: bool,
+}
+
 /// The UI, plus the platform state it can't ask for itself.
 struct AndroidShell {
     app: PhotocraftApp,
@@ -184,6 +195,10 @@ struct AndroidShell {
     ai_job_counter: u64,
     /// Document identity captured when the current AI job was started.
     ai_source_doc_id: Option<(photocraft_doc::DocId, u64)>,
+    /// Document identity and revision captured when Japanese OCR started.
+    ai_ocr_source_doc_id: Option<(photocraft_doc::DocId, u64)>,
+    ai_ocr_size: Option<[u32; 2]>,
+    ai_ocr_regions: Vec<OcrRegion>,
     /// A native AI worker is running; keep polling its event queue without user input.
     ai_busy: bool,
 }
@@ -208,6 +223,65 @@ impl AndroidShell {
         }
     }
 
+    /// Load and validate a private Japanese OCR result. Coordinates are kept in source-image
+    /// pixels and are scaled to the current document only when the user confirms removal.
+    fn accept_ai_ocr_result(&mut self, path: String) {
+        self.ai_busy = false;
+        if !protocol::is_ai_ocr_result_path(&self.root, &path) {
+            self.ai_ocr_source_doc_id = None;
+            self.link.notify(true, "Japanese OCR returned an unexpected result reference.");
+            return;
+        }
+        let parsed = std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|contents| serde_json::from_str::<serde_json::Value>(&contents).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&path);
+        let parsed = match parsed {
+            Ok(value) => value,
+            Err(error) => {
+                self.ai_ocr_source_doc_id = None;
+                self.link.notify(true, format!("Could not read Japanese OCR results: {error}"));
+                return;
+            }
+        };
+        let width = parsed.get("width").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let height = parsed.get("height").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        if width == 0 || height == 0 || width.saturating_mul(height) > 20_000_000 {
+            self.ai_ocr_source_doc_id = None;
+            self.link.notify(true, "Japanese OCR returned invalid image dimensions.");
+            return;
+        }
+        let Some(blocks) = parsed.get("blocks").and_then(serde_json::Value::as_array) else {
+            self.ai_ocr_source_doc_id = None;
+            self.link.notify(true, "Japanese OCR result has no text regions.");
+            return;
+        };
+        if blocks.len() > 2_000 {
+            self.ai_ocr_source_doc_id = None;
+            self.link.notify(true, "Japanese OCR returned too many text regions.");
+            return;
+        }
+        let mut regions = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let text = block.get("text").and_then(serde_json::Value::as_str).unwrap_or_default().trim();
+            let number = |key: &str| block.get(key).and_then(serde_json::Value::as_f64).filter(|n| n.is_finite()).map(|n| n as f32);
+            let (Some(x0), Some(y0), Some(x1), Some(y1)) = (number("x"), number("y"), number("right"), number("bottom")) else { continue };
+            if text.is_empty() || x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            regions.push(OcrRegion { text: text.to_string(), bounds: [x0.max(0.0), y0.max(0.0), x1.min(width as f32), y1.min(height as f32)], selected: true });
+        }
+        if self.ai_ocr_source_doc_id.is_none() {
+            self.link.notify(true, "Japanese OCR source document is no longer available.");
+            return;
+        }
+        self.ai_ocr_size = Some([width as u32, height as u32]);
+        self.ai_ocr_regions = regions;
+        let count = self.ai_ocr_regions.len();
+        self.ai_status_text = format!("Japanese OCR found {count} text region(s). Review the regions before removing text.");
+        self.link.notify(false, self.ai_status_text.clone());
+    }
+
     /// Take in what the activity reported since the last frame: picked files go to the UI's inbox,
     /// failures and notes become notices, and committed keyboard text joins this frame's egui input.
     fn pump(&mut self, raw_input: &mut egui::RawInput) {
@@ -228,6 +302,11 @@ impl AndroidShell {
                 }
                 Some(protocol::Event::File { name, path }) => self.read_picked(name, Source::Copy(path)),
                 Some(protocol::Event::Error { name, message }) => {
+                    if name == "Japanese OCR" {
+                        self.ai_busy = false;
+                        self.ai_ocr_source_doc_id = None;
+                        self.ai_ocr_regions.clear();
+                    }
                     let text = if name.is_empty() { message } else { format!("{name}: {message}") };
                     self.link.notify(true, text);
                 }
@@ -292,6 +371,7 @@ impl AndroidShell {
                     }
                 }
 
+                Some(protocol::Event::AiOcrResult { path }) => self.accept_ai_ocr_result(path),
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {
                     if let Some(key) = android_key(&name) {
