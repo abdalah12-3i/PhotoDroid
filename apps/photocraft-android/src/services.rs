@@ -210,12 +210,15 @@ impl Link {
             return;
         };
         let worker_path = path.clone();
+        let shared_reply = Arc::new(Mutex::new(Some(reply)));
+        let worker_reply = shared_reply.clone();
         let worker = std::thread::Builder::new().name("photodroid-single-open".into()).spawn(move || {
             let bytes = std::fs::File::open(&worker_path).and_then(|mut file| {
                 let size = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
                 crate::intake::read_to_bytes(&mut file, size)
             });
             let _ = std::fs::remove_file(&worker_path);
+            let Some(reply) = locked(&worker_reply).take() else { return };
             match bytes {
                 Ok(bytes) => reply.send(Some(FileDialogAnswer::Contents(name, bytes))),
                 Err(error) => reply.send(Some(FileDialogAnswer::Unavailable(format!("The selected file could not be read: {error}")))),
@@ -223,7 +226,9 @@ impl Link {
         });
         if let Err(error) = worker {
             let _ = std::fs::remove_file(&path);
-            self.notify(true, format!("Could not start the file reader: {error}"));
+            if let Some(reply) = locked(&shared_reply).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("Could not start the file reader: {error}"))));
+            }
         }
     }
 
