@@ -306,7 +306,8 @@ fn locked<T>(queue: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The file dialog service (`Services::file_dialog`). Save As uses the create-document picker;
 /// File › Open uses the multi-file picker and returns its files through the inbox. Single-file
 /// commands (Place, scripts, notes and preset import) use a separate SAF picker whose contents
-/// answer the original asynchronous file-dialog request. Folder selection remains unsupported.
+/// answer the original asynchronous file-dialog request. Folder requests use a bounded SAF tree
+/// copy in app-private cache, then answer with the resulting filesystem path.
 fn file_dialog(link: Link) -> FileDialogFn {
     Box::new(move |request: FileDialogRequest, _parent: Option<&eframe::Frame>, reply: FileDialogReply| match request {
         FileDialogRequest::Save { suggested } => link.start_save_as(reply, &suggested),
