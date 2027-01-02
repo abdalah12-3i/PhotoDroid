@@ -1,7 +1,8 @@
 //! Lightweight, runtime-agnostic AI orchestration primitives.
 //!
 //! This crate does not bundle model weights or select a native inference runtime.
-//! Android runtime integration must be measured on representative devices before enablement.
+//! Android currently provides an optional ONNX Runtime adapter for U²-Netp foreground extraction;
+//! additional AI tasks remain capability-gated until their models and device costs are validated.
 //! The editor remains usable offline when no optional model is installed.
 
 use std::collections::BTreeMap;
