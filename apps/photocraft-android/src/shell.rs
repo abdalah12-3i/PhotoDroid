@@ -613,6 +613,7 @@ impl AndroidShell {
         }
         let sx = canvas.width() as f32 / source_width as f32;
         let sy = canvas.height() as f32 / source_height as f32;
+        let mut first_region = true;
         for (index, region) in regions.iter().enumerate() {
             let pad = ((region[3] - region[1]) * 0.06).max(1.5);
             let x0 = (canvas.x0 as f32 + region[0] * sx - pad * sx).clamp(canvas.x0 as f32, canvas.x1 as f32);
@@ -624,7 +625,7 @@ impl AndroidShell {
             }
             let params = serde_json::json!({
                 "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-                "mode": if index == 0 { "replace" } else { "add" },
+                "mode": if first_region { "replace" } else { "add" },
                 "antiAlias": false,
                 "feather": 0
             });
@@ -632,10 +633,15 @@ impl AndroidShell {
                 self.ai_status_text = format!("Could not select OCR region {}: {error}", index + 1);
                 return;
             }
+            first_region = false;
+        }
+        if first_region {
+            self.ai_status_text = "No valid OCR regions remain inside the canvas.".into();
+            return;
         }
         let command = if content_aware { "edit.contentAwareFill" } else { "edit.fill" };
         let params = if content_aware {
-            serde_json::json!({"sampling":"auto","colorAdaptation":"default"})
+            serde_json::json!({"sampling":"auto","colorAdaptation":"default","rotationAdaptation":"none","scale":false,"mirror":false})
         } else {
             serde_json::json!({"contents":"white"})
         };
