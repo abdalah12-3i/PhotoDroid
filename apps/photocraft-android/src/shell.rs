@@ -114,6 +114,7 @@ pub fn run(app: AndroidApp) {
                 ai_panel_open: true,
                 ai_status_text: "Model status not checked".into(),
                 ai_job_counter: 0,
+                ai_busy: false,
             }))
         }),
     );
@@ -180,6 +181,8 @@ struct AndroidShell {
     ai_panel_open: bool,
     ai_status_text: String,
     ai_job_counter: u64,
+    /// A native AI worker is running; keep polling its event queue without user input.
+    ai_busy: bool,
 }
 
 impl Drop for AndroidShell {
@@ -237,10 +240,12 @@ impl AndroidShell {
                         _ => format!("AI model {id}: {status}"),
                     };
                     let error = status.starts_with("error:");
+                    self.ai_busy = false;
                     self.ai_status_text = message.clone();
                     self.link.notify(error, message);
                 }
                 Some(protocol::Event::AiResult { id, result }) => {
+                    self.ai_busy = false;
                     if id == "error" {
                         self.link.notify(true, format!("AI segmentation failed: {result}"));
                     } else if id == "foreground-mask"
@@ -430,14 +435,27 @@ impl AndroidShell {
                     }
                     if ui.button("Install model").clicked() {
                         match platform::call("ai_model_install", "").and_then(|r| protocol::parse_reply(&r)) {
-                            Ok(_) => self.ai_status_text = "Model download queued…".into(),
-                            Err(error) => self.ai_status_text = format!("Install error: {error}"),
+                            Ok(reply) if reply == "queued" => {
+                                self.ai_busy = true;
+                                self.ai_status_text = "Model download queued…".into();
+                            }
+                            Ok(_) => self.ai_status_text = "Model is already installed.".into(),
+                            Err(error) => {
+                                self.ai_busy = false;
+                                self.ai_status_text = format!("Install error: {error}");
+                            }
                         }
                     }
                     if ui.button("Remove model").clicked() {
                         match platform::call("ai_model_remove", "").and_then(|r| protocol::parse_reply(&r)) {
-                            Ok(_) => self.ai_status_text = "Model removal queued…".into(),
-                            Err(error) => self.ai_status_text = format!("Removal error: {error}"),
+                            Ok(_) => {
+                                self.ai_busy = true;
+                                self.ai_status_text = "Model removal queued…".into();
+                            }
+                            Err(error) => {
+                                self.ai_busy = false;
+                                self.ai_status_text = format!("Removal error: {error}");
+                            }
                         }
                     }
                 });
@@ -469,13 +487,17 @@ impl AndroidShell {
                     }
                     match platform::call("ai_segment", &name).and_then(|r| protocol::parse_reply(&r)) {
                         Ok(_) => {
+                            self.ai_busy = true;
                             self.ai_status_text = if warnings.is_empty() {
                                 "Segmentation running… the mask will open when ready.".into()
                             } else {
                                 "Segmentation running… export used approximations.".into()
                             };
                         }
-                        Err(error) => self.ai_status_text = format!("AI task failed to start: {error}"),
+                        Err(error) => {
+                            self.ai_busy = false;
+                            self.ai_status_text = format!("AI task failed to start: {error}");
+                        }
                     }
                 }
                 ui.weak("The generated mask opens as a separate document for now.");
@@ -503,6 +525,7 @@ impl eframe::App for AndroidShell {
             || self.link.is_keyboard_active()
             || ctx.text_edit_focused()
             || ctx.input(|i| i.pointer.any_down() || i.any_touches())
+            || self.ai_busy
             || self.started.elapsed() < SETTLE_TIME
         {
             ctx.request_repaint_after(POLL_INTERVAL);
