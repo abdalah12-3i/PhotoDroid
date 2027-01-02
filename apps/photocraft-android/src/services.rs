@@ -1,8 +1,10 @@
 //! The platform services the shared UI calls (`photocraft_ui_egui::Services`), for Android.
 //!
-//! Files come in through the system file picker: the activity hands each picked file over (as a
-//! descriptor, or as a copy in app cache) and a reader thread puts its bytes in [`Link::inbox`],
-//! for the UI to open. The UI thread never reads a file itself. Saves go to `Projects` or `Output`
+//! Multi-file Open uses the system picker: the activity hands each picked file over (as a
+//! descriptor, or as a copy in app cache) and a reader thread puts its bytes in [`Link::inbox`]
+//! for the UI to open. Single-file commands hold their asynchronous dialog reply until the
+//! selected file has been read on a worker. The UI thread never reads a file itself. Saves go to
+//! `Projects` or `Output`
 //! inside `Download/PhotoDroid` through MediaStore (see `PhotoCraftActivity.save`). Preferences, crash recovery and brush
 //! presets live in app-private storage. Anything that needs a desktop facility is left `None`, so
 //! the UI hides or skips it, as it does on the web.
