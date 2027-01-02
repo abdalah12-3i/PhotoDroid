@@ -88,6 +88,7 @@ public class PhotoCraftActivity extends NativeActivity {
     private static final int REQUEST_USER_TREE = 0x5044;
     private static final int REQUEST_SAVE_AS = 0x5045;
     private static final int REQUEST_OPEN_SINGLE = 0x5046;
+    private static final int REQUEST_OPEN_FOLDER = 0x5047;
     private static final String EXPORT_FOLDER = UserFolders.root(Environment.DIRECTORY_DOWNLOADS);
     private static final String PROJECT_FOLDER = EXPORT_FOLDER + "/Projects";
     private static final String OUTPUT_FOLDER = EXPORT_FOLDER + "/Output";
@@ -511,6 +512,9 @@ public class PhotoCraftActivity extends NativeActivity {
                 case "open_single":
                     launchOpenSingle(argument);
                     return ok("queued");
+                case "open_folder":
+                    launchOpenFolder();
+                    return ok("queued");
                 case "save_as":
                     launchSaveAs(argument);
                     return ok("");
@@ -701,6 +705,20 @@ public class PhotoCraftActivity extends NativeActivity {
         });
     }
 
+    /** Ask Android's Storage Access Framework for a directory tree. */
+    @SuppressWarnings("deprecation")
+    private void launchOpenFolder() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivityForResult(intent, REQUEST_OPEN_FOLDER);
+            } catch (RuntimeException e) {
+                events.add(join("error", "Folder picker", "No folder picker is available: " + describe(e)));
+            }
+        });
+    }
+
     /** The name suggested to the Save As picker, used if the provider reports none. */
     private volatile String pendingSaveName = "";
 
@@ -867,6 +885,10 @@ public class PhotoCraftActivity extends NativeActivity {
             onOpenSingleResult(resultCode, data);
             return;
         }
+        if (requestCode == REQUEST_OPEN_FOLDER) {
+            onOpenFolderResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_OPEN) {
             return;
         }
@@ -886,6 +908,113 @@ public class PhotoCraftActivity extends NativeActivity {
             }
             events.add("done");
         });
+    }
+
+    private void onOpenFolderResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            events.add("folder_done");
+            return;
+        }
+        if (data == null || data.getData() == null) {
+            events.add(join("error", "Folder picker", "The picker returned no folder"));
+            return;
+        }
+        Uri tree = data.getData();
+        try {
+            io.execute(() -> {
+                File root = new File(getCacheDir(), "folder-open-" + copies.incrementAndGet());
+                try {
+                    if (!root.mkdirs()) throw new IOException("Could not create folder staging");
+                    int[] entries = {0};
+                    long[] bytes = {0L};
+                    copyTreeChildren(tree, DocumentsContract.getTreeDocumentId(tree), root, 0, entries, bytes);
+                    if (entries[0] == 0) throw new IOException("The selected folder contains no files");
+                    events.add(join("folder", "", root.getAbsolutePath()));
+                } catch (Exception e) {
+                    deleteTree(root);
+                    events.add(join("error", "Folder picker", describe(e)));
+                }
+            });
+        } catch (RuntimeException e) {
+            events.add(join("error", "Folder picker", "Could not start folder import: " + describe(e)));
+        }
+    }
+
+    /** Materialize a bounded SAF tree so the native engine can consume a normal filesystem path. */
+    private void copyTreeChildren(Uri tree, String parentId, File target, int depth,
+                                  int[] entries, long[] totalBytes) throws IOException {
+        final int maxEntries = 5000;
+        final long maxBytes = 512L * 1024L * 1024L;
+        if (depth > 24) throw new IOException("The selected folder is nested too deeply");
+        if (++entries[0] > maxEntries) throw new IOException("The selected folder contains too many entries");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
+        String[] columns = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
+        };
+        List<String[]> items = new ArrayList<>();
+        try (Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IOException("The selected folder could not be listed");
+            while (cursor.moveToNext()) {
+                items.add(new String[] {
+                        cursor.getString(0),
+                        cursor.getString(1),
+                        cursor.getString(2),
+                        cursor.isNull(3) ? "-1" : cursor.getString(3)
+                });
+                if (items.size() + entries[0] > maxEntries) {
+                    throw new IOException("The selected folder contains too many entries");
+                }
+            }
+        }
+        for (String[] item : items) {
+            String id = item[0];
+            String name = fileName(item[1] == null ? "" : item[1]);
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) name = "item-" + entries[0];
+            File child = new File(target, name);
+            if (!child.getCanonicalPath().startsWith(target.getCanonicalPath() + File.separator)) {
+                throw new IOException("Unsafe folder entry name");
+            }
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(item[2])) {
+                int suffix = 1;
+                while (child.exists()) child = new File(target, name + "-" + suffix++);
+                if (!child.mkdirs()) throw new IOException("Could not create a subfolder");
+                copyTreeChildren(tree, id, child, depth + 1, entries, totalBytes);
+            } else {
+                long announced = -1;
+                try { announced = Long.parseLong(item[3]); } catch (NumberFormatException ignored) {}
+                if (announced > maxBytes || (announced >= 0 && totalBytes[0] + announced > maxBytes)) {
+                    throw new IOException("The selected folder exceeds the 512 MiB import limit");
+                }
+                int suffix = 1;
+                while (child.exists()) child = new File(target, name + "-" + suffix++);
+                Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                try (InputStream input = getContentResolver().openInputStream(document)) {
+                    if (input == null) throw new IOException("Could not read " + name);
+                    try (OutputStream output = new FileOutputStream(child)) {
+                        totalBytes[0] += copyBounded(input, output, maxBytes - totalBytes[0]);
+                    }
+                } catch (Exception e) {
+                    if (child.exists()) child.delete();
+                    throw new IOException("Could not copy " + name + ": " + describe(e), e);
+                }
+                entries[0]++;
+            }
+        }
+    }
+
+    private static long copyBounded(InputStream input, OutputStream output, long remaining) throws IOException {
+        byte[] buffer = new byte[1 << 16];
+        long copied = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            copied += read;
+            if (copied > remaining) throw new IOException("The selected folder exceeds the 512 MiB import limit");
+            output.write(buffer, 0, read);
+        }
+        return copied;
     }
 
     private void onOpenSingleResult(int resultCode, Intent data) {
