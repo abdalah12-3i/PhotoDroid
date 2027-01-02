@@ -3074,7 +3074,8 @@ mod tests {
                 .collect()
         });
         buttons.sort_by(|a, b| a.left().total_cmp(&b.left()));
-        let at = buttons[index].center();
+        // The All Tools button is the first 44-point click target; tool-slot IDs start after it.
+        let at = buttons[index + 1].center();
         let pointer = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         // Press and hold the Lasso slot (with slight thumb drift inside the button), then lift.
         step(&mut app, 1.0, vec![egui::Event::PointerMoved(at), pointer(at, true)]);
