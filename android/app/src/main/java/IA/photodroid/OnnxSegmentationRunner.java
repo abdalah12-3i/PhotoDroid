@@ -98,12 +98,13 @@ final class OnnxSegmentationRunner {
         }
         android.graphics.Bitmap source = android.graphics.BitmapFactory.decodeFile(inputFile.getAbsolutePath());
         if (source == null) throw new IllegalArgumentException("Could not decode the AI input image");
+        android.graphics.Bitmap foreground = null;
         try {
             byte[] lowResolution = createForegroundMask(modelPath, source);
             // Apply the soft saliency mask row-by-row. Interpolate directly from the 320px
             // model output instead of allocating a second full-resolution mask bitmap; on a
             // 12MP image that saves roughly another 48 MiB of peak heap.
-            android.graphics.Bitmap foreground = android.graphics.Bitmap.createBitmap(
+            foreground = android.graphics.Bitmap.createBitmap(
                     width, height, android.graphics.Bitmap.Config.ARGB_8888);
             int[] sourceRow = new int[width];
             int[] x0 = new int[width];
@@ -140,7 +141,6 @@ final class OnnxSegmentationRunner {
 
             java.io.File parent = outputFile.getParentFile();
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
-                foreground.recycle();
                 throw new java.io.IOException("Could not create AI output folder");
             }
             java.io.File partial = new java.io.File(outputFile.getAbsolutePath() + ".part");
@@ -150,8 +150,6 @@ final class OnnxSegmentationRunner {
                 }
                 stream.flush();
                 stream.getFD().sync();
-            } finally {
-                foreground.recycle();
             }
             if (outputFile.exists() && !outputFile.delete()) {
                 partial.delete();
@@ -162,6 +160,7 @@ final class OnnxSegmentationRunner {
                 throw new java.io.IOException("Could not finalize the AI mask");
             }
         } finally {
+            if (foreground != null && !foreground.isRecycled()) foreground.recycle();
             source.recycle();
         }
     }
