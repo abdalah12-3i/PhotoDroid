@@ -58,7 +58,7 @@ pub enum Event {
     SaveAs { name: String, uri: String },
     /// A user-requested AI model install/removal completed or failed.
     AiModel { id: String, status: String },
-    /// A completed Android AI segmentation job; path points to an app-private PNG mask.
+    /// A completed Android AI segmentation job; path points to an app-private transparent foreground PNG.
     AiResult { id: String, result: String },
 }
 
@@ -207,10 +207,10 @@ mod tests {
             Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "error: checksum mismatch".into() })
         );
         assert_eq!(
-            parse_event(&join_fields(&["ai_result", "foreground-mask", "/data/user/0/app/files/ai-results/job-mask.png"])),
+            parse_event(&join_fields(&["ai_result", "foreground-cutout", "/data/user/0/app/files/ai-results/job-foreground.png"])),
             Some(Event::AiResult {
-                id: "foreground-mask".into(),
-                result: "/data/user/0/app/files/ai-results/job-mask.png".into()
+                id: "foreground-cutout".into(),
+                result: "/data/user/0/app/files/ai-results/job-foreground.png".into()
             })
         );
         assert_eq!(

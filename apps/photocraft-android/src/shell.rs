@@ -249,7 +249,7 @@ impl AndroidShell {
                     if id == "error" {
                         self.link.notify(true, format!("AI segmentation failed: {result}"));
                     } else if id == "foreground-cutout"
-                        && result.ends_with("-foreground.png")
+                        && result.ends_with("-mask.png")
                         && result.contains("/ai-results/")
                     {
                         self.ai_status_text = "Transparent foreground ready; opening it as a new document.".into();
