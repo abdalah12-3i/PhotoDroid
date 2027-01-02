@@ -39,6 +39,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.MimeTypeMap;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -83,6 +84,7 @@ public class PhotoCraftActivity extends NativeActivity {
     private static final int REQUEST_OPEN = 0x5043;
     private static final int REQUEST_USER_TREE = 0x5044;
     private static final int REQUEST_SAVE_AS = 0x5045;
+    private static final int REQUEST_OPEN_SINGLE = 0x5046;
     private static final String EXPORT_FOLDER = UserFolders.root(Environment.DIRECTORY_DOWNLOADS);
     private static final String PROJECT_FOLDER = EXPORT_FOLDER + "/Projects";
     private static final String OUTPUT_FOLDER = EXPORT_FOLDER + "/Output";
@@ -503,6 +505,9 @@ public class PhotoCraftActivity extends NativeActivity {
                 case "open":
                     launchOpen();
                     return ok("");
+                case "open_single":
+                    launchOpenSingle(argument);
+                    return ok("queued");
                 case "save_as":
                     launchSaveAs(argument);
                     return ok("");
@@ -629,6 +634,34 @@ public class PhotoCraftActivity extends NativeActivity {
             } catch (RuntimeException e) {
                 events.add(join("error", "", "No file picker is available: " + describe(e)));
                 events.add("done");
+            }
+        });
+    }
+
+    /** Open the system picker for one file read by a command such as Place or Import. */
+    @SuppressWarnings("deprecation")
+    private void launchOpenSingle(String argument) {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            List<String> mimeTypes = new ArrayList<>();
+            if (argument != null && !argument.isEmpty()) {
+                for (String extension : argument.split(",")) {
+                    String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(Locale.ROOT));
+                    if (mime != null && !mimeTypes.contains(mime)) mimeTypes.add(mime);
+                }
+            }
+            if (mimeTypes.size() == 1) {
+                intent.setType(mimeTypes.get(0));
+            } else {
+                intent.setType("*/*");
+                if (!mimeTypes.isEmpty()) intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+            }
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+            try {
+                startActivityForResult(intent, REQUEST_OPEN_SINGLE);
+            } catch (RuntimeException e) {
+                events.add(join("single_error", "", "No file picker is available: " + describe(e)));
             }
         });
     }
@@ -795,6 +828,10 @@ public class PhotoCraftActivity extends NativeActivity {
             onSaveAsResult(resultCode, data);
             return;
         }
+        if (requestCode == REQUEST_OPEN_SINGLE) {
+            onOpenSingleResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_OPEN) {
             return;
         }
@@ -814,6 +851,46 @@ public class PhotoCraftActivity extends NativeActivity {
             }
             events.add("done");
         });
+    }
+
+    private void onOpenSingleResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            events.add("single_done");
+            return;
+        }
+        if (data == null || data.getData() == null) {
+            events.add(join("single_error", "", "The picker returned no file"));
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            io.execute(() -> importSinglePicked(uri));
+        } catch (RuntimeException e) {
+            events.add(join("single_error", "", "Could not start reading the selected file: " + describe(e)));
+        }
+    }
+
+    /** Copy one SAF document to private cache so Rust can answer its asynchronous file dialog. */
+    private void importSinglePicked(Uri uri) {
+        ContentResolver resolver = getContentResolver();
+        String name = displayName(resolver, uri);
+        File dir = new File(getCacheDir(), "single-open");
+        File target = new File(dir, Long.toString(copies.incrementAndGet()));
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new IOException("could not create the file cache");
+            }
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) throw new IOException("the selected file could not be opened");
+                try (OutputStream out = new FileOutputStream(target)) {
+                    copy(in, out);
+                }
+            }
+            events.add(join("single_file", name, target.getAbsolutePath()));
+        } catch (Exception e) {
+            if (target.exists()) target.delete();
+            events.add(join("single_error", name, describe(e)));
+        }
     }
 
     /**
