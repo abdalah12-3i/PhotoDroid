@@ -72,6 +72,8 @@ pub enum Event {
     AiResult { id: String, result: String },
     /// A completed on-device Japanese OCR job; path points to a private JSON result file.
     AiOcrResult { path: String },
+    /// A completed Real-ESRGAN x2 job; path points to an app-private upscaled PNG.
+    AiUpscaleResult { path: String },
 }
 
 /// Accept only a generated foreground PNG directly inside this app's private AI result folder.
@@ -80,6 +82,14 @@ pub fn is_ai_result_path(root: &std::path::Path, path: &str) -> bool {
     let expected_parent = root.join("ai-results");
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
     path.parent() == Some(expected_parent.as_path()) && name.ends_with("-foreground.png")
+}
+
+/// Accept only a generated x2 PNG directly inside the app-private AI result folder.
+pub fn is_ai_upscale_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-upscaled.png")
 }
 
 /// Accept only a generated OCR JSON file directly inside the app-private AI result folder.
@@ -130,6 +140,7 @@ pub fn parse_event(line: &str) -> Option<Event> {
         "ai_model" if !name.is_empty() && !rest.is_empty() => Some(Event::AiModel { id: name, status: rest }),
         "ai_result" if !name.is_empty() && !rest.is_empty() => Some(Event::AiResult { id: name, result: rest }),
         "ai_ocr_result" if !rest.is_empty() => Some(Event::AiOcrResult { path: rest }),
+        "ai_upscale_result" if !rest.is_empty() => Some(Event::AiUpscaleResult { path: rest }),
         _ => None,
     }
 }
@@ -282,6 +293,14 @@ mod tests {
         assert_eq!(parse_event(&join_fields(&["kbd", "", "InputConnection.commitText"])), Some(Event::KeyboardStatus("InputConnection.commitText".into())));
         assert_eq!(parse_event(""), None);
         assert_eq!(parse_event(&join_fields(&["surprise", "x"])), None);
+    }
+
+    #[test]
+    fn ai_upscale_result_paths_are_confined_to_the_private_results_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_upscale_result_path(root, "/data/user/0/app/files/ai-results/job-upscaled.png"));
+        assert!(!is_ai_upscale_result_path(root, "/data/user/0/app/files/ai-results/../job-upscaled.png"));
+        assert!(!is_ai_upscale_result_path(root, "/data/user/0/app/cache/job-upscaled.png"));
     }
 
     #[test]
