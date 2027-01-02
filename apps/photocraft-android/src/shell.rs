@@ -347,29 +347,34 @@ impl AndroidShell {
                         self.ai_source_doc_id = None;
                         self.ai_status_text = format!("AI segmentation failed: {result}");
                         self.link.notify(true, self.ai_status_text.clone());
-                    } else if id == "foreground-cutout" && protocol::is_ai_result_path(&self.root, &result)
-                    {
-                        let source_is_active = self.ai_source_doc_id.take().is_some_and(|source_id| {
-                            self.app.session.active().is_some_and(|state| state.doc.id == source_id.0 && state.revision == source_id.1)
+                    } else if id == "foreground-cutout" && protocol::is_ai_result_path(&self.root, &result) {
+                        let source_is_active = self.ai_source_doc_id.take().is_some_and(|(doc_id, revision)| {
+                            self.app.session.active().is_some_and(|state| state.doc.id == doc_id && state.revision == revision)
                         });
                         if !source_is_active {
-                            self.ai_status_text = "Source document changed or is no longer active; opening the result separately.".into();
-                            self.link.notify(false, self.ai_status_text.clone());
-                            self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                            let _ = std::fs::remove_file(&result);
+                            self.ai_status_text = "The source document changed while AI was running; the cutout was discarded.".into();
+                            self.link.notify(true, self.ai_status_text.clone());
                         } else {
-                            match self.app.run(
-                                "file.placeEmbedded",
-                                serde_json::json!({"path": result}),
-                            ) {
+                            let placement = std::fs::read(&result)
+                                .map_err(|error| error.to_string())
+                                .and_then(|bytes| photocraft_engine::file_cmds::place_bytes(
+                                    &mut self.app.session,
+                                    "AI foreground.png",
+                                    bytes,
+                                    None,
+                                    &serde_json::json!({"fit": false, "smartObject": false, "frame": false}),
+                                ).map_err(|error| error.to_string()));
+                            let _ = std::fs::remove_file(&result);
+                            match placement {
                                 Ok(_) => {
-                                    self.ai_status_text = "Foreground extracted; layer placement is queued.".into();
-                                    self.link.notify(false, "AI foreground placement was queued.");
+                                    self.app.sync_views();
+                                    self.ai_status_text = "Transparent foreground added as an editable pixel layer.".into();
+                                    self.link.notify(false, self.ai_status_text.clone());
                                 }
                                 Err(error) => {
-                                    self.ai_status_text = format!("Could not place AI result as a layer: {error}");
+                                    self.ai_status_text = format!("Could not add the AI foreground layer: {error}");
                                     self.link.notify(true, self.ai_status_text.clone());
-                                    // Preserve access to the result if placement is refused.
-                                    self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
                                 }
                             }
                         }
