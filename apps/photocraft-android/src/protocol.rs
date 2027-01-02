@@ -62,6 +62,13 @@ pub enum Event {
     AiResult { id: String, result: String },
 }
 
+/// Accept only a generated foreground PNG directly inside this app's private AI result folder.
+pub fn is_ai_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    path.parent() == Some(root.join("ai-results").as_path())
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with("-foreground.png"))
+}
+
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
 pub fn parse_event(line: &str) -> Option<Event> {
     let mut fields = line.splitn(3, SEP);
@@ -239,6 +246,16 @@ mod tests {
         // Only the first two separators split; the rest of the message stays whole.
         let line = join_fields(&["error", "a.psd", "one"]) + &SEP.to_string() + "two";
         assert_eq!(parse_event(&line), Some(Event::Error { name: "a.psd".into(), message: format!("one{}two", SEP) }));
+    }
+
+    #[test]
+    fn ai_result_paths_are_confined_to_the_private_result_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_result_path(root, "/data/user/0/app/files/ai-results/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-inputs/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-results/../job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/tmp/ai-results/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-results/job-1.png"));
     }
 
     #[test]
