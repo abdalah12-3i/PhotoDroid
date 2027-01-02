@@ -581,6 +581,8 @@ public class PhotoCraftActivity extends NativeActivity {
                                         AiModelStore.modelFile(this).getAbsolutePath(), input, output);
                             }
                             events.add(join("ai_result", "foreground-cutout", output.getAbsolutePath()));
+                        } catch (OutOfMemoryError e) {
+                            events.add(join("ai_result", "error", "Not enough memory for this image; try a smaller image."));
                         } catch (Exception e) {
                             events.add(join("ai_result", "error", describe(e)));
                         } finally {
