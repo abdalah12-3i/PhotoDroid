@@ -61,6 +61,8 @@ Real-ESRGAN is computationally expensive on CPU-only phones and may invent or al
 | Runtime | Google ML Kit Japanese Text Recognition |
 | Android artifact | `com.google.mlkit:text-recognition-japanese:16.0.1` |
 | Inference | On-device; no image upload |
+| Model delivery | Bundled with the APK by the Google ML Kit artifact (about 4 MB per script/architecture) |
+| Terms | Google ML Kit Terms of Service: https://developers.google.com/ml-kit/terms |
 | Output | Recognized text blocks and pixel bounding boxes |
 
 The Android adapter exports the active document, runs Japanese OCR locally, and returns bounded text regions. The UI lets the user review and uncheck false positives such as sound effects. Removal creates a separate editable layer:
