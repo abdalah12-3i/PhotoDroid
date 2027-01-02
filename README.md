@@ -185,8 +185,8 @@ also produces such a file, so it is not proof of a crash.
 
 ## Known limitations
 
-- Placing files (Place Embedded/Linked), scripts, presets import and notes import need a
-  synchronous file picker, which Android doesn't have. They show a message and do nothing.
+- Folder selection is not supported on Android yet. Single-file commands such as Place Embedded/Linked,
+  scripts, notes import and preset import use the asynchronous Storage Access Framework picker.
 - Ordinary Save does not ask for a destination; use Save As to choose one. A document opened from
   elsewhere is not automatically written back to its original location.
 - Clipboard images, the stylus tilt and eraser (touch force only), and the displays' colour profiles

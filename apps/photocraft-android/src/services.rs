@@ -257,11 +257,10 @@ fn locked<T>(queue: &Mutex<T>) -> MutexGuard<'_, T> {
     queue.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The file dialog service (`Services::file_dialog`). Save has no dialog: the suggested name is
-/// used, in Projects or Output under Download/PhotoDroid. File › Open starts the system picker, and the files it picks come
-/// back through the inbox to be opened there, so the dialog is answered as cancelled at once. A
-/// command that reads one file (place, scripts, presets, notes) would otherwise open it as a new
-/// document, so it gets a message instead and is cancelled.
+/// The file dialog service (`Services::file_dialog`). Save As uses the create-document picker;
+/// File › Open uses the multi-file picker and returns its files through the inbox. Single-file
+/// commands (Place, scripts, notes and preset import) use a separate SAF picker whose contents
+/// answer the original asynchronous file-dialog request. Folder selection remains unsupported.
 fn file_dialog(link: Link) -> FileDialogFn {
     Box::new(move |request: FileDialogRequest, _parent: Option<&eframe::Frame>, reply: FileDialogReply| match request {
         FileDialogRequest::Save { suggested } => link.start_save_as(reply, &suggested),
