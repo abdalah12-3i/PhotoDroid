@@ -534,9 +534,9 @@ fn thumbnail_hit(ctx: &egui::Context, row: Rect, thumb: Rect, pos: Pos2) -> bool
     thumb.expand(2.0).contains(pos) || (crate::mobile::touch_screen(ctx) && Rect::from_x_y_ranges(thumb.x_range(), row.y_range()).contains(pos))
 }
 
-/// Accept two valid phone taps on the same row target within half a second. Touch end
-/// positions are used rather than PointerState::interact_pos: egui-winit may emit PointerGone
-/// in the same frame as Touch::End, which clears the emulated pointer before this handler runs.
+/// Accept two valid phone taps on the same row target within half a second. Touch starts and
+/// ends usually arrive in separate frames, so preserve the press position until Touch::End. The
+/// end coordinate is used instead of PointerState::interact_pos because PointerGone clears it.
 fn phone_row_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>, name_rect: Option<Rect>) -> Option<Pos2> {
     if !crate::mobile::touch_screen(ctx) || rc.ts <= 0.0 || rc.l.frame.is_some() {
         return None;
@@ -545,6 +545,7 @@ fn phone_row_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>, name_rect: Option<
         return None;
     }
     let key = egui::Id::new(("phone-row-tap", rc.doc.id.0, rc.l.id.0));
+    let pending_key = key.with("pending");
     let (time, start, end, cancelled, modified) = ctx.input(|i| {
         let start = i.events.iter().find_map(|e| match e {
             egui::Event::Touch { phase: egui::TouchPhase::Start, pos, .. } => Some(*pos),
@@ -557,12 +558,26 @@ fn phone_row_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>, name_rect: Option<
         (i.time, start, end, i.events.iter().any(|e| matches!(e, egui::Event::Touch { phase: egui::TouchPhase::Cancel, .. })), i.modifiers != egui::Modifiers::NONE)
     });
     if cancelled || modified {
+        ctx.data_mut(|d| {
+            d.remove::<(f64, Pos2)>(pending_key);
+            d.remove::<(f64, u8)>(key);
+        });
+        return None;
+    }
+    if let Some(start) = start {
+        ctx.data_mut(|d| d.insert_temp(pending_key, (time, start)));
+    }
+    let Some(end) = end else {
+        return None;
+    };
+    let Some((_, start)) = ctx.data(|d| d.get_temp::<(f64, Pos2)>(pending_key)) else {
+        return None;
+    };
+    ctx.data_mut(|d| d.remove::<(f64, Pos2)>(pending_key));
+    if !rc.resp.clicked() {
         ctx.data_mut(|d| d.remove::<(f64, u8)>(key));
         return None;
     }
-    let (Some(start), Some(end)) = (start, end) else {
-        return None;
-    };
     let target = |p: Pos2| -> Option<u8> {
         if !rc.rect.contains(p) {
             return None;
@@ -586,7 +601,9 @@ fn phone_row_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>, name_rect: Option<
         return None;
     };
     let previous = ctx.data(|d| d.get_temp::<(f64, u8)>(key));
-    let double = previous.is_some_and(|(t, previous_target)| previous_target == target_id && time >= t && time - t < 0.5);
+    let double = previous.is_some_and(|(previous_time, previous_target)| {
+        previous_target == target_id && time >= previous_time && time - previous_time < 0.5
+    });
     ctx.data_mut(|d| {
         if double {
             d.remove::<(f64, u8)>(key);
