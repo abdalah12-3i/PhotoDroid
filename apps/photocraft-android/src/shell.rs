@@ -183,7 +183,7 @@ struct AndroidShell {
     ai_status_text: String,
     ai_job_counter: u64,
     /// Document identity captured when the current AI job was started.
-    ai_source_doc_id: Option<photocraft_doc::DocId>,
+    ai_source_doc_id: Option<(photocraft_doc::DocId, u64)>,
     /// A native AI worker is running; keep polling its event queue without user input.
     ai_busy: bool,
 }
@@ -258,10 +258,10 @@ impl AndroidShell {
                         && protocol::is_ai_result_path(&self.root, &result)
                     {
                         let source_is_active = self.ai_source_doc_id.take().is_some_and(|source_id| {
-                            self.app.session.active().is_some_and(|state| state.doc.id == source_id)
+                            self.app.session.active().is_some_and(|state| state.doc.id == source_id.0 && state.revision == source_id.1)
                         });
                         if !source_is_active {
-                            self.ai_status_text = "Source document is no longer active; opening the result separately.".into();
+                            self.ai_status_text = "Source document changed or is no longer active; opening the result separately.".into();
                             self.link.notify(false, self.ai_status_text.clone());
                             self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
                         } else {
@@ -513,7 +513,7 @@ impl AndroidShell {
                         self.ai_status_text = format!("Could not stage image: {error}");
                         return;
                     }
-                    self.ai_source_doc_id = Some(state.doc.id);
+                    self.ai_source_doc_id = Some((state.doc.id, state.revision));
                     match platform::call("ai_segment", &name).and_then(|r| protocol::parse_reply(&r)) {
                         Ok(_) => {
                             self.ai_busy = true;
