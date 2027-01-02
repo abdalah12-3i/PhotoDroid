@@ -649,6 +649,33 @@ impl AndroidShell {
         }
     }
 
+    /// Use the engine's memory-guarded Preserve Details resampler for a non-neural 2×
+    /// enlargement. The UI labels it honestly: it is high-quality interpolation, not AI SR.
+    fn upscale_active_document(&mut self) {
+        let Some(state) = self.app.session.active() else {
+            self.ai_status_text = "Open an image before upscaling.".into();
+            return;
+        };
+        let bounds = state.doc.bounds();
+        let Some(width) = bounds.width().checked_mul(2) else {
+            self.ai_status_text = "The 2× width would overflow.".into();
+            return;
+        };
+        let Some(height) = bounds.height().checked_mul(2) else {
+            self.ai_status_text = "The 2× height would overflow.".into();
+            return;
+        };
+        match self.app.run("image.imageSize", serde_json::json!({
+            "width": width,
+            "height": height,
+            "units": "px",
+            "resample": "preserveDetails"
+        })) {
+            Ok(_) => self.ai_status_text = format!("Upscaled to {width} × {height} px with Preserve Details resampling (non-neural)."),
+            Err(error) => self.ai_status_text = format!("Upscale refused: {error}"),
+        }
+    }
+
     /// Android-only entry point for the on-device AI tools.
     fn ai_panel(&mut self, ctx: &egui::Context) {
         if !self.ai_panel_open {
@@ -725,6 +752,11 @@ impl AndroidShell {
                     });
                     ui.weak("Review the regions first. Sound effects and artwork may also be detected; uncheck anything to keep.");
                 }
+                ui.separator();
+                if ui.add_enabled(!self.ai_busy, egui::Button::new("Upscale 2× · Preserve Details")).clicked() {
+                    self.upscale_active_document();
+                }
+                ui.weak("2× uses the editor's Preserve Details resampler; it is not a neural super-resolution model.");
                 ui.separator();
                 if ui.add_enabled(!self.ai_busy, egui::Button::new("Extract foreground from active document")).clicked() {
                     let Some(state) = self.app.session.active() else {
