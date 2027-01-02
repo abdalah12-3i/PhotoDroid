@@ -64,15 +64,19 @@ final class OnnxSegmentationRunner {
                 float min = Float.POSITIVE_INFINITY;
                 float max = Float.NEGATIVE_INFINITY;
                 for (int i = 0; i < PIXELS; i++) {
+                    if (!Float.isFinite(values[i])) continue;
                     min = Math.min(min, values[i]);
                     max = Math.max(max, values[i]);
                 }
-                // U2-Net saliency outputs may be logits or probabilities depending on export.
-                boolean logits = min < 0.0f || max > 1.0f;
+                if (!Float.isFinite(min) || !Float.isFinite(max)) {
+                    throw new IllegalStateException("The segmentation model returned no finite saliency values");
+                }
+                // The pinned U2-Netp model card specifies min-max normalization of the fused
+                // saliency output before it is expanded to the source image's alpha channel.
+                float range = max - min;
                 for (int i = 0; i < PIXELS; i++) {
-                    float value = values[i];
-                    if (!Float.isFinite(value)) value = 0.0f;
-                    if (logits) value = (float) (1.0 / (1.0 + Math.exp(-value)));
+                    float value = Float.isFinite(values[i]) ? values[i] : min;
+                    value = range > 1.0e-8f ? (value - min) / range : 0.0f;
                     value = Math.max(0.0f, Math.min(1.0f, value));
                     mask[i] = (byte) Math.round(value * 255.0f);
                 }
