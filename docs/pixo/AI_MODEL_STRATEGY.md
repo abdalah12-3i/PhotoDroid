@@ -122,3 +122,21 @@ The next implementation milestone is a small, isolated Android inference adapter
 - run on both supported Android ABIs and be measured on a low-memory ARM32-class device before enabling the UI.
 
 Do not expose a working AI button until these conditions and the actual inference tests pass.
+
+## Android integration checkpoint — 2027-01-02
+
+The Android branch now contains:
+- ONNX Runtime CPU inference for U²-Netp with checksum-verified opt-in installation and editable foreground-layer insertion.
+- Japanese ML Kit OCR with reviewed text-region proposals and non-destructive white-out / Content-Aware Fill layers.
+- Optional Real-ESRGAN x2plus ONNX package with SHA-256 verification, 64px tiled CPU inference, overlap-aware writes and a 2 MP input limit. Upscaled output opens as a separate document.
+- SAF folder staging with depth, entry-count and total-byte limits.
+- Android Place Linked staging in app-private cache; exporting a layered PSD/PSB embeds linked bytes by default.
+
+These are source integrations, not release certification. The following remain mandatory and must not be inferred from code review:
+- Successful ARM64 and ARM32 Android builds and all Rust/UI tests.
+- Real device inference for U²-Netp, Japanese OCR and Real-ESRGAN x2plus.
+- Peak memory, thermal and latency measurements on the minimum supported device.
+- OCR quality checks on vertical manga text, SFX and screentones.
+- Real-ESRGAN seam/line-art review and cancellation/low-storage tests.
+
+The Real-ESRGAN package is large and CPU-intensive. It is optional, user-installed and capped at 2 MP input. The Preserve Details resize button remains a separate non-neural fallback. Neither method should be described as lossless.

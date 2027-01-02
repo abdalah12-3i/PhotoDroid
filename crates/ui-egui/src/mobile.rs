@@ -155,6 +155,11 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             )
         });
     }
+    // Bottom chrome panels are flush and fixed-height. Default vertical item spacing inserts
+    // gaps between them, so hiding the strips would not free exactly their declared heights and
+    // the sheet's top edge would drift during the transition.
+    let previous_item_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     // Bottom panels stack upwards in the order they are added: the virtual keyboard (when it is on)
     // sits at the foot of the screen, the tool strip above it, the options above that, and the sheet
     // above those. The keys are drawn again above a dialog or the menu, which dim the screen.
@@ -175,6 +180,7 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if !side {
         sheet(app, ui, tools_hidden);
     }
+    ui.spacing_mut().item_spacing.y = previous_item_spacing_y;
     top_bar(app, ui);
     if side {
         sheet(app, ui, tools_hidden);
@@ -3074,7 +3080,8 @@ mod tests {
                 .collect()
         });
         buttons.sort_by(|a, b| a.left().total_cmp(&b.left()));
-        let at = buttons[index].center();
+        // The All Tools button is the first 44-point click target; tool-slot IDs start after it.
+        let at = buttons[index + 1].center();
         let pointer = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         // Press and hold the Lasso slot (with slight thumb drift inside the button), then lift.
         step(&mut app, 1.0, vec![egui::Event::PointerMoved(at), pointer(at, true)]);

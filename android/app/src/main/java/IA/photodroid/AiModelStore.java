@@ -34,10 +34,26 @@ final class AiModelStore {
 
     static boolean isInstalled(Context context) {
         File model = modelFile(context);
-        return model.isFile() && model.length() == MODEL_BYTES;
+        if (!model.isFile() || model.length() != MODEL_BYTES) return false;
+        try {
+            return MODEL_SHA256.equals(sha256(model));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
-    static File install(Context context) throws IOException {
+    static synchronized boolean remove(Context context) throws IOException {
+        File model = modelFile(context);
+        File partial = new File(model.getParentFile(), model.getName() + ".part");
+        boolean removed = !model.exists() || model.delete();
+        boolean partialRemoved = !partial.exists() || partial.delete();
+        if (!removed || !partialRemoved) {
+            throw new IOException("Could not remove the stored AI model");
+        }
+        return true;
+    }
+
+    static synchronized File install(Context context) throws IOException {
         File target = modelFile(context);
         File parent = target.getParentFile();
         if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {

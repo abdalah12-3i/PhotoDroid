@@ -1,8 +1,10 @@
 //! The platform services the shared UI calls (`photocraft_ui_egui::Services`), for Android.
 //!
-//! Files come in through the system file picker: the activity hands each picked file over (as a
-//! descriptor, or as a copy in app cache) and a reader thread puts its bytes in [`Link::inbox`],
-//! for the UI to open. The UI thread never reads a file itself. Saves go to `Projects` or `Output`
+//! Multi-file Open uses the system picker: the activity hands each picked file over (as a
+//! descriptor, or as a copy in app cache) and a reader thread puts its bytes in [`Link::inbox`]
+//! for the UI to open. Single-file commands hold their asynchronous dialog reply until the
+//! selected file has been read on a worker. The UI thread never reads a file itself. Saves go to
+//! `Projects` or `Output`
 //! inside `Download/PhotoDroid` through MediaStore (see `PhotoCraftActivity.save`). Preferences, crash recovery and brush
 //! presets live in app-private storage. Anything that needs a desktop facility is left `None`, so
 //! the UI hides or skips it, as it does on the web.
@@ -83,6 +85,10 @@ pub struct Link {
     pub inbox: Inbox,
     messages: Arc<Mutex<Vec<Message>>>,
     picking: Arc<AtomicBool>,
+    /// A single-file read dialog waiting for the Android picker to return file contents.
+    pending_open: Arc<Mutex<Option<FileDialogReply>>>,
+    /// A folder dialog waiting for Android's SAF tree picker.
+    pending_folder: Arc<Mutex<Option<FileDialogReply>>>,
     /// A Save As dialog waiting for the system create-document picker, with the suggested name.
     pending_save: Arc<Mutex<Option<(FileDialogReply, String)>>>,
     /// Virtual document path -> content URI chosen in the Save As picker. The virtual path has
@@ -100,6 +106,8 @@ impl Link {
             inbox: Inbox::default(),
             messages: Arc::default(),
             picking: Arc::default(),
+            pending_open: Arc::default(),
+            pending_folder: Arc::default(),
             pending_save: Arc::default(),
             save_targets: Arc::default(),
             keyboard: Arc::default(),
@@ -127,6 +135,42 @@ impl Link {
 
     pub fn take_messages(&self) -> Vec<Message> {
         std::mem::take(&mut *locked(&self.messages))
+    }
+
+    /// Ask Android for a Storage Access Framework directory tree.
+    fn start_open_folder(&self, reply: FileDialogReply) {
+        *locked(&self.pending_folder) = Some(reply);
+        self.set_picking(true);
+        if let Err(error) = platform::call("open_folder", "").and_then(|value| protocol::parse_reply(&value)) {
+            self.set_picking(false);
+            if let Some(reply) = locked(&self.pending_folder).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("The folder picker could not be opened: {error}"))));
+            }
+        }
+    }
+
+    /// The SAF tree has been copied to app-private cache for the engine's folder import.
+    pub fn resolve_open_folder(&self, path: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(Some(FileDialogAnswer::FolderTo(path)));
+        }
+    }
+
+    pub fn cancel_open_folder(&self) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(None);
+        }
+    }
+
+    pub fn fail_open_folder(&self, message: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(Some(FileDialogAnswer::Unavailable(message)));
+        } else {
+            self.notify(true, message);
+        }
     }
 
     /// The system picker is open, so its files and its end are still to come.
@@ -183,6 +227,68 @@ impl Link {
         reply.send(Some(FileDialogAnswer::SaveTo(target_path)));
     }
 
+    /// Ask Android for one file and hold the asynchronous dialog reply until its bytes arrive.
+    fn start_open_single(&self, reply: FileDialogReply, extensions: Option<Vec<String>>) {
+        *locked(&self.pending_open) = Some(reply);
+        self.set_picking(true);
+        let extension_list = extensions.unwrap_or_default().join(",");
+        if let Err(error) = platform::call("open_single", &extension_list).and_then(|r| protocol::parse_reply(&r)) {
+            self.set_picking(false);
+            if let Some(reply) = locked(&self.pending_open).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("The file picker could not be opened: {error}"))));
+            }
+        }
+    }
+
+    /// The single-file picker returned a private cache copy. Read it away from the UI thread and
+    /// answer the original FileDialogRequest with Contents, which drives Place, scripts and imports.
+    pub fn resolve_open_single(&self, name: String, path: String) {
+        self.set_picking(false);
+        let Some(reply) = locked(&self.pending_open).take() else {
+            let _ = std::fs::remove_file(path);
+            return;
+        };
+        let worker_path = path.clone();
+        let shared_reply = Arc::new(Mutex::new(Some(reply)));
+        let worker_reply = shared_reply.clone();
+        let worker = std::thread::Builder::new().name("photodroid-single-open".into()).spawn(move || {
+            let bytes = std::fs::File::open(&worker_path).and_then(|mut file| {
+                let size = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+                crate::intake::read_to_bytes(&mut file, size)
+            });
+            let _ = std::fs::remove_file(&worker_path);
+            let Some(reply) = locked(&worker_reply).take() else { return };
+            match bytes {
+                Ok(bytes) => reply.send(Some(FileDialogAnswer::Contents(name, bytes))),
+                Err(error) => reply.send(Some(FileDialogAnswer::Unavailable(format!("The selected file could not be read: {error}")))),
+            }
+        });
+        if let Err(error) = worker {
+            let _ = std::fs::remove_file(&path);
+            if let Some(reply) = locked(&shared_reply).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("Could not start the file reader: {error}"))));
+            }
+        }
+    }
+
+    /// The user cancelled the single-file picker.
+    pub fn cancel_open_single(&self) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_open).take() {
+            reply.send(None);
+        }
+    }
+
+    /// The picker or provider failed before returning file bytes.
+    pub fn fail_open_single(&self, message: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_open).take() {
+            reply.send(Some(FileDialogAnswer::Unavailable(message)));
+        } else {
+            self.notify(true, message);
+        }
+    }
+
     fn start_picker(&self) {
         self.set_picking(true);
         if let Err(e) = platform::call("open", "").and_then(|reply| protocol::parse_reply(&reply)) {
@@ -197,11 +303,11 @@ fn locked<T>(queue: &Mutex<T>) -> MutexGuard<'_, T> {
     queue.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The file dialog service (`Services::file_dialog`). Save has no dialog: the suggested name is
-/// used, in Projects or Output under Download/PhotoDroid. File › Open starts the system picker, and the files it picks come
-/// back through the inbox to be opened there, so the dialog is answered as cancelled at once. A
-/// command that reads one file (place, scripts, presets, notes) would otherwise open it as a new
-/// document, so it gets a message instead and is cancelled.
+/// The file dialog service (`Services::file_dialog`). Save As uses the create-document picker;
+/// File › Open uses the multi-file picker and returns its files through the inbox. Single-file
+/// commands (Place, scripts, notes and preset import) use a separate SAF picker whose contents
+/// answer the original asynchronous file-dialog request. Folder requests use a bounded SAF tree
+/// copy in app-private cache, then answer with the resulting filesystem path.
 fn file_dialog(link: Link) -> FileDialogFn {
     Box::new(move |request: FileDialogRequest, _parent: Option<&eframe::Frame>, reply: FileDialogReply| match request {
         FileDialogRequest::Save { suggested } => link.start_save_as(reply, &suggested),
@@ -209,10 +315,10 @@ fn file_dialog(link: Link) -> FileDialogFn {
             link.start_picker();
             reply.send(None);
         }
-        FileDialogRequest::Open { multiple: false, .. } | FileDialogRequest::Folder { .. } => {
-            link.notify(false, "Placing files, scripts, presets and notes isn't available on Android yet. Use File › Open.");
-            reply.send(None);
+        FileDialogRequest::Open { multiple: false, extensions, .. } => {
+            link.start_open_single(reply, extensions);
         }
+        FileDialogRequest::Folder { .. } => link.start_open_folder(reply),
     })
 }
 

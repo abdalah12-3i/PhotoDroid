@@ -20,6 +20,18 @@ fn seen_id() -> egui::Id {
     egui::Id::unique("layers-reveal-seen")
 }
 
+fn panel_pick_id() -> egui::Id {
+    egui::Id::unique("layers-reveal-panel-pick")
+}
+
+/// Mark a selection made inside the Layers panel. Its row is already visible under the finger,
+/// so the automatic reveal used for canvas/command picks must not scroll it after the tap.
+pub(crate) fn mark_panel_pick(app: &PhotocraftApp, ctx: &egui::Context, id: LayerId) {
+    if let Some(index) = app.session.active_index() {
+        ctx.data_mut(|d| d.insert_temp(panel_pick_id(), (index, id)));
+    }
+}
+
 /// Called once per Layers panel frame, before its rows are listed. When the active layer
 /// changed since the last frame, opens its closed parent groups and returns it: the row to
 /// scroll into view (see [`scroll_to_row`]). The first frame of a document only records it.
@@ -32,11 +44,18 @@ pub fn track(app: &mut PhotocraftApp, ctx: &egui::Context) -> Option<LayerId> {
     // hidden panel missed, and whether or not the final layer is the same id.
     let changes = app.session.active_layer_changes();
     let pick = app.move_pick.take().filter(|&(id, at)| Some(id) == active && at == changes).map(|(id, _)| id);
+    let panel_pick = ctx.data(|d| d.get_temp::<(usize, LayerId)>(panel_pick_id()));
+    if panel_pick.is_some_and(|(picked_index, picked)| picked_index == index && Some(picked) == active) {
+        ctx.data_mut(|d| d.remove::<(usize, LayerId)>(panel_pick_id()));
+    }
     let before = ctx.data(|d| d.get_temp::<Seen>(seen_id()));
     ctx.data_mut(|d| d.insert_temp(seen_id(), now));
     match before {
         Some(Seen(i, prev)) if i == index && prev != active => {}
         _ => return None,
+    }
+    if panel_pick.is_some_and(|(picked_index, picked)| picked_index == index && Some(picked) == active) {
+        return None;
     }
     let id = active?;
     // Expand layer group on click (Move gear menu, #11381) governs a canvas click that picked this

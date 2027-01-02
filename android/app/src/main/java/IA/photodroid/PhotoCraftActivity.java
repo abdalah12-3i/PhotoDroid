@@ -39,6 +39,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.MimeTypeMap;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -71,8 +72,13 @@ import java.util.concurrent.atomic.AtomicLong;
  *            "file" SEP name SEP cachePath  (a picked file copied to app cache, when the provider
  *                                           gave no descriptor)
  *            "error" SEP name SEP message   (a picked file that couldn't be copied)
- *            "done"                         (the picker session is over)
- *            "fonts"                        (Download/PhotoDroid access was granted)
+ *            "done"                         (the multi-file picker session is over)
+ *            "single_file" SEP name SEP path (a single command file copied to private cache)
+ *            "single_done"                  (the single-file picker was cancelled)
+ *            "single_error" SEP name SEP msg (the single-file picker failed)
+ *            "folder" SEP "" SEP cachePath   (a bounded SAF folder tree copied to private cache)
+ *            "folder_done"                   (the folder picker was cancelled)
+ *            "fonts"                          (Download/PhotoDroid access was granted)
  *            "text" SEP "" SEP committedText (Unicode text from the system keyboard)
  *            "key" SEP name SEP state,repeat (an editing key from the IME)
  *            "kbd" SEP "" SEP status         (callback name only; never typed content)
@@ -83,6 +89,8 @@ public class PhotoCraftActivity extends NativeActivity {
     private static final int REQUEST_OPEN = 0x5043;
     private static final int REQUEST_USER_TREE = 0x5044;
     private static final int REQUEST_SAVE_AS = 0x5045;
+    private static final int REQUEST_OPEN_SINGLE = 0x5046;
+    private static final int REQUEST_OPEN_FOLDER = 0x5047;
     private static final String EXPORT_FOLDER = UserFolders.root(Environment.DIRECTORY_DOWNLOADS);
     private static final String PROJECT_FOLDER = EXPORT_FOLDER + "/Projects";
     private static final String OUTPUT_FOLDER = EXPORT_FOLDER + "/Output";
@@ -503,6 +511,12 @@ public class PhotoCraftActivity extends NativeActivity {
                 case "open":
                     launchOpen();
                     return ok("");
+                case "open_single":
+                    launchOpenSingle(argument);
+                    return ok("queued");
+                case "open_folder":
+                    launchOpenFolder();
+                    return ok("queued");
                 case "save_as":
                     launchSaveAs(argument);
                     return ok("");
@@ -542,6 +556,128 @@ public class PhotoCraftActivity extends NativeActivity {
                         }
                     });
                     return ok("queued");
+                case "ai_model_remove":
+                    io.execute(() -> {
+                        try {
+                            AiModelStore.remove(this);
+                            events.add(join("ai_model", "u2netp-background-removal", "removed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "u2netp-background-removal", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                case "ai_upscaler_status":
+                    return ok(AiUpscaleModelStore.isInstalled(this) ? "installed" : "not_installed");
+                case "ai_upscaler_install":
+                    if (AiUpscaleModelStore.isInstalled(this)) return ok("installed");
+                    io.execute(() -> {
+                        try {
+                            AiUpscaleModelStore.install(this);
+                            events.add(join("ai_model", "realesrgan-x2plus", "installed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "realesrgan-x2plus", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                case "ai_upscaler_remove":
+                    io.execute(() -> {
+                        try {
+                            AiUpscaleModelStore.remove(this);
+                            events.add(join("ai_model", "realesrgan-x2plus", "removed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "realesrgan-x2plus", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                case "ai_upscale": {
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid AI upscale input name");
+                    }
+                    if (!AiUpscaleModelStore.isInstalled(this)) return err("Install the Real-ESRGAN x2 model first");
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("AI upscale input image was not found");
+                    }
+                    File outputDir = new File(getFilesDir(), "ai-results");
+                    File output = new File(outputDir,
+                            argument.substring(0, argument.length() - 4) + "-upscaled.png");
+                    io.execute(() -> {
+                        try {
+                            OnnxUpscaleRunner.upscaleToFile(
+                                    AiUpscaleModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            events.add(join("ai_upscale_result", "", output.getAbsolutePath()));
+                        } catch (Exception e) {
+                            events.add(join("error", "AI upscaler", describe(e)));
+                        } finally {
+                            if (input.exists()) input.delete();
+                        }
+                    });
+                    return ok("queued");
+                }
+                case "ai_segment": {
+                    // The caller supplies only a generated basename. Both files stay in app-private
+                    // storage; no arbitrary path from the UI is opened or overwritten.
+                    if (!AiModelStore.isInstalled(this)) return err("Install the AI model first");
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid AI input name");
+                    }
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("AI input image was not found");
+                    }
+                    io.execute(() -> {
+                        try {
+                            File outputDir = new File(getFilesDir(), "ai-results");
+                            if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
+                                throw new IOException("Could not create AI result folder");
+                            }
+                            File output = new File(outputDir, argument.substring(0, argument.length() - 4) + "-foreground.png");
+                            // Serialize inference with install/remove so a model cannot disappear
+                            // after validation but before ONNX Runtime opens it.
+                            synchronized (AiModelStore.class) {
+                                if (!AiModelStore.isInstalled(this)) {
+                                    throw new IOException("The AI model is no longer installed");
+                                }
+                                OnnxSegmentationRunner.segmentToFile(
+                                        AiModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            }
+                            events.add(join("ai_result", "foreground-cutout", output.getAbsolutePath()));
+                        } catch (OutOfMemoryError e) {
+                            events.add(join("ai_result", "error", "Not enough memory for this image; try a smaller image."));
+                        } catch (Exception e) {
+                            events.add(join("ai_result", "error", describe(e)));
+                        } finally {
+                            // Inputs are one-shot exports; don't accumulate full-resolution PNGs.
+                            if (input.exists()) input.delete();
+                        }
+                    });
+                    return ok("queued");
+                }
+                case "ai_ocr": {
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid OCR input name");
+                    }
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("OCR input image was not found");
+                    }
+                    File outputDir = new File(getFilesDir(), "ai-results");
+                    File output = new File(outputDir,
+                            argument.substring(0, argument.length() - 4) + "-ocr.json");
+                    JapaneseOcrRunner.recognize(this, input, output, (result, error) -> {
+                        if (input.exists()) input.delete();
+                        if (error != null || result == null) {
+                            events.add(join("error", "Japanese OCR", error == null
+                                    ? "Japanese OCR did not return a result" : describe(error)));
+                        } else {
+                            events.add(join("ai_ocr_result", "", result.getAbsolutePath()));
+                        }
+                    });
+                    return ok("queued");
+                }
                 case "sync_fonts":
                     return ok(syncFonts(argument));
                 case "delete_logs":
@@ -579,6 +715,57 @@ public class PhotoCraftActivity extends NativeActivity {
             } catch (RuntimeException e) {
                 events.add(join("error", "", "No file picker is available: " + describe(e)));
                 events.add("done");
+            }
+        });
+    }
+
+    /** Open the system picker for one file read by a command such as Place or Import. */
+    @SuppressWarnings("deprecation")
+    private void launchOpenSingle(String argument) {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            List<String> mimeTypes = new ArrayList<>();
+            boolean allExtensionsMapped = true;
+            if (argument != null && !argument.isEmpty()) {
+                for (String extension : argument.split(",")) {
+                    String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(Locale.ROOT));
+                    if (mime == null) {
+                        allExtensionsMapped = false;
+                    } else if (!mimeTypes.contains(mime)) {
+                        mimeTypes.add(mime);
+                    }
+                }
+            }
+            // If Android has no MIME mapping for even one requested extension (e.g. PSD/ABR),
+            // do not hide that valid format by applying an incomplete filter.
+            if (allExtensionsMapped && mimeTypes.size() == 1) {
+                intent.setType(mimeTypes.get(0));
+            } else {
+                intent.setType("*/*");
+                if (allExtensionsMapped && !mimeTypes.isEmpty()) {
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+                }
+            }
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+            try {
+                startActivityForResult(intent, REQUEST_OPEN_SINGLE);
+            } catch (RuntimeException e) {
+                events.add(join("single_error", "", "No file picker is available: " + describe(e)));
+            }
+        });
+    }
+
+    /** Ask Android's Storage Access Framework for a directory tree. */
+    @SuppressWarnings("deprecation")
+    private void launchOpenFolder() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivityForResult(intent, REQUEST_OPEN_FOLDER);
+            } catch (RuntimeException e) {
+                events.add(join("error", "Folder picker", "No folder picker is available: " + describe(e)));
             }
         });
     }
@@ -745,6 +932,14 @@ public class PhotoCraftActivity extends NativeActivity {
             onSaveAsResult(resultCode, data);
             return;
         }
+        if (requestCode == REQUEST_OPEN_SINGLE) {
+            onOpenSingleResult(resultCode, data);
+            return;
+        }
+        if (requestCode == REQUEST_OPEN_FOLDER) {
+            onOpenFolderResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_OPEN) {
             return;
         }
@@ -764,6 +959,153 @@ public class PhotoCraftActivity extends NativeActivity {
             }
             events.add("done");
         });
+    }
+
+    private void onOpenFolderResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            events.add("folder_done");
+            return;
+        }
+        if (data == null || data.getData() == null) {
+            events.add(join("error", "Folder picker", "The picker returned no folder"));
+            return;
+        }
+        Uri tree = data.getData();
+        try {
+            io.execute(() -> {
+                File root = new File(getCacheDir(), "folder-open-" + copies.incrementAndGet());
+                try {
+                    if (!root.mkdirs()) throw new IOException("Could not create folder staging");
+                    int[] entries = {0};
+                    long[] bytes = {0L};
+                    copyTreeChildren(tree, DocumentsContract.getTreeDocumentId(tree), root, 0, entries, bytes);
+                    if (entries[0] == 0) throw new IOException("The selected folder contains no files");
+                    events.add(join("folder", "", root.getAbsolutePath()));
+                } catch (Exception e) {
+                    deleteTree(root);
+                    events.add(join("error", "Folder picker", describe(e)));
+                }
+            });
+        } catch (RuntimeException e) {
+            events.add(join("error", "Folder picker", "Could not start folder import: " + describe(e)));
+        }
+    }
+
+    /** Materialize a bounded SAF tree so the native engine can consume a normal filesystem path. */
+    private void copyTreeChildren(Uri tree, String parentId, File target, int depth,
+                                  int[] entries, long[] totalBytes) throws IOException {
+        final int maxEntries = 5000;
+        final long maxBytes = 512L * 1024L * 1024L;
+        if (depth > 24) throw new IOException("The selected folder is nested too deeply");
+        if (++entries[0] > maxEntries) throw new IOException("The selected folder contains too many entries");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
+        String[] columns = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
+        };
+        List<String[]> items = new ArrayList<>();
+        try (Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IOException("The selected folder could not be listed");
+            while (cursor.moveToNext()) {
+                items.add(new String[] {
+                        cursor.getString(0),
+                        cursor.getString(1),
+                        cursor.getString(2),
+                        cursor.isNull(3) ? "-1" : cursor.getString(3)
+                });
+                if (items.size() + entries[0] > maxEntries) {
+                    throw new IOException("The selected folder contains too many entries");
+                }
+            }
+        }
+        for (String[] item : items) {
+            String id = item[0];
+            String name = fileName(item[1] == null ? "" : item[1]);
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) name = "item-" + entries[0];
+            File child = new File(target, name);
+            if (!child.getCanonicalPath().startsWith(target.getCanonicalPath() + File.separator)) {
+                throw new IOException("Unsafe folder entry name");
+            }
+            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(item[2])) {
+                int suffix = 1;
+                while (child.exists()) child = new File(target, name + "-" + suffix++);
+                if (!child.mkdirs()) throw new IOException("Could not create a subfolder");
+                copyTreeChildren(tree, id, child, depth + 1, entries, totalBytes);
+            } else {
+                long announced = -1;
+                try { announced = Long.parseLong(item[3]); } catch (NumberFormatException ignored) {}
+                if (announced > maxBytes || (announced >= 0 && totalBytes[0] + announced > maxBytes)) {
+                    throw new IOException("The selected folder exceeds the 512 MiB import limit");
+                }
+                int suffix = 1;
+                while (child.exists()) child = new File(target, name + "-" + suffix++);
+                Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                try (InputStream input = getContentResolver().openInputStream(document)) {
+                    if (input == null) throw new IOException("Could not read " + name);
+                    try (OutputStream output = new FileOutputStream(child)) {
+                        totalBytes[0] += copyBounded(input, output, maxBytes - totalBytes[0]);
+                    }
+                } catch (Exception e) {
+                    if (child.exists()) child.delete();
+                    throw new IOException("Could not copy " + name + ": " + describe(e), e);
+                }
+                entries[0]++;
+            }
+        }
+    }
+
+    private static long copyBounded(InputStream input, OutputStream output, long remaining) throws IOException {
+        byte[] buffer = new byte[1 << 16];
+        long copied = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            copied += read;
+            if (copied > remaining) throw new IOException("The selected folder exceeds the 512 MiB import limit");
+            output.write(buffer, 0, read);
+        }
+        return copied;
+    }
+
+    private void onOpenSingleResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            events.add("single_done");
+            return;
+        }
+        if (data == null || data.getData() == null) {
+            events.add(join("single_error", "", "The picker returned no file"));
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            io.execute(() -> importSinglePicked(uri));
+        } catch (RuntimeException e) {
+            events.add(join("single_error", "", "Could not start reading the selected file: " + describe(e)));
+        }
+    }
+
+    /** Copy one SAF document to private cache so Rust can answer its asynchronous file dialog. */
+    private void importSinglePicked(Uri uri) {
+        ContentResolver resolver = getContentResolver();
+        String name = displayName(resolver, uri);
+        File dir = new File(getCacheDir(), "single-open");
+        File target = new File(dir, Long.toString(copies.incrementAndGet()));
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new IOException("could not create the file cache");
+            }
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) throw new IOException("the selected file could not be opened");
+                try (OutputStream out = new FileOutputStream(target)) {
+                    copy(in, out);
+                }
+            }
+            events.add(join("single_file", name, target.getAbsolutePath()));
+        } catch (Exception e) {
+            if (target.exists()) target.delete();
+            events.add(join("single_error", name, describe(e)));
+        }
     }
 
     /**

@@ -487,6 +487,7 @@ fn paint_row_name(painter: &egui::Painter, t: &Tokens, rc: &RowCtx<'_>, x: f32, 
 fn select_row_on_click(app: &mut PhotocraftApp, ui: &egui::Ui, rc: &RowCtx<'_>, actions: &mut Vec<(String, Value)>) {
     let (l, doc, resp, masks, row, ts, thumb, rect) = (rc.l, rc.doc, rc.resp, rc.masks, rc.row, rc.ts, rc.thumb, rc.rect);
     let ctx = ui.ctx();
+    crate::layer_reveal::mark_panel_pick(app, ctx, l.id);
     let mask_rect = masks.thumb(crate::mask_thumbs_ui::MaskKind::Pixel);
     let m = ui.input(|i| i.modifiers);
     let pos = resp.interact_pointer_pos();
@@ -533,44 +534,84 @@ fn thumbnail_hit(ctx: &egui::Context, row: Rect, thumb: Rect, pos: Pos2) -> bool
     thumb.expand(2.0).contains(pos) || (crate::mobile::touch_screen(ctx) && Rect::from_x_y_ranges(thumb.x_range(), row.y_range()).contains(pos))
 }
 
-/// Accept two valid phone taps on the *same thumbnail* within half a second. egui's mouse-oriented
-/// double-click limit (0.3 s and 6 points) can miss two natural finger taps. Keep a separate key
-/// per document and row, and forget the first tap on an intervening press elsewhere or cancellation.
-fn phone_thumbnail_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>) -> bool {
+/// Accept two valid phone taps on the same row target within half a second. Touch starts and
+/// ends usually arrive in separate frames, so preserve the press position until Touch::End. The
+/// end coordinate is used instead of PointerState::interact_pos because PointerGone clears it.
+fn phone_row_double_tap(ctx: &egui::Context, rc: &RowCtx<'_>, name_rect: Option<Rect>) -> Option<Pos2> {
     if !crate::mobile::touch_screen(ctx) || rc.ts <= 0.0 || rc.l.frame.is_some() {
-        return false;
+        return None;
     }
     if !matches!(rc.l.content, LayerContent::Text(_) | LayerContent::Adjustment(_) | LayerContent::Fill(_) | LayerContent::Shape(_) | LayerContent::Smart(_)) {
-        return false;
+        return None;
     }
-    // The row widget ID may change after selecting a different layer; the document and layer IDs do not.
-    let key = egui::Id::new(("phone-thumbnail-tap", rc.doc.id.0, rc.l.id.0));
-    let (time, press, ended, cancelled, modified) = ctx.input(|i| {
-        let press = i.events.iter().find_map(|e| match e {
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } => Some(*pos),
+    let key = egui::Id::new(("phone-row-tap", rc.doc.id.0, rc.l.id.0));
+    let pending_key = key.with("pending");
+    let (time, start, end, cancelled, modified) = ctx.input(|i| {
+        let start = i.events.iter().find_map(|e| match e {
+            egui::Event::Touch { phase: egui::TouchPhase::Start, pos, .. } => Some(*pos),
             _ => None,
         });
-        let ended = i.events.iter().any(|e| matches!(e, egui::Event::Touch { phase: egui::TouchPhase::End, .. }));
-        let cancelled = i.events.iter().any(|e| matches!(e, egui::Event::Touch { phase: egui::TouchPhase::Cancel, .. }));
-        (i.time, press, ended, cancelled, i.modifiers != egui::Modifiers::NONE)
+        let end = i.events.iter().find_map(|e| match e {
+            egui::Event::Touch { phase: egui::TouchPhase::End, pos, .. } => Some(*pos),
+            _ => None,
+        });
+        (i.time, start, end, i.events.iter().any(|e| matches!(e, egui::Event::Touch { phase: egui::TouchPhase::Cancel, .. })), i.modifiers != egui::Modifiers::NONE)
     });
-    if cancelled || modified || press.is_some_and(|p| !thumbnail_hit(ctx, rc.rect, rc.thumb, p) || rc.masks.hit(p).is_some()) {
-        ctx.data_mut(|d| d.remove::<f64>(key));
+    if cancelled || modified {
+        ctx.data_mut(|d| {
+            d.remove::<(f64, Pos2)>(pending_key);
+            d.remove::<(f64, u8)>(key);
+        });
+        return None;
     }
-    let on_thumb = rc.resp.interact_pointer_pos().is_some_and(|p| thumbnail_hit(ctx, rc.rect, rc.thumb, p) && rc.masks.hit(p).is_none());
-    if !ended || !rc.resp.clicked() || !on_thumb || modified || cancelled {
-        return false;
+    if let Some(start) = start {
+        ctx.data_mut(|d| d.insert_temp(pending_key, (time, start)));
     }
-    let previous = ctx.data(|d| d.get_temp::<f64>(key));
-    let double = previous.is_some_and(|t| time >= t && time - t < 0.5);
+    let Some(end) = end else {
+        return None;
+    };
+    let Some((_, start)) = ctx.data(|d| d.get_temp::<(f64, Pos2)>(pending_key)) else {
+        return None;
+    };
+    ctx.data_mut(|d| d.remove::<(f64, Pos2)>(pending_key));
+    if !rc.resp.clicked() {
+        ctx.data_mut(|d| d.remove::<(f64, u8)>(key));
+        return None;
+    }
+    let target = |p: Pos2| -> Option<u8> {
+        if !rc.rect.contains(p) {
+            return None;
+        }
+        if let Some(kind) = rc.masks.hit(p) {
+            return Some(match kind {
+                crate::mask_thumbs_ui::MaskKind::Pixel => 2,
+                crate::mask_thumbs_ui::MaskKind::Vector => 3,
+            });
+        }
+        if thumbnail_hit(ctx, rc.rect, rc.thumb, p) {
+            return Some(1);
+        }
+        if name_rect.is_some_and(|n| Rect::from_x_y_ranges(n.x_range(), rc.rect.y_range()).expand(2.0).contains(p)) {
+            return Some(4);
+        }
+        Some(5)
+    };
+    let Some(target_id) = target(start).filter(|id| target(end) == Some(*id)) else {
+        ctx.data_mut(|d| d.remove::<(f64, u8)>(key));
+        return None;
+    };
+    let previous = ctx.data(|d| d.get_temp::<(f64, u8)>(key));
+    let double = previous.is_some_and(|(previous_time, previous_target)| {
+        previous_target == target_id && time >= previous_time && time - previous_time < 0.5
+    });
     ctx.data_mut(|d| {
         if double {
-            d.remove::<f64>(key);
+            d.remove::<(f64, u8)>(key);
         } else {
-            d.insert_temp(key, time);
+            d.insert_temp(key, (time, target_id));
         }
     });
-    double
+    double.then_some(end)
 }
 
 /// Double-click: rename, un-background, open the thumbnail's settings or the row's Layer Style.
@@ -585,9 +626,9 @@ fn handle_row_double_click(app: &mut PhotocraftApp, ctx: &egui::Context, rc: &Ro
         // One rename at a time: starting this one commits any other (#314).
         actions.push(done);
     }
-    let phone_thumb_double = phone_thumbnail_double_tap(ctx, rc);
-    if (resp.double_clicked() || phone_thumb_double) && l.frame.is_none() {
-        let pos = resp.interact_pointer_pos();
+    let phone_double_pos = phone_row_double_tap(ctx, rc, name_rect);
+    if (resp.double_clicked() || phone_double_pos.is_some()) && l.frame.is_none() {
+        let pos = phone_double_pos.or_else(|| resp.interact_pointer_pos());
         let on = |r: Rect| pos.is_some_and(|p| r.expand(2.0).contains(p));
         if crate::doc_props_ui::is_background(doc, l) {
             actions.push(("layer.new.layerFromBackground".into(), json!({})));

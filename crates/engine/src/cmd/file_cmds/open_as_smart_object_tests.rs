@@ -86,6 +86,22 @@ fn a_png_opens_as_an_untitled_document_with_one_embedded_smart_object() {
 }
 
 #[test]
+fn already_read_bytes_open_as_an_embedded_smart_object() {
+    let dir = tmp("bytes");
+    let path = write_png(&dir, "from_bytes.png", 24, 18);
+    let bytes = std::fs::read(&path).unwrap();
+    let mut s = Session::new();
+    let result = open_bytes_as_smart_object(&mut s, "from_bytes.png", bytes.clone(), false).unwrap();
+    assert_eq!(result["name"], "from_bytes-1", "{result}");
+    assert_eq!(s.documents().len(), 1);
+    let (layer, original, embedded_bytes) = embedded(&s);
+    assert_eq!(layer, "from_bytes");
+    assert_eq!(original, "from_bytes.png");
+    assert_eq!(*embedded_bytes, bytes);
+    assert_eq!((active(&s).size.width, active(&s).size.height), (24, 18));
+}
+
+#[test]
 fn the_smart_object_shows_the_file() {
     let dir = tmp("pixels");
     let path = write_png(&dir, "grad.png", 32, 16);

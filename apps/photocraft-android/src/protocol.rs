@@ -44,6 +44,16 @@ pub enum Event {
     Error { name: String, message: String },
     /// The picker session is over (after its files, if it returned any).
     Done,
+    /// One file chosen for Place, scripts, notes or preset import; path is a private cache copy.
+    SingleFile { name: String, path: String },
+    /// The single-file picker was cancelled.
+    SingleDone,
+    /// The Android SAF folder picker returned a staged private directory.
+    Folder { path: String },
+    /// The Android SAF folder picker was cancelled.
+    FolderDone,
+    /// The single-file picker or provider failed.
+    SingleError { name: String, message: String },
     /// The user granted access to Download/PhotoDroid, so its Fonts directory can be mirrored.
     FontsChanged,
     /// Committed Unicode text from the system keyboard or its InputConnection.
@@ -56,6 +66,38 @@ pub enum Event {
     /// The Save As picker finished: the display `name` and content `uri` the user chose
     /// (both empty when the user backed out).
     SaveAs { name: String, uri: String },
+    /// A user-requested AI model install/removal completed or failed.
+    AiModel { id: String, status: String },
+    /// A completed Android AI segmentation job; path points to an app-private transparent foreground PNG.
+    AiResult { id: String, result: String },
+    /// A completed on-device Japanese OCR job; path points to a private JSON result file.
+    AiOcrResult { path: String },
+    /// A completed Real-ESRGAN x2 job; path points to an app-private upscaled PNG.
+    AiUpscaleResult { path: String },
+}
+
+/// Accept only a generated foreground PNG directly inside this app's private AI result folder.
+pub fn is_ai_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-foreground.png")
+}
+
+/// Accept only a generated x2 PNG directly inside the app-private AI result folder.
+pub fn is_ai_upscale_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-upscaled.png")
+}
+
+/// Accept only a generated OCR JSON file directly inside the app-private AI result folder.
+pub fn is_ai_ocr_result_path(root: &std::path::Path, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-ocr.json")
 }
 
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
@@ -72,6 +114,11 @@ pub fn parse_event(line: &str) -> Option<Event> {
         },
         "error" => Some(Event::Error { name, message: rest }),
         "done" => Some(Event::Done),
+        "single_file" if !name.is_empty() && !rest.is_empty() => Some(Event::SingleFile { name, path: rest }),
+        "single_done" => Some(Event::SingleDone),
+        "folder" if !rest.is_empty() => Some(Event::Folder { path: rest }),
+        "folder_done" => Some(Event::FolderDone),
+        "single_error" => Some(Event::SingleError { name, message: rest }),
         "fonts" => Some(Event::FontsChanged),
         "text" if !rest.is_empty() => Some(Event::Text(rest)),
         "key" if !name.is_empty() => {
@@ -90,6 +137,10 @@ pub fn parse_event(line: &str) -> Option<Event> {
         }
         "kbd" if !rest.is_empty() => Some(Event::KeyboardStatus(rest)),
         "saveas" => Some(Event::SaveAs { name, uri: rest }),
+        "ai_model" if !name.is_empty() && !rest.is_empty() => Some(Event::AiModel { id: name, status: rest }),
+        "ai_result" if !name.is_empty() && !rest.is_empty() => Some(Event::AiResult { id: name, result: rest }),
+        "ai_ocr_result" if !rest.is_empty() => Some(Event::AiOcrResult { path: rest }),
+        "ai_upscale_result" if !rest.is_empty() => Some(Event::AiUpscaleResult { path: rest }),
         _ => None,
     }
 }
@@ -192,6 +243,41 @@ mod tests {
         assert!(matches!(parse_event(&join_fields(&["fd", "x.psd", "nope"])), Some(Event::Error { .. })));
         assert_eq!(parse_event("done"), Some(Event::Done));
         assert_eq!(parse_event("fonts"), Some(Event::FontsChanged));
+        assert_eq!(
+            parse_event(&join_fields(&["ai_model", "u2netp-background-removal", "installed"])),
+            Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "installed".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_model", "u2netp-background-removal", "error: checksum mismatch"])),
+            Some(Event::AiModel { id: "u2netp-background-removal".into(), status: "error: checksum mismatch".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_result", "foreground-cutout", "/data/user/0/app/files/ai-results/job-foreground.png"])),
+            Some(Event::AiResult {
+                id: "foreground-cutout".into(),
+                result: "/data/user/0/app/files/ai-results/job-foreground.png".into()
+            })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_result", "error", "Could not decode image"])),
+            Some(Event::AiResult { id: "error".into(), result: "Could not decode image".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["ai_ocr_result", "", "/data/user/0/app/files/ai-results/job-ocr.json"])),
+            Some(Event::AiOcrResult { path: "/data/user/0/app/files/ai-results/job-ocr.json".into() })
+        );
+        assert_eq!(
+            parse_event(&join_fields(&["single_file", "scan.psd", "/data/user/0/app/cache/single-open/1"])),
+            Some(Event::SingleFile {
+                name: "scan.psd".into(),
+                path: "/data/user/0/app/cache/single-open/1".into()
+            })
+        );
+        assert_eq!(parse_event("single_done"), Some(Event::SingleDone));
+        assert_eq!(
+            parse_event(&join_fields(&["single_error", "", "provider unavailable"])),
+            Some(Event::SingleError { name: String::new(), message: "provider unavailable".into() })
+        );
         assert_eq!(parse_event(&format!("text{SEP}{SEP}سلام دنیا")), Some(Event::Text("سلام دنیا".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}🙂‍🎨")), Some(Event::Text("🙂‍🎨".into())));
         assert_eq!(parse_event(&format!("text{SEP}{SEP}")), None);
@@ -210,10 +296,46 @@ mod tests {
     }
 
     #[test]
+    fn ai_upscale_result_paths_are_confined_to_the_private_results_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_upscale_result_path(root, "/data/user/0/app/files/ai-results/job-upscaled.png"));
+        assert!(!is_ai_upscale_result_path(root, "/data/user/0/app/files/ai-results/../job-upscaled.png"));
+        assert!(!is_ai_upscale_result_path(root, "/data/user/0/app/cache/job-upscaled.png"));
+    }
+
+    #[test]
+    fn folder_picker_events_keep_the_staged_directory_path() {
+        assert_eq!(
+            parse_event(&join_fields(&["folder", "", "/data/user/0/app/cache/folder-open-2"])),
+            Some(Event::Folder { path: "/data/user/0/app/cache/folder-open-2".into() })
+        );
+        assert_eq!(parse_event("folder_done"), Some(Event::FolderDone));
+    }
+
+    #[test]
+    fn ai_ocr_result_paths_are_confined_to_the_private_results_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/../job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/cache/job-ocr.json"));
+        assert!(!is_ai_ocr_result_path(root, "/data/user/0/app/files/ai-results/job.json"));
+    }
+
+    #[test]
     fn a_path_with_separators_keeps_them() {
         // Only the first two separators split; the rest of the message stays whole.
         let line = join_fields(&["error", "a.psd", "one"]) + &SEP.to_string() + "two";
         assert_eq!(parse_event(&line), Some(Event::Error { name: "a.psd".into(), message: format!("one{}two", SEP) }));
+    }
+
+    #[test]
+    fn ai_result_paths_are_confined_to_the_private_result_folder() {
+        let root = std::path::Path::new("/data/user/0/app/files");
+        assert!(is_ai_result_path(root, "/data/user/0/app/files/ai-results/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-inputs/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-results/../job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/tmp/ai-results/job-1-foreground.png"));
+        assert!(!is_ai_result_path(root, "/data/user/0/app/files/ai-results/job-1.png"));
     }
 
     #[test]
