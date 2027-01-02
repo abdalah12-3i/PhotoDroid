@@ -566,6 +566,55 @@ public class PhotoCraftActivity extends NativeActivity {
                         }
                     });
                     return ok("queued");
+                case "ai_upscaler_status":
+                    return ok(AiUpscaleModelStore.isInstalled(this) ? "installed" : "not_installed");
+                case "ai_upscaler_install":
+                    if (AiUpscaleModelStore.isInstalled(this)) return ok("installed");
+                    io.execute(() -> {
+                        try {
+                            AiUpscaleModelStore.install(this);
+                            events.add(join("ai_model", "realesrgan-x2plus", "installed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "realesrgan-x2plus", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                case "ai_upscaler_remove":
+                    io.execute(() -> {
+                        try {
+                            AiUpscaleModelStore.remove(this);
+                            events.add(join("ai_model", "realesrgan-x2plus", "removed"));
+                        } catch (Exception e) {
+                            events.add(join("ai_model", "realesrgan-x2plus", "error: " + describe(e)));
+                        }
+                    });
+                    return ok("queued");
+                case "ai_upscale": {
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid AI upscale input name");
+                    }
+                    if (!AiUpscaleModelStore.isInstalled(this)) return err("Install the Real-ESRGAN x2 model first");
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("AI upscale input image was not found");
+                    }
+                    File outputDir = new File(getFilesDir(), "ai-results");
+                    File output = new File(outputDir,
+                            argument.substring(0, argument.length() - 4) + "-upscaled.png");
+                    io.execute(() -> {
+                        try {
+                            OnnxUpscaleRunner.upscaleToFile(
+                                    AiUpscaleModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            events.add(join("ai_upscale_result", "", output.getAbsolutePath()));
+                        } catch (Exception e) {
+                            events.add(join("error", "AI upscaler", describe(e)));
+                        } finally {
+                            if (input.exists()) input.delete();
+                        }
+                    });
+                    return ok("queued");
+                }
                 case "ai_segment": {
                     // The caller supplies only a generated basename. Both files stay in app-private
                     // storage; no arbitrary path from the UI is opened or overwritten.
