@@ -644,9 +644,15 @@ impl AndroidShell {
             self.ai_status_text = "No valid OCR regions remain inside the canvas.".into();
             return;
         }
+        // Keep the source artwork untouched: all whiteout or patch pixels live on a new,
+        // separately editable layer above the source. Content-Aware Fill samples the composite.
+        if let Err(error) = self.app.run("layer.new.layer", serde_json::json!({"name":"OCR Text Removal"})) {
+            self.ai_status_text = format!("Could not create the non-destructive removal layer: {error}");
+            return;
+        }
         let command = if content_aware { "edit.contentAwareFill" } else { "edit.fill" };
         let params = if content_aware {
-            serde_json::json!({"sampling":"auto","colorAdaptation":"default","rotationAdaptation":"none","scale":false,"mirror":false})
+            serde_json::json!({"sampling":"auto","sampleAllLayers":true,"colorAdaptation":"default","rotationAdaptation":"none","scale":false,"mirror":false,"output":"current"})
         } else {
             serde_json::json!({"contents":"white"})
         };
