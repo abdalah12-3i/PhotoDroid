@@ -9,7 +9,6 @@ import ai.onnxruntime.OnnxValue;
 
 import java.lang.reflect.Array;
 import java.nio.FloatBuffer;
-import java.util.Map;
 
 /**
  * One-shot U2-Netp CPU inference. Sessions are deliberately closed after each task to keep
@@ -84,7 +83,7 @@ final class OnnxSegmentationRunner {
 
 
     /**
-     * Runs saliency inference and writes a full-resolution, white-with-alpha mask PNG.
+     * Runs saliency inference and writes a full-resolution transparent foreground PNG.
      * The source image is never modified. The mask is resampled to the original dimensions,
      * so consumers can align it with the document without guessing the model's 320px grid.
      */
