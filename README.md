@@ -175,6 +175,7 @@ also produces such a file, so it is not proof of a crash.
 
 - Launch, touch editing, the full interface.
 - **File › Open** (and Open As) through the Storage Access Framework. Several files can be picked.
+- Single-file commands — Place Embedded/Linked, script browsing, notes and preset imports — use the asynchronous Storage Access Framework picker.
 - Ordinary **Save** and exports use MediaStore: `Download/PhotoDroid/Projects` for PSD/PSB/PSDT/PCRAFT/ORA
   and `Download/PhotoDroid/Output` for other formats. **Save As** opens the Android system picker so the
   user can choose a name and destination without broad storage permission.
