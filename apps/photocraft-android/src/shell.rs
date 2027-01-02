@@ -255,7 +255,7 @@ impl AndroidShell {
                         self.link.notify(true, self.ai_status_text.clone());
                     } else if id == "foreground-cutout"
                         && result.ends_with("-foreground.png")
-                        && result.contains("/ai-results/")
+                        && std::path::Path::new(&result).parent() == Some(self.root.join("ai-results").as_path())
                     {
                         let source_is_active = self.ai_source_doc_id.take().is_some_and(|source_id| {
                             self.app.session.active().is_some_and(|state| state.doc.id == source_id)
