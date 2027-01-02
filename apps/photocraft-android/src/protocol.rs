@@ -48,6 +48,10 @@ pub enum Event {
     SingleFile { name: String, path: String },
     /// The single-file picker was cancelled.
     SingleDone,
+    /// The Android SAF folder picker returned a staged private directory.
+    Folder { path: String },
+    /// The Android SAF folder picker was cancelled.
+    FolderDone,
     /// The single-file picker or provider failed.
     SingleError { name: String, message: String },
     /// The user granted access to Download/PhotoDroid, so its Fonts directory can be mirrored.
@@ -102,6 +106,8 @@ pub fn parse_event(line: &str) -> Option<Event> {
         "done" => Some(Event::Done),
         "single_file" if !name.is_empty() && !rest.is_empty() => Some(Event::SingleFile { name, path: rest }),
         "single_done" => Some(Event::SingleDone),
+        "folder" if !rest.is_empty() => Some(Event::Folder { path: rest }),
+        "folder_done" => Some(Event::FolderDone),
         "single_error" => Some(Event::SingleError { name, message: rest }),
         "fonts" => Some(Event::FontsChanged),
         "text" if !rest.is_empty() => Some(Event::Text(rest)),
@@ -276,6 +282,15 @@ mod tests {
         assert_eq!(parse_event(&join_fields(&["kbd", "", "InputConnection.commitText"])), Some(Event::KeyboardStatus("InputConnection.commitText".into())));
         assert_eq!(parse_event(""), None);
         assert_eq!(parse_event(&join_fields(&["surprise", "x"])), None);
+    }
+
+    #[test]
+    fn folder_picker_events_keep_the_staged_directory_path() {
+        assert_eq!(
+            parse_event(&join_fields(&["folder", "", "/data/user/0/app/cache/folder-open-2"])),
+            Some(Event::Folder { path: "/data/user/0/app/cache/folder-open-2".into() })
+        );
+        assert_eq!(parse_event("folder_done"), Some(Event::FolderDone));
     }
 
     #[test]
