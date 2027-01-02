@@ -87,6 +87,8 @@ pub struct Link {
     picking: Arc<AtomicBool>,
     /// A single-file read dialog waiting for the Android picker to return file contents.
     pending_open: Arc<Mutex<Option<FileDialogReply>>>,
+    /// A folder dialog waiting for Android's SAF tree picker.
+    pending_folder: Arc<Mutex<Option<FileDialogReply>>>,
     /// A Save As dialog waiting for the system create-document picker, with the suggested name.
     pending_save: Arc<Mutex<Option<(FileDialogReply, String)>>>,
     /// Virtual document path -> content URI chosen in the Save As picker. The virtual path has
@@ -105,6 +107,7 @@ impl Link {
             messages: Arc::default(),
             picking: Arc::default(),
             pending_open: Arc::default(),
+            pending_folder: Arc::default(),
             pending_save: Arc::default(),
             save_targets: Arc::default(),
             keyboard: Arc::default(),
@@ -132,6 +135,42 @@ impl Link {
 
     pub fn take_messages(&self) -> Vec<Message> {
         std::mem::take(&mut *locked(&self.messages))
+    }
+
+    /// Ask Android for a Storage Access Framework directory tree.
+    fn start_open_folder(&self, reply: FileDialogReply) {
+        *locked(&self.pending_folder) = Some(reply);
+        self.set_picking(true);
+        if let Err(error) = platform::call("open_folder", "").and_then(|value| protocol::parse_reply(&value)) {
+            self.set_picking(false);
+            if let Some(reply) = locked(&self.pending_folder).take() {
+                reply.send(Some(FileDialogAnswer::Unavailable(format!("The folder picker could not be opened: {error}"))));
+            }
+        }
+    }
+
+    /// The SAF tree has been copied to app-private cache for the engine's folder import.
+    pub fn resolve_open_folder(&self, path: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(Some(FileDialogAnswer::FolderTo(path)));
+        }
+    }
+
+    pub fn cancel_open_folder(&self) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(None);
+        }
+    }
+
+    pub fn fail_open_folder(&self, message: String) {
+        self.set_picking(false);
+        if let Some(reply) = locked(&self.pending_folder).take() {
+            reply.send(Some(FileDialogAnswer::Unavailable(message)));
+        } else {
+            self.notify(true, message);
+        }
     }
 
     /// The system picker is open, so its files and its end are still to come.
@@ -278,10 +317,7 @@ fn file_dialog(link: Link) -> FileDialogFn {
         FileDialogRequest::Open { multiple: false, extensions, .. } => {
             link.start_open_single(reply, extensions);
         }
-        FileDialogRequest::Folder { .. } => {
-            link.notify(false, "Choosing a folder is not available on Android yet.");
-            reply.send(None);
-        }
+        FileDialogRequest::Folder { .. } => link.start_open_folder(reply),
     })
 }
 
