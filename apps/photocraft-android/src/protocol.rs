@@ -71,8 +71,9 @@ pub enum Event {
 /// Accept only a generated foreground PNG directly inside this app's private AI result folder.
 pub fn is_ai_result_path(root: &std::path::Path, path: &str) -> bool {
     let path = std::path::Path::new(path);
-    path.parent() == Some(root.join("ai-results").as_path())
-        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with("-foreground.png"))
+    let expected_parent = root.join("ai-results");
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    path.parent() == Some(expected_parent.as_path()) && name.ends_with("-foreground.png")
 }
 
 /// Parse one event line. `None` for an unknown kind (and for an empty line).
