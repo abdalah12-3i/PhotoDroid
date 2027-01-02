@@ -577,9 +577,7 @@ public class PhotoCraftActivity extends NativeActivity {
                             events.add(join("ai_result", "error", describe(e)));
                         } finally {
                             // Inputs are one-shot exports; don't accumulate full-resolution PNGs.
-                            if (input.exists() && !input.delete()) {
-                                Log.w(TAG, "Could not remove consumed AI input: " + input.getName());
-                            }
+                            if (input.exists()) input.delete();
                         }
                     });
                     return ok("queued");
