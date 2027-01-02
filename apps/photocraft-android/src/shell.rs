@@ -248,13 +248,13 @@ impl AndroidShell {
                     self.ai_busy = false;
                     if id == "error" {
                         self.link.notify(true, format!("AI segmentation failed: {result}"));
-                    } else if id == "foreground-mask"
+                    } else if id == "foreground-cutout"
                         && result.ends_with("-mask.png")
                         && result.contains("/ai-results/")
                     {
-                        self.ai_status_text = "Mask ready; opening it as a new document.".into();
+                        self.ai_status_text = "Transparent foreground ready; opening it as a new document.".into();
                         // Read the generated mask off the UI thread through the normal inbox.
-                        self.read_picked("AI foreground mask.png".to_string(), Source::Copy(result));
+                        self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
                     } else {
                         self.link.notify(true, "AI returned an unexpected result reference.");
                     }
@@ -500,7 +500,7 @@ impl AndroidShell {
                         }
                     }
                 }
-                ui.weak("The generated mask opens as a separate document for now.");
+                ui.weak("The transparent foreground opens as a separate document; the source remains unchanged.");
             });
         self.ai_panel_open = open;
     }

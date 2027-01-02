@@ -570,9 +570,9 @@ public class PhotoCraftActivity extends NativeActivity {
                             if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
                                 throw new IOException("Could not create AI result folder");
                             }
-                            File output = new File(outputDir, argument.substring(0, argument.length() - 4) + "-mask.png");
+                            File output = new File(outputDir, argument.substring(0, argument.length() - 4) + "-foreground.png");
                             OnnxSegmentationRunner.segmentToFile(AiModelStore.modelFile(this).getAbsolutePath(), input, output);
-                            events.add(join("ai_result", "foreground-mask", output.getAbsolutePath()));
+                            events.add(join("ai_result", "foreground-cutout", output.getAbsolutePath()));
                         } catch (Exception e) {
                             events.add(join("ai_result", "error", describe(e)));
                         }

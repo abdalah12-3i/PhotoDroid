@@ -110,20 +110,34 @@ final class OnnxSegmentationRunner {
                     maskPixels, EDGE, EDGE, android.graphics.Bitmap.Config.ARGB_8888);
             android.graphics.Bitmap fullMask = android.graphics.Bitmap.createScaledBitmap(lowMask, width, height, true);
             if (fullMask != lowMask) lowMask.recycle();
+
+            // Apply the soft saliency mask to the original pixels.
+            int[] sourcePixels = new int[width * height];
+            int[] alphaPixels = new int[width * height];
+            source.getPixels(sourcePixels, 0, width, 0, 0, width, height);
+            fullMask.getPixels(alphaPixels, 0, width, 0, 0, width, height);
+            for (int i = 0; i < sourcePixels.length; i++) {
+                int alpha = (alphaPixels[i] >>> 24) & 0xff;
+                sourcePixels[i] = (alpha << 24) | (sourcePixels[i] & 0x00ffffff);
+            }
+            android.graphics.Bitmap foreground = android.graphics.Bitmap.createBitmap(
+                    sourcePixels, width, height, android.graphics.Bitmap.Config.ARGB_8888);
+            fullMask.recycle();
+
             java.io.File parent = outputFile.getParentFile();
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
-                fullMask.recycle();
+                foreground.recycle();
                 throw new java.io.IOException("Could not create AI output folder");
             }
             java.io.File partial = new java.io.File(outputFile.getAbsolutePath() + ".part");
             try (java.io.FileOutputStream stream = new java.io.FileOutputStream(partial, false)) {
-                if (!fullMask.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw new java.io.IOException("Could not encode the AI mask");
+                if (!foreground.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)) {
+                    throw new java.io.IOException("Could not encode the AI foreground PNG");
                 }
                 stream.flush();
                 stream.getFD().sync();
             } finally {
-                fullMask.recycle();
+                foreground.recycle();
             }
             if (outputFile.exists() && !outputFile.delete()) {
                 partial.delete();
