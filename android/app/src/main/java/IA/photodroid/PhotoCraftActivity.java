@@ -600,6 +600,29 @@ public class PhotoCraftActivity extends NativeActivity {
                     });
                     return ok("queued");
                 }
+                case "ai_ocr": {
+                    if (argument == null || !argument.matches("[A-Za-z0-9_-]{1,80}\\.png")) {
+                        return err("Invalid OCR input name");
+                    }
+                    File inputDir = new File(getFilesDir(), "ai-inputs");
+                    File input = new File(inputDir, argument);
+                    if (!input.isFile() || !input.getCanonicalPath().startsWith(inputDir.getCanonicalPath() + File.separator)) {
+                        return err("OCR input image was not found");
+                    }
+                    File outputDir = new File(getFilesDir(), "ai-results");
+                    File output = new File(outputDir,
+                            argument.substring(0, argument.length() - 4) + "-ocr.json");
+                    JapaneseOcrRunner.recognize(this, input, output, (result, error) -> {
+                        if (input.exists()) input.delete();
+                        if (error != null || result == null) {
+                            events.add(join("ai_ocr_error", "", error == null
+                                    ? "Japanese OCR did not return a result" : describe(error)));
+                        } else {
+                            events.add(join("ai_ocr_result", "", result.getAbsolutePath()));
+                        }
+                    });
+                    return ok("queued");
+                }
                 case "sync_fonts":
                     return ok(syncFonts(argument));
                 case "delete_logs":
