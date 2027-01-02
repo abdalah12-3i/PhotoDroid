@@ -258,8 +258,8 @@ impl AndroidShell {
                             serde_json::json!({"path": result}),
                         ) {
                             Ok(_) => {
-                                self.ai_status_text = "Foreground extracted and placed as a new layer. Free Transform is ready.".into();
-                                self.link.notify(false, "AI foreground was added as a new layer.");
+                                self.ai_status_text = "Foreground extracted; layer placement is queued.".into();
+                                self.link.notify(false, "AI foreground placement was queued.");
                             }
                             Err(error) => {
                                 self.ai_status_text = format!("Could not place AI result as a layer: {error}");
