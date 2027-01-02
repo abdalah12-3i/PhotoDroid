@@ -114,6 +114,7 @@ pub fn run(app: AndroidApp) {
                 ai_panel_open: true,
                 ai_status_text: "Model status not checked".into(),
                 ai_job_counter: 0,
+                ai_source_doc_id: None,
                 ai_busy: false,
             }))
         }),
@@ -181,6 +182,8 @@ struct AndroidShell {
     ai_panel_open: bool,
     ai_status_text: String,
     ai_job_counter: u64,
+    /// Document identity captured when the current AI job was started.
+    ai_source_doc_id: Option<photocraft_doc::DocId>,
     /// A native AI worker is running; keep polling its event queue without user input.
     ai_busy: bool,
 }
@@ -247,28 +250,39 @@ impl AndroidShell {
                 Some(protocol::Event::AiResult { id, result }) => {
                     self.ai_busy = false;
                     if id == "error" {
+                        self.ai_source_doc_id = None;
                         self.ai_status_text = format!("AI segmentation failed: {result}");
                         self.link.notify(true, self.ai_status_text.clone());
                     } else if id == "foreground-cutout"
                         && result.ends_with("-foreground.png")
                         && result.contains("/ai-results/")
                     {
-                        match self.app.run(
-                            "file.placeEmbedded",
-                            serde_json::json!({"path": result}),
-                        ) {
-                            Ok(_) => {
-                                self.ai_status_text = "Foreground extracted; layer placement is queued.".into();
-                                self.link.notify(false, "AI foreground placement was queued.");
-                            }
-                            Err(error) => {
-                                self.ai_status_text = format!("Could not place AI result as a layer: {error}");
-                                self.link.notify(true, self.ai_status_text.clone());
-                                // Preserve access to the result if placement is refused.
-                                self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                        let source_is_active = self.ai_source_doc_id.take().is_some_and(|source_id| {
+                            self.app.session.active().is_some_and(|state| state.doc.id == source_id)
+                        });
+                        if !source_is_active {
+                            self.ai_status_text = "Source document is no longer active; opening the result separately.".into();
+                            self.link.notify(false, self.ai_status_text.clone());
+                            self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                        } else {
+                            match self.app.run(
+                                "file.placeEmbedded",
+                                serde_json::json!({"path": result}),
+                            ) {
+                                Ok(_) => {
+                                    self.ai_status_text = "Foreground extracted; layer placement is queued.".into();
+                                    self.link.notify(false, "AI foreground placement was queued.");
+                                }
+                                Err(error) => {
+                                    self.ai_status_text = format!("Could not place AI result as a layer: {error}");
+                                    self.link.notify(true, self.ai_status_text.clone());
+                                    // Preserve access to the result if placement is refused.
+                                    self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                                }
                             }
                         }
                     } else {
+                        self.ai_source_doc_id = None;
                         self.ai_status_text = "AI returned an unexpected result reference.".into();
                         self.link.notify(true, self.ai_status_text.clone());
                     }
@@ -499,6 +513,7 @@ impl AndroidShell {
                         self.ai_status_text = format!("Could not stage image: {error}");
                         return;
                     }
+                    self.ai_source_doc_id = Some(state.doc.id);
                     match platform::call("ai_segment", &name).and_then(|r| protocol::parse_reply(&r)) {
                         Ok(_) => {
                             self.ai_busy = true;
@@ -510,6 +525,7 @@ impl AndroidShell {
                         }
                         Err(error) => {
                             self.ai_busy = false;
+                            self.ai_source_doc_id = None;
                             let _ = std::fs::remove_file(input_dir.join(&name));
                             self.ai_status_text = format!("AI task failed to start: {error}");
                         }
