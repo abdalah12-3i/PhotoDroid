@@ -69,10 +69,10 @@ final class OnnxUpscaleRunner {
                             try (OnnxTensor tensor = OnnxTensor.createTensor(
                                          environment, tensorData, new long[]{1, 3, TILE, TILE});
                                  OrtSession.Result result = session.run(Collections.singletonMap("input", tensor))) {
-                                if (result.size() == 0 || result.get("output").isEmpty()) {
+                                if (result.size() == 0 || result.get(0) == null) {
                                     throw new IllegalStateException("Real-ESRGAN returned no output");
                                 }
-                                Object raw = result.get("output").get().getValue();
+                                Object raw = result.get(0).getValue();
                                 if (!(raw instanceof float[][][][])) {
                                     throw new IllegalStateException("Real-ESRGAN returned an unsupported tensor type");
                                 }
