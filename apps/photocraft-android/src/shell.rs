@@ -118,6 +118,7 @@ pub fn run(app: AndroidApp) {
                 ai_ocr_source_doc_id: None,
                 ai_ocr_size: None,
                 ai_ocr_regions: Vec::new(),
+                ai_upscale_source_doc_id: None,
                 ai_busy: false,
             }))
         }),
@@ -199,6 +200,8 @@ struct AndroidShell {
     ai_ocr_source_doc_id: Option<(photocraft_doc::DocId, u64)>,
     ai_ocr_size: Option<[u32; 2]>,
     ai_ocr_regions: Vec<OcrRegion>,
+    /// Source identity captured before starting Real-ESRGAN; stale results are discarded.
+    ai_upscale_source_doc_id: Option<(photocraft_doc::DocId, u64)>,
     /// A native AI worker is running; keep polling its event queue without user input.
     ai_busy: bool,
 }
@@ -310,6 +313,9 @@ impl AndroidShell {
                         self.ai_busy = false;
                         self.ai_ocr_source_doc_id = None;
                         self.ai_ocr_regions.clear();
+                    } else if name == "AI upscaler" {
+                        self.ai_busy = false;
+                        self.ai_upscale_source_doc_id = None;
                     } else if name == "Folder picker" {
                         self.link.fail_open_folder(message);
                         continue;
@@ -386,6 +392,7 @@ impl AndroidShell {
                 }
 
                 Some(protocol::Event::AiOcrResult { path }) => self.accept_ai_ocr_result(path),
+                Some(protocol::Event::AiUpscaleResult { path }) => self.accept_ai_upscale_result(path),
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {
                     if let Some(key) = android_key(&name) {
@@ -671,6 +678,68 @@ impl AndroidShell {
         }
     }
 
+    /// Export the active canvas and start a bounded, tiled Real-ESRGAN x2 job.
+    fn start_ai_upscale(&mut self) {
+        let Some(state) = self.app.session.active() else {
+            self.ai_status_text = "Open an image before AI upscaling.".into();
+            return;
+        };
+        let Some(export) = self.app.services.export.as_ref() else {
+            self.ai_status_text = "PNG export is unavailable.".into();
+            return;
+        };
+        let (doc_id, revision, bytes) = match export(&state.doc, "realesrgan-source.png", &ExportSettings::default()) {
+            Ok((bytes, _)) => (state.doc.id, state.revision, bytes),
+            Err(error) => {
+                self.ai_status_text = format!("Could not prepare the upscale image: {error}");
+                return;
+            }
+        };
+        self.ai_job_counter = self.ai_job_counter.wrapping_add(1);
+        let name = format!("ai-upscale-{}.png", self.ai_job_counter);
+        let dir = self.root.join("ai-inputs");
+        if let Err(error) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&name), bytes)) {
+            self.ai_status_text = format!("Could not stage the upscale image: {error}");
+            return;
+        }
+        self.ai_upscale_source_doc_id = Some((doc_id, revision));
+        match platform::call("ai_upscale", &name).and_then(|reply| protocol::parse_reply(&reply)) {
+            Ok(reply) if reply == "queued" => {
+                self.ai_busy = true;
+                self.ai_status_text = "Real-ESRGAN x2 is running on-device. The result will open as a new document.".into();
+            }
+            Ok(_) => {
+                self.ai_upscale_source_doc_id = None;
+                self.ai_status_text = "AI upscaling did not start.".into();
+            }
+            Err(error) => {
+                self.ai_upscale_source_doc_id = None;
+                let _ = std::fs::remove_file(dir.join(&name));
+                self.ai_status_text = format!("AI upscale error: {error}");
+            }
+        }
+    }
+
+    fn accept_ai_upscale_result(&mut self, path: String) {
+        self.ai_busy = false;
+        if !protocol::is_ai_upscale_result_path(&self.root, &path) {
+            self.ai_upscale_source_doc_id = None;
+            self.link.notify(true, "AI upscaler returned an unexpected result reference.");
+            return;
+        }
+        let source_is_active = self.ai_upscale_source_doc_id.take().is_some_and(|(doc_id, revision)| {
+            self.app.session.active().is_some_and(|state| state.doc.id == doc_id && state.revision == revision)
+        });
+        if !source_is_active {
+            let _ = std::fs::remove_file(&path);
+            self.ai_status_text = "The source document changed while upscaling; the result was discarded.".into();
+            self.link.notify(true, self.ai_status_text.clone());
+            return;
+        }
+        self.ai_status_text = "Real-ESRGAN x2 finished; opening the upscaled copy in a new document.".into();
+        self.read_picked("AI upscaled 2×.png".to_string(), Source::Copy(path));
+    }
+
     /// Use the engine's memory-guarded Preserve Details resampler for a non-neural 2×
     /// enlargement. The UI labels it honestly: it is high-quality interpolation, not AI SR.
     fn upscale_active_document(&mut self) {
@@ -773,6 +842,39 @@ impl AndroidShell {
                         }
                     });
                     ui.weak("Review the regions first. Sound effects and artwork may also be detected; uncheck anything to keep.");
+                }
+                ui.separator();
+                ui.label("Real-ESRGAN x2plus · BSD-3-Clause");
+                ui.weak("Optional 67 MB model; CPU tiles, up to 2 MP input. Download once, then run offline.");
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Check AI upscaler")).clicked() {
+                        match platform::call("ai_upscaler_status", "").and_then(|reply| protocol::parse_reply(&reply)) {
+                            Ok(status) => self.ai_status_text = format!("Real-ESRGAN model: {status}"),
+                            Err(error) => self.ai_status_text = format!("Upscaler status error: {error}"),
+                        }
+                    }
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Install AI upscaler")).clicked() {
+                        match platform::call("ai_upscaler_install", "").and_then(|reply| protocol::parse_reply(&reply)) {
+                            Ok(reply) if reply == "queued" => {
+                                self.ai_busy = true;
+                                self.ai_status_text = "Downloading and verifying Real-ESRGAN x2 model…".into();
+                            }
+                            Ok(_) => self.ai_status_text = "Real-ESRGAN x2 model is already installed.".into(),
+                            Err(error) => self.ai_status_text = format!("Upscaler install error: {error}"),
+                        }
+                    }
+                    if ui.add_enabled(!self.ai_busy, egui::Button::new("Remove AI upscaler")).clicked() {
+                        match platform::call("ai_upscaler_remove", "").and_then(|reply| protocol::parse_reply(&reply)) {
+                            Ok(_) => {
+                                self.ai_busy = true;
+                                self.ai_status_text = "Removing Real-ESRGAN model…".into();
+                            }
+                            Err(error) => self.ai_status_text = format!("Upscaler removal error: {error}"),
+                        }
+                    }
+                });
+                if ui.add_enabled(!self.ai_busy, egui::Button::new("Upscale with Real-ESRGAN x2")).clicked() {
+                    self.start_ai_upscale();
                 }
                 ui.separator();
                 if ui.add_enabled(!self.ai_busy, egui::Button::new("Upscale 2× · Preserve Details")).clicked() {
