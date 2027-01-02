@@ -38,7 +38,7 @@ pub enum FileDialogRequest {
 pub enum FileDialogAnswer {
     /// The chosen files on disk (desktop); the app reads them.
     Paths(Vec<String>),
-    /// A chosen file's name and contents (the web, where a page gets contents rather than paths).
+    /// A chosen file's name and contents (the web and Android single-file picker, which return bytes rather than paths).
     Contents(String, Vec<u8>),
     /// Several chosen files' names and contents, in order (the web's multi-select File › Open).
     ContentsMany(Vec<(String, Vec<u8>)>),
