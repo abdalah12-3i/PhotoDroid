@@ -571,7 +571,15 @@ public class PhotoCraftActivity extends NativeActivity {
                                 throw new IOException("Could not create AI result folder");
                             }
                             File output = new File(outputDir, argument.substring(0, argument.length() - 4) + "-foreground.png");
-                            OnnxSegmentationRunner.segmentToFile(AiModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            // Serialize inference with install/remove so a model cannot disappear
+                            // after validation but before ONNX Runtime opens it.
+                            synchronized (AiModelStore.class) {
+                                if (!AiModelStore.isInstalled(this)) {
+                                    throw new IOException("The AI model is no longer installed");
+                                }
+                                OnnxSegmentationRunner.segmentToFile(
+                                        AiModelStore.modelFile(this).getAbsolutePath(), input, output);
+                            }
                             events.add(join("ai_result", "foreground-cutout", output.getAbsolutePath()));
                         } catch (Exception e) {
                             events.add(join("ai_result", "error", describe(e)));
