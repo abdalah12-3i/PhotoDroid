@@ -271,8 +271,12 @@ impl AndroidShell {
             }
             regions.push(OcrRegion { text: text.to_string(), bounds: [x0.max(0.0), y0.max(0.0), x1.min(width as f32), y1.min(height as f32)], selected: true });
         }
-        if self.ai_ocr_source_doc_id.is_none() {
-            self.link.notify(true, "Japanese OCR source document is no longer available.");
+        let source_is_active = self.ai_ocr_source_doc_id.is_some_and(|(id, revision)| {
+            self.app.session.active().is_some_and(|state| state.doc.id == id && state.revision == revision)
+        });
+        if !source_is_active {
+            self.ai_ocr_source_doc_id = None;
+            self.link.notify(true, "The document changed while Japanese OCR was running; the results were discarded.");
             return;
         }
         self.ai_ocr_size = Some([width as u32, height as u32]);
@@ -519,7 +523,133 @@ impl AndroidShell {
 
 
 impl AndroidShell {
-    /// Android-only entry point for the first on-device AI task.
+    /// Export the active canvas and start the bundled, on-device Japanese recognizer.
+    fn start_japanese_ocr(&mut self) {
+        let Some(state) = self.app.session.active() else {
+            self.ai_status_text = "Open an image before running Japanese OCR.".into();
+            return;
+        };
+        let Some(export) = self.app.services.export.as_ref() else {
+            self.ai_status_text = "PNG export is unavailable.".into();
+            return;
+        };
+        let (doc_id, revision, bytes) = match export(&state.doc, "japanese-ocr-source.png", &ExportSettings::default()) {
+            Ok((bytes, _)) => (state.doc.id, state.revision, bytes),
+            Err(error) => {
+                self.ai_status_text = format!("Could not prepare the OCR image: {error}");
+                return;
+            }
+        };
+        self.ai_job_counter = self.ai_job_counter.wrapping_add(1);
+        let name = format!("ai-ocr-{}.png", self.ai_job_counter);
+        let dir = self.root.join("ai-inputs");
+        if let Err(error) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&name), bytes)) {
+            self.ai_status_text = format!("Could not stage the OCR image: {error}");
+            return;
+        }
+        self.ai_ocr_regions.clear();
+        self.ai_ocr_size = None;
+        self.ai_ocr_source_doc_id = Some((doc_id, revision));
+        match platform::call("ai_ocr", &name).and_then(|reply| protocol::parse_reply(&reply)) {
+            Ok(reply) if reply == "queued" => {
+                self.ai_busy = true;
+                self.ai_status_text = "Japanese OCR is running locally…".into();
+            }
+            Ok(_) => {
+                self.ai_ocr_source_doc_id = None;
+                self.ai_status_text = "Japanese OCR did not start.".into();
+            }
+            Err(error) => {
+                self.ai_ocr_source_doc_id = None;
+                let _ = std::fs::remove_file(dir.join(&name));
+                self.ai_status_text = format!("Japanese OCR error: {error}");
+            }
+        }
+    }
+
+    /// Apply only the OCR regions the user kept. White fill is the manga-friendly default;
+    /// Content-Aware Fill is available for textured backgrounds and remains non-generative.
+    fn remove_japanese_text(&mut self, content_aware: bool) {
+        let Some((source_id, source_revision)) = self.ai_ocr_source_doc_id else {
+            self.ai_status_text = "Run Japanese OCR first.".into();
+            return;
+        };
+        let Some(state) = self.app.session.active() else {
+            self.ai_status_text = "The source document is no longer open.".into();
+            return;
+        };
+        if state.doc.id != source_id || state.revision != source_revision {
+            self.ai_ocr_source_doc_id = None;
+            self.ai_ocr_regions.clear();
+            self.ai_status_text = "The source document changed; scan it again before removing text.".into();
+            return;
+        }
+        let Some([source_width, source_height]) = self.ai_ocr_size else {
+            self.ai_status_text = "OCR image dimensions are unavailable.".into();
+            return;
+        };
+        let Some(layer_id) = state.active_layer else {
+            self.ai_status_text = "Select a pixel layer before removing text.".into();
+            return;
+        };
+        if !state.doc.layer(layer_id).is_some_and(|layer| matches!(layer.content, photocraft_doc::LayerContent::Raster(_))) {
+            self.ai_status_text = "Select an unlocked pixel layer before removing text.".into();
+            return;
+        }
+        if state.doc.effective_locks(layer_id).pixels || state.doc.effective_locks(layer_id).all {
+            self.ai_status_text = "Unlock the active pixel layer before removing text.".into();
+            return;
+        }
+        let canvas = state.doc.bounds();
+        let regions: Vec<[f32; 4]> = self.ai_ocr_regions.iter().filter(|region| region.selected).map(|region| region.bounds).collect();
+        if regions.is_empty() {
+            self.ai_status_text = "Select at least one OCR text region.".into();
+            return;
+        }
+        let sx = canvas.width() as f32 / source_width as f32;
+        let sy = canvas.height() as f32 / source_height as f32;
+        for (index, region) in regions.iter().enumerate() {
+            let pad = ((region[3] - region[1]) * 0.06).max(1.5);
+            let x0 = (canvas.x0 as f32 + region[0] * sx - pad * sx).clamp(canvas.x0 as f32, canvas.x1 as f32);
+            let y0 = (canvas.y0 as f32 + region[1] * sy - pad * sy).clamp(canvas.y0 as f32, canvas.y1 as f32);
+            let x1 = (canvas.x0 as f32 + region[2] * sx + pad * sx).clamp(canvas.x0 as f32, canvas.x1 as f32);
+            let y1 = (canvas.y0 as f32 + region[3] * sy + pad * sy).clamp(canvas.y0 as f32, canvas.y1 as f32);
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            let params = serde_json::json!({
+                "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                "mode": if index == 0 { "replace" } else { "add" },
+                "antiAlias": false,
+                "feather": 0
+            });
+            if let Err(error) = self.app.run("select.lasso", params) {
+                self.ai_status_text = format!("Could not select OCR region {}: {error}", index + 1);
+                return;
+            }
+        }
+        let command = if content_aware { "edit.contentAwareFill" } else { "edit.fill" };
+        let params = if content_aware {
+            serde_json::json!({"sampling":"auto","colorAdaptation":"default"})
+        } else {
+            serde_json::json!({"contents":"white"})
+        };
+        match self.app.run(command, params) {
+            Ok(_) => {
+                self.ai_ocr_regions.clear();
+                self.ai_ocr_source_doc_id = None;
+                self.ai_ocr_size = None;
+                self.ai_status_text = if content_aware {
+                    "Selected Japanese text regions were removed with Content-Aware Fill.".into()
+                } else {
+                    "Selected Japanese text regions were filled with white on the active layer.".into()
+                };
+            }
+            Err(error) => self.ai_status_text = format!("Text removal failed: {error}"),
+        }
+    }
+
+    /// Android-only entry point for the on-device AI tools.
     fn ai_panel(&mut self, ctx: &egui::Context) {
         if !self.ai_panel_open {
             egui::Area::new(egui::Id::new("ai-tools-launcher"))
@@ -573,6 +703,28 @@ impl AndroidShell {
                         }
                     }
                 });
+                ui.separator();
+                if ui.add_enabled(!self.ai_busy, egui::Button::new("Scan Japanese text (offline OCR)")).clicked() {
+                    self.start_japanese_ocr();
+                }
+                if !self.ai_ocr_regions.is_empty() {
+                    ui.separator();
+                    ui.label(format!("Japanese OCR · {} detected regions", self.ai_ocr_regions.len()));
+                    egui::ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
+                        for region in &mut self.ai_ocr_regions {
+                            ui.checkbox(&mut region.selected, region.text.as_str());
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("White out selected text").clicked() {
+                            self.remove_japanese_text(false);
+                        }
+                        if ui.button("Content-aware remove").clicked() {
+                            self.remove_japanese_text(true);
+                        }
+                    });
+                    ui.weak("Review the regions first. Sound effects and artwork may also be detected; uncheck anything to keep.");
+                }
                 ui.separator();
                 if ui.add_enabled(!self.ai_busy, egui::Button::new("Extract foreground from active document")).clicked() {
                     let Some(state) = self.app.session.active() else {
