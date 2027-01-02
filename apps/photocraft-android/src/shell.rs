@@ -253,10 +253,21 @@ impl AndroidShell {
                         && result.ends_with("-foreground.png")
                         && result.contains("/ai-results/")
                     {
-                        self.ai_status_text = "Foreground extracted. Opening the result as a separate document.".into();
-                        self.link.notify(false, "AI foreground extraction completed.");
-                        // Read the generated image off the UI thread through the normal inbox.
-                        self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                        match self.app.run(
+                            "file.placeEmbedded",
+                            serde_json::json!({"path": result}),
+                        ) {
+                            Ok(_) => {
+                                self.ai_status_text = "Foreground extracted and placed as a new layer. Free Transform is ready.".into();
+                                self.link.notify(false, "AI foreground was added as a new layer.");
+                            }
+                            Err(error) => {
+                                self.ai_status_text = format!("Could not place AI result as a layer: {error}");
+                                self.link.notify(true, self.ai_status_text.clone());
+                                // Preserve access to the result if placement is refused.
+                                self.read_picked("AI foreground.png".to_string(), Source::Copy(result));
+                            }
+                        }
                     } else {
                         self.ai_status_text = "AI returned an unexpected result reference.".into();
                         self.link.notify(true, self.ai_status_text.clone());
@@ -504,7 +515,7 @@ impl AndroidShell {
                         }
                     }
                 }
-                ui.weak("The source document is preserved. The extracted foreground opens separately so you can inspect it before using it.");
+                ui.weak("The source document is preserved. The extracted foreground is placed as an editable layer.");
             });
         self.ai_panel_open = open;
     }
